@@ -88,7 +88,7 @@
 import { checkCycle, checkReturn, checkRow, report, unwatched } from "./dev.ts";
 
 /**
- * Bit flags; kinds and states, in `f`. Const enums, not consts: once a module has an import
+ * Node kinds and states. Const enums, not consts: once a module has an import
  * (./dev.ts), Bun keeps its top-level consts as vars but still inlines enum members (dist.test.ts).
  */
 const enum F {
@@ -121,12 +121,12 @@ interface Link {
 }
 
 class Node {
-  declare f: F;
+  declare f: F; // bit flags
   declare v: unknown; // signal/computed: value (or error, X); runner: its cleanup; running: cursor (I5)
   declare g: (() => unknown) | undefined; // computed getter; effect/sub fn; scope fn (body only)
   declare d: Link | undefined; // deps, in read order
   declare s: Link | Node | undefined; // signal/computed: subscriber links; runner: children
-  declare o: Node | number | undefined; // signal/computed: stamp (I4); effect/sub/scope: climb target (I3)
+  declare o: Node | number | undefined; // signal/computed: stamp (I4); effect/sub/scope: reactive ancestor, climb target (I3)
   declare n: Node | undefined; // older sibling
   declare p: Node | undefined; // newer sibling, or the owner (I3)
   constructor(f: F, g: (() => unknown) | undefined, v: unknown, p: Node | undefined) {

@@ -7,5 +7,11 @@
     "github>maxmilton/renovate-config:auto",
     "github>maxmilton/renovate-config:manual",
     "schedule:monthly"
+  ],
+  "packageRules": [
+    {
+      "matchPaths": ["bench/**", "examples/**"],
+      "extends": ["config:js-app"]
+    }
   ]
 }
