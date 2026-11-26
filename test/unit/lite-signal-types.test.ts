@@ -153,7 +153,7 @@ describe("stage1/lite", () => {
 });
 
 describe("stage1/ultralite", () => {
-  const { batch, dispose, get, set, signal, sub } = ultralite;
+  const { dispose, get, set, signal, sub } = ultralite;
   type Signal<T> = ultralite.Signal<T>;
   type Effect = ultralite.Effect;
 
@@ -263,14 +263,7 @@ describe("stage1/ultralite", () => {
   describe("batch", () => {
     test("types", () => {
       expect.assertions(0);
-      expectTypeOf(batch).not.toBeAny();
-      expectTypeOf(batch).toBeFunction();
-      // Erased: `T` -> `unknown`.
-      expectTypeOf(batch).parameters.toEqualTypeOf<[fn: () => unknown]>();
-      expectTypeOf(batch).returns.toBeUnknown();
-      expectTypeOf(batch<number>).parameters.toEqualTypeOf<[fn: () => number]>();
-      expectTypeOf(batch<number>).returns.toEqualTypeOf<number>();
-      expectTypeOf((s: Signal<string>) => batch(() => get(s))).returns.toEqualTypeOf<string>();
+      expectTypeOf(ultralite).not.toHaveProperty("batch");
     });
   });
 });

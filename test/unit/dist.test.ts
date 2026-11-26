@@ -81,8 +81,8 @@ describe.each([
   ["src/index.ts", 7000, 8000],
   // Measured 4201 B (Bun 1.4.4); the core that walked nested writes at once made 3956 B
   ["src/lite/index.ts", 3500, 4800],
-  // Measured 3697 B (Bun 1.4.4)
-  ["src/ultralite/index.ts", 3300, 4500],
+  // Measured 3471 B (Bun 1.4.5); with batch, 3697 B
+  ["src/ultralite/index.ts", 3100, 4300],
 ])("%s", (entry, minBytes, maxBytes) => {
   // Explicit define: without one, Bun.build substitutes the test process's NODE_ENV.
   const bundle = async (nodeEnv: string) => {

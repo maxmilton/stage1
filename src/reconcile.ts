@@ -20,7 +20,7 @@
 // function again while it reconciles is unsupported; a dev build throws. When a stage1 or
 // stage1/lite sub runs the reconcile, a create, update, drop or mark callback that writes the items
 // reconciles again after it (those subs deliver a write made in a callback after that callback
-// returns). A write delivered at once re-enters: under stage1/ultralite's sub outside a batch, or
+// returns). A write delivered at once re-enters: under stage1/ultralite's sub (it has no batch), or
 // on any tier when the rows function was called outside every callback and batch. Dev builds also
 // tell a full core when a create or update runs (`watchRows` in ./dev.ts), so it can warn about
 // what rows make outside a scope.
@@ -241,7 +241,7 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
       if (busy) {
         report(
           "critical",
-          "a list's rows were called again during their reconcile: a write to its items from a list callback was delivered at once (stage1/ultralite outside a batch, or rows called outside every callback and batch)",
+          "a list's rows were called again during their reconcile: a write to its items from a list callback was delivered at once (stage1/ultralite, or rows called outside every callback and batch)",
         );
       }
       // After the busy check: a call made during a reconcile must not check or replace the guard's

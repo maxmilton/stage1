@@ -70,9 +70,9 @@ export const checkReturn = (runner: { v: unknown }): void => {
 };
 
 /**
- * Every tier: the bound on an endless write loop. Throws `message` once `count`, the calls the
- * running drain made (a full flush, a lite pass, an ultralite batch end; each tier counts its own),
- * passes a million: far above any loop that settles.
+ * stage1 and stage1/lite: the bound on an endless write loop. Throws `message` once `count`, the
+ * calls the running drain made (a full flush, a lite pass; each tier counts its own), passes a
+ * million: far above any loop that settles. stage1/ultralite has no drain (its loops recurse).
  */
 export const checkCycle = (count: number, message: string): void => {
   if (count > 1_000_000) report("critical", message);

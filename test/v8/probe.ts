@@ -20,7 +20,7 @@ export function bundle(entry: string): string {
   });
 }
 
-// Fresh pages (own isolate each): under load a page misses an ultralite-shaped wedge ~1 in 8
+// Fresh pages (own isolate each): under load a page misses a batch-end wedge ~1 in 8
 const PAGES = 4;
 
 /**

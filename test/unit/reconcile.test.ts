@@ -2,8 +2,8 @@
 // the show function; the "on <tier>" groups wire them with that tier's sub, which decides what
 // becomes of a write to the items or the selection made inside a callback: stage1's and
 // stage1/lite's subs deliver it after the callback returns, stage1/ultralite's calls back at once
-// outside a batch (nested). stage1/ultralite holds one sub per signal, so tests that sub a signal
-// twice skip it. Then the full tier's own behaviour (rows that own effects through drop,
+// (nested). stage1/ultralite holds one sub per signal and has no batch, so tests that sub a signal
+// twice or batch skip it. Then the full tier's own behaviour (rows that own effects through drop,
 // parent-first, re-entrancy, components, dev row warnings), and the diff's paths, called directly.
 // The lite tiers' own checks are in lite-reconcile.test.ts.
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
@@ -326,7 +326,8 @@ interface Wiring {
   readonly subs: "many" | "one";
   readonly signal: <T>(value: T) => Source<T>;
   readonly set: <T>(source: Source<T>, value: T) => void;
-  readonly batch: (fn: () => void) => unknown;
+  /** Undefined on a tier with no batch: tests that batch skip it. */
+  readonly batch: ((fn: () => void) => unknown) | undefined;
   /** Calls `fn` with the source's value now and after each change; the handle is for `dispose`. */
   readonly sub: <T>(source: Source<T>, fn: (value: T) => void) => unknown;
   readonly dispose: (handle: unknown) => void;
@@ -364,7 +365,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
       subs: "one",
       signal: ultralite.signal,
       set: ultralite.set as Wiring["set"],
-      batch: ultralite.batch,
+      batch: undefined,
       sub: ultralite.sub as Wiring["sub"],
       dispose: ultralite.dispose as Wiring["dispose"],
     },
@@ -372,6 +373,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
 ];
 
 describe.each(TIERS)("on %s", (_tier, w) => {
+  const hasBatch = w.batch !== undefined;
   /** A list in a new parent on a new items signal, wired with the tier's sub. */
   const render = (
     items: readonly Item[],
@@ -759,7 +761,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       },
     );
 
-    test("a batch reconciles once, at its end, with the last items", () => {
+    test.if(hasBatch)("a batch reconciles once, at its end, with the last items", () => {
       expect.assertions(1);
       const created: string[] = [];
       const rendered = render(ITEMS, (item) => {
@@ -768,7 +770,8 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       });
       created.length = 0;
       const inside: string[][] = [];
-      w.batch(() => {
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
+      w.batch!(() => {
         rendered.set(lettered("x"));
         rendered.set(lettered("y"));
         inside.push([...itemOrder(rendered.parent)]);
@@ -780,7 +783,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       ]);
     });
 
-    test("does not reconcile for a batch that restores the items", () => {
+    test.if(hasBatch)("does not reconcile for a batch that restores the items", () => {
       expect.assertions(1);
       let creates = 0;
       const rendered = render(ITEMS, (item) => {
@@ -788,7 +791,8 @@ describe.each(TIERS)("on %s", (_tier, w) => {
         return createItemNode(item);
       });
       creates = 0;
-      w.batch(() => {
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
+      w.batch!(() => {
         rendered.set(lettered("z"));
         rendered.set(ITEMS);
       });
@@ -979,7 +983,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       expect(calls).toEqual([["c", true]]);
     });
 
-    test.if(w.subs === "many")(
+    test.if(hasBatch && w.subs === "many")(
       "calls nothing when a batch restores the value, even with a reader made in the batch",
       () => {
         expect.assertions(1);
@@ -987,7 +991,8 @@ describe.each(TIERS)("on %s", (_tier, w) => {
         const [calls, fn] = recorder();
         marked(selected, rowsOf(ITEMS), fn);
         calls.length = 0;
-        w.batch(() => {
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
+        w.batch!(() => {
           w.set(selected, "b");
           w.sub(selected, () => {});
           w.set(selected, "a");
@@ -1033,20 +1038,24 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       expect(markedIds(rendered.parent.children)).toEqual(["q"]);
     });
 
-    test("leaves only the new row marked when a batch adds a row and then selects it", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      const selected = w.signal("a");
-      const [, fn] = recorder();
-      marked(selected, rendered.rows, fn);
-      w.batch(() => {
-        rendered.set([...ITEMS, ...lettered("e")]);
-        w.set(selected, "e");
-      });
-      expect(markedIds(rendered.parent.children)).toEqual(["e"]);
-    });
+    test.if(hasBatch)(
+      "leaves only the new row marked when a batch adds a row and then selects it",
+      () => {
+        expect.assertions(1);
+        const rendered = render(ITEMS);
+        const selected = w.signal("a");
+        const [, fn] = recorder();
+        marked(selected, rendered.rows, fn);
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
+        w.batch!(() => {
+          rendered.set([...ITEMS, ...lettered("e")]);
+          w.set(selected, "e");
+        });
+        expect(markedIds(rendered.parent.children)).toEqual(["e"]);
+      },
+    );
 
-    test.if(w.subs === "many")(
+    test.if(hasBatch && w.subs === "many")(
       "marks the restored key's row when created during a batch that restores the value",
       () => {
         expect.assertions(1);
@@ -1054,7 +1063,8 @@ describe.each(TIERS)("on %s", (_tier, w) => {
         const selected = w.signal("a");
         w.sub(selected, () => {});
         const [, fn] = recorder();
-        w.batch(() => {
+        // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
+        w.batch!(() => {
           w.set(selected, "b");
           marked(selected, rendered.rows, fn);
           w.set(selected, "a");

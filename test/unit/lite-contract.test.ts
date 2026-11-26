@@ -1,9 +1,10 @@
 // The subs-only signal contract stage1/lite promises, run on both tiers (stage1's sub keeps it
-// too, apart from ownership) and, where a test keeps one sub per signal, on stage1/ultralite: sub,
-// set, dispose, batch, errors and memory. Order among subs is unspecified, so the sub under test
-// gets observers on both sides of it and each observer is checked on its own. Callbacks write at
-// most once, so a failure is a count, not a hang. Tests that keep several subs on one signal run
-// only where `subs` is "many".
+// too, apart from ownership) and, where a test keeps one sub per signal and needs no batch, on
+// stage1/ultralite (which has none): sub, set, dispose, batch, errors and memory. Order among subs
+// is unspecified, so the sub under test gets observers on both sides of it and each observer is
+// checked on its own. Callbacks write at most once, so a failure is a count, not a hang. Tests that
+// keep several subs on one signal run only where `subs` is "many"; tests that batch, only where
+// `batch` is defined.
 // oxlint-disable vitest/no-conditional-in-test
 
 import { heapStats } from "bun:jsc";
@@ -28,7 +29,8 @@ interface Tier {
   readonly set: <T>(source: Source<T>, value: T) => void;
   readonly sub: <T>(source: Source<T>, fn: (value: T) => void) => Handle;
   readonly dispose: (handle: Handle) => void;
-  readonly batch: <T>(fn: () => T) => T;
+  /** Undefined on a tier with no batch: tests that batch skip it. */
+  readonly batch: (<T>(fn: () => T) => T) | undefined;
 }
 
 const TIERS: readonly (readonly [name: string, tier: Tier])[] = [
@@ -68,7 +70,7 @@ const TIERS: readonly (readonly [name: string, tier: Tier])[] = [
       set: ultralite.set as Tier["set"],
       sub: ultralite.sub as Tier["sub"],
       dispose: ultralite.dispose as Tier["dispose"],
-      batch: ultralite.batch,
+      batch: undefined,
     },
   ],
 ];
@@ -121,6 +123,10 @@ const repeats = (seen: unknown[]): boolean =>
   seen.some((value, index) => index > 0 && seen[index - 1] === value);
 
 describe.each(TIERS)("on %s", (_name, t) => {
+  const hasBatch = t.batch !== undefined;
+  /** The tier's batch: only tests gated on `hasBatch` call it. */
+  // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
+  const batch = <T>(fn: () => T): T => t.batch!(fn);
   /** A sub that records every value it is called with. */
   const watch = <T = number>(source: Source<T>): { seen: T[]; handle: Handle } => {
     const seen: T[] = [];
@@ -172,7 +178,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
     });
     const after = observer();
     if (batched)
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
       });
     else t.set(source, 1);
@@ -333,7 +339,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")(
+    test.if(hasBatch && t.subs === "many")(
       "every call at a batch end gets the signal's value at the time of the call",
       () => {
         expect.assertions(1);
@@ -371,7 +377,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")(
+    test.if(hasBatch && t.subs === "many")(
       "a sub created while its signal notifies at a batch end is called once, at creation",
       () => {
         expect.assertions(1);
@@ -380,7 +386,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         const maker = t.sub<number>(source, (value) => {
           if (value === 1 && made === undefined) made = watch(source);
         });
-        t.batch(() => {
+        batch(() => {
           t.set(source, 1);
         });
         t.dispose(maker);
@@ -527,46 +533,49 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test("a sub disposed in a batch body is not called at its end", () => {
+    test.if(hasBatch)("a sub disposed in a batch body is not called at its end", () => {
       expect.assertions(1);
       const source = t.signal(0);
       const { seen, handle } = watch(source);
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
         t.dispose(handle);
       });
       expect(seen).toEqual([0]);
     });
 
-    test("of two subs that dispose each other at a batch end, only the first called runs", () => {
-      expect.assertions(1);
-      const left = t.signal(0);
-      const right = t.signal(0);
-      let runs = 0;
-      const handles: Handle[] = [];
-      const disposer = (other: number) => (value: number) => {
-        if (value === 1) {
-          runs++;
-          t.dispose(handles[other]);
-        }
-      };
-      handles.push(t.sub(left, disposer(1)), t.sub(right, disposer(0)));
-      t.batch(() => {
-        t.set(left, 1);
-        t.set(right, 1);
-      });
-      for (const handle of handles) t.dispose(handle);
-      expect(runs).toBe(1);
-    });
+    test.if(hasBatch)(
+      "of two subs that dispose each other at a batch end, only the first called runs",
+      () => {
+        expect.assertions(1);
+        const left = t.signal(0);
+        const right = t.signal(0);
+        let runs = 0;
+        const handles: Handle[] = [];
+        const disposer = (other: number) => (value: number) => {
+          if (value === 1) {
+            runs++;
+            t.dispose(handles[other]);
+          }
+        };
+        handles.push(t.sub(left, disposer(1)), t.sub(right, disposer(0)));
+        batch(() => {
+          t.set(left, 1);
+          t.set(right, 1);
+        });
+        for (const handle of handles) t.dispose(handle);
+        expect(runs).toBe(1);
+      },
+    );
   });
 
-  describe("batch", () => {
+  describe.if(hasBatch)("batch", () => {
     test("defers notifications until it ends", () => {
       expect.assertions(1);
       const source = t.signal(0);
       const { seen, handle } = watch(source);
       let during: number[] = [];
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
         during = [...seen];
       });
@@ -576,7 +585,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
 
     test("returns what its body returns", () => {
       expect.assertions(1);
-      expect(t.batch(() => 42)).toBe(42);
+      expect(batch(() => 42)).toBe(42);
     });
 
     test.if(t.subs === "many")(
@@ -586,7 +595,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         const source = t.signal(0);
         const first = watch(source);
         const second = watch(source);
-        t.batch(() => {
+        batch(() => {
           t.set(source, 1);
           t.set(source, 2);
           t.set(source, 3);
@@ -603,8 +612,8 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(0);
       const { seen } = watch(source);
       let afterInner: number[] = [];
-      t.batch(() => {
-        t.batch(() => {
+      batch(() => {
+        batch(() => {
           t.set(source, 1);
         });
         afterInner = [...seen];
@@ -617,7 +626,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(0);
       watch(source);
       let read: number[] = [];
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
         read = [t.get(source), source.v];
       });
@@ -628,7 +637,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect.assertions(1);
       const source = t.signal(0);
       const { seen } = watch(source);
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
         t.set(source, 0);
       });
@@ -639,7 +648,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect.assertions(1);
       const source = t.signal(0);
       let seen: number[] = [];
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
         ({ seen } = watch(source));
         t.set(source, 0);
@@ -654,7 +663,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         const source = t.signal(0);
         watch(source);
         let seen: number[] = [];
-        t.batch(() => {
+        batch(() => {
           t.set(source, 1);
           ({ seen } = watch(source));
           t.set(source, 0);
@@ -667,7 +676,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect.assertions(1);
       const source = t.signal(0);
       let seen: number[] = [];
-      t.batch(() => {
+      batch(() => {
         ({ seen } = watch(source));
         t.set(source, 1);
         t.set(source, 0);
@@ -683,7 +692,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         const source = t.signal(0);
         watch(source);
         let seen: number[] = [];
-        t.batch(() => {
+        batch(() => {
           t.set(source, 1);
           ({ seen } = watch(source));
         });
@@ -695,7 +704,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect.assertions(1);
       const error = new Error("body");
       expect(() => {
-        t.batch(() => {
+        batch(() => {
           throw error;
         });
       }).toThrow(error);
@@ -706,7 +715,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(0);
       const { seen } = watch(source);
       thrownBy(() => {
-        t.batch(() => {
+        batch(() => {
           t.set(source, 1);
           throw new Error("body");
         });
@@ -719,7 +728,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(0);
       const { seen } = watch(source);
       thrownBy(() => {
-        t.batch(() => {
+        batch(() => {
           throw new Error("body");
         });
       });
@@ -732,9 +741,9 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(0);
       const { seen } = watch(source);
       let afterThrow: number[] = [];
-      t.batch(() => {
+      batch(() => {
         thrownBy(() => {
-          t.batch(() => {
+          batch(() => {
             throw new Error("inner");
           });
         });
@@ -752,7 +761,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         t.set(target, value * 10);
       });
       const { seen } = watch(target);
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
       });
       t.dispose(writer);
@@ -767,7 +776,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         if (value === 1) t.set(target, 5);
       });
       const { seen } = watch(target);
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
         t.set(target, 1);
       });
@@ -780,12 +789,12 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(0);
       const target = t.signal(0);
       const writer = t.sub<number>(source, (value) => {
-        t.batch(() => {
+        batch(() => {
           t.set(target, value * 10);
         });
       });
       const { seen } = watch(target);
-      t.batch(() => {
+      batch(() => {
         t.set(source, 1);
       });
       t.dispose(writer);
@@ -823,14 +832,14 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(log).toContain(caught);
     });
 
-    test("a throwing callback at a batch end does not stop the others", () => {
+    test.if(hasBatch)("a throwing callback at a batch end does not stop the others", () => {
       expect.assertions(1);
       const [before, bad, after] = [t.signal(0), t.signal(0), t.signal(0)];
       const first = watch(before);
       thrower(bad, 1, []);
       const last = watch(after);
       thrownBy(() => {
-        t.batch(() => {
+        batch(() => {
           t.set(before, 1);
           t.set(bad, 1);
           t.set(after, 1);
@@ -843,14 +852,14 @@ describe.each(TIERS)("on %s", (_name, t) => {
     });
 
     // As above
-    test("a batch end rethrows one of the errors once every callback ran", () => {
+    test.if(hasBatch)("a batch end rethrows one of the errors once every callback ran", () => {
       expect.assertions(2);
       const [left, right] = [t.signal(0), t.signal(0)];
       const log: unknown[] = [];
       thrower(left, 1, log);
       thrower(right, 1, log);
       const caught = thrownBy(() => {
-        t.batch(() => {
+        batch(() => {
           t.set(left, 1);
           t.set(right, 1);
         });
@@ -882,7 +891,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test("100k signals' throwing subs all run before a batch end rethrows", () => {
+    test.if(hasBatch)("100k signals' throwing subs all run before a batch end rethrows", () => {
       expect.assertions(1);
       const sources = Array.from({ length: 100_000 }, () => t.signal(0));
       const error = new Error("each");
@@ -895,7 +904,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       };
       for (const source of sources) t.sub(source, fail);
       const caught = thrownBy(() => {
-        t.batch(() => {
+        batch(() => {
           for (const source of sources) t.set(source, 1);
         });
       });
@@ -926,7 +935,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       ).toBe(true);
     });
 
-    test("a batch end rethrows a callback's thrown undefined", () => {
+    test.if(hasBatch)("a batch end rethrows a callback's thrown undefined", () => {
       expect.assertions(1);
       const source = t.signal(0);
       t.sub<number>(source, (value) => {
@@ -935,7 +944,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       });
       expect(
         throws(() => {
-          t.batch(() => {
+          batch(() => {
             t.set(source, 1);
           });
         }),
@@ -955,14 +964,14 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect([first.seen.at(-1), last.seen.at(-1)]).toEqual([2, 2]);
     });
 
-    test("after a batch end rethrows, the next write calls back at once", () => {
+    test.if(hasBatch)("after a batch end rethrows, the next write calls back at once", () => {
       expect.assertions(1);
       const bad = t.signal(0);
       const source = t.signal(0);
       thrower(bad, 1, []);
       const { seen } = watch(source);
       thrownBy(() => {
-        t.batch(() => {
+        batch(() => {
           t.set(bad, 1);
         });
       });
@@ -970,25 +979,28 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(seen).toEqual([0, 1]);
     });
 
-    test("after a batch end rethrows, a later batch delivers every signal it wrote", () => {
-      expect.assertions(1);
-      const [before, bad, after] = [t.signal(0), t.signal(0), t.signal(0)];
-      const first = watch(before);
-      thrower(bad, 1, []);
-      const last = watch(after);
-      const writeAll = (value: number): void => {
-        t.batch(() => {
-          t.set(before, value);
-          t.set(bad, value);
-          t.set(after, value);
+    test.if(hasBatch)(
+      "after a batch end rethrows, a later batch delivers every signal it wrote",
+      () => {
+        expect.assertions(1);
+        const [before, bad, after] = [t.signal(0), t.signal(0), t.signal(0)];
+        const first = watch(before);
+        thrower(bad, 1, []);
+        const last = watch(after);
+        const writeAll = (value: number): void => {
+          batch(() => {
+            t.set(before, value);
+            t.set(bad, value);
+            t.set(after, value);
+          });
+        };
+        thrownBy(() => {
+          writeAll(1);
         });
-      };
-      thrownBy(() => {
-        writeAll(1);
-      });
-      writeAll(2);
-      expect([first.seen.at(-1), last.seen.at(-1)]).toEqual([2, 2]);
-    });
+        writeAll(2);
+        expect([first.seen.at(-1), last.seen.at(-1)]).toEqual([2, 2]);
+      },
+    );
   });
 
   describe("memory", () => {

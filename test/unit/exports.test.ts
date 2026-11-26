@@ -259,7 +259,6 @@ describe("ultralite", () => {
     ["set", "Function"],
     ["sub", "Function"],
     ["dispose", "Function"],
-    ["batch", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
     ["text", "Function"],

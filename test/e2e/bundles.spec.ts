@@ -78,10 +78,9 @@ const ROOT_EXPORTS = [
   "untracked",
   "within",
 ];
-/** stage1/ultralite's; stage1/lite also has `trigger`. */
+/** stage1/ultralite's; stage1/lite also has `batch` and `trigger`. */
 const ULTRALITE_EXPORTS = [
   ...DOM_EXPORTS,
-  "batch",
   "dispose",
   "get",
   "list",
@@ -90,7 +89,7 @@ const ULTRALITE_EXPORTS = [
   "signal",
   "sub",
 ];
-const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "trigger"];
+const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "batch", "trigger"];
 const PRECOMPILED_EXPORTS = [
   "ONCLICK",
   "append",
