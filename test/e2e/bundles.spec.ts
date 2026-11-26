@@ -48,6 +48,7 @@ const DOM_EXPORTS = [
   "h",
   "handleClick",
   "insert",
+  "listen",
   "noop",
   "prepend",
   "removeSyntheticClick",
