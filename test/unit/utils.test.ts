@@ -2,6 +2,8 @@
 
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import {
+  $,
+  $$,
   append,
   clone,
   create,
@@ -727,5 +729,100 @@ describe("replace", () => {
     expect(root.outerHTML).toBe(/* html */ '<div><ul id="y"><li class="b"></li></ul></div>');
     expect(child.parentNode).toBe(parentY);
     expect(parentX.parentNode).toBeNull();
+  });
+});
+
+describe("$", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf($).not.toBeAny();
+    expectTypeOf($).toBeFunction();
+    expectTypeOf($).parameters.toEqualTypeOf<[selector: string, parent?: ParentNode | undefined]>();
+    expectTypeOf($).returns.not.toBeAny();
+    expectTypeOf($).returns.not.toBeNever();
+    expectTypeOf($).returns.toEqualTypeOf<Element | null>();
+    expectTypeOf($<HTMLLIElement>).returns.toEqualTypeOf<HTMLLIElement | null>();
+  });
+
+  test("returns the first matching element within parent", () => {
+    expect.assertions(1);
+    const root = ul.cloneNode() as HTMLUListElement;
+    const first = liB.cloneNode() as HTMLLIElement;
+    root.append(liA.cloneNode(), first, liC.cloneNode());
+    expect($("li.b, li.c", root)).toBe(first);
+  });
+
+  test.serial("searches the document by default", () => {
+    expect.assertions(1);
+    const root = ul.cloneNode() as HTMLUListElement;
+    root.id = "dollar-default";
+    document.body.append(root);
+    try {
+      expect($("#dollar-default")).toBe(root);
+    } finally {
+      root.remove();
+    }
+  });
+
+  test("returns null when nothing matches", () => {
+    expect.assertions(1);
+    const root = ul.cloneNode() as HTMLUListElement;
+    root.append(liA.cloneNode());
+    expect($("li.b", root)).toBeNull();
+  });
+});
+
+describe("$$", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf($$).not.toBeAny();
+    expectTypeOf($$).toBeFunction();
+    expectTypeOf($$).parameters.toEqualTypeOf<
+      [selector: string, parent?: ParentNode | undefined]
+    >();
+    expectTypeOf($$).returns.toEqualTypeOf<Element[]>();
+    expectTypeOf($$<HTMLLIElement>).returns.toEqualTypeOf<HTMLLIElement[]>();
+  });
+
+  test("returns the matching elements within parent as an array, in document order", () => {
+    expect.assertions(2);
+    const root = ul.cloneNode() as HTMLUListElement;
+    const items = [liA, liB, liC].map((li) => root.appendChild(li.cloneNode() as HTMLLIElement));
+    const found = $$("li", root);
+    expect(Array.isArray(found)).toBe(true);
+    expect(found).toEqual(items);
+  });
+
+  test("searches the document by default", () => {
+    expect.assertions(1);
+    const root = ul.cloneNode() as HTMLUListElement;
+    root.id = "dollars-default";
+    document.body.append(root);
+    try {
+      expect($$("#dollars-default")).toEqual([root]);
+    } finally {
+      root.remove();
+    }
+  });
+
+  test("returns an empty array when nothing matches", () => {
+    expect.assertions(1);
+    expect($$("li", ul.cloneNode() as HTMLUListElement)).toEqual([]);
+  });
+
+  // Chrome < 51 and Safari < 10: NodeList has no Symbol.iterator, so a spread throws there
+  test.serial("Regression: works where a NodeList is not iterable", () => {
+    expect.assertions(1);
+    const proto = Object.getPrototypeOf(ul.querySelectorAll("li")) as object;
+    const iterator = Object.getOwnPropertyDescriptor(proto, Symbol.iterator);
+    Object.defineProperty(proto, Symbol.iterator, { value: undefined, configurable: true });
+    try {
+      const root = ul.cloneNode() as HTMLUListElement;
+      root.append(liA.cloneNode(), liB.cloneNode());
+      expect($$("li", root)).toHaveLength(2);
+    } finally {
+      if (iterator) Object.defineProperty(proto, Symbol.iterator, iterator);
+      else Reflect.deleteProperty(proto, Symbol.iterator);
+    }
   });
 });

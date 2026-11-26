@@ -31,6 +31,7 @@ export const replace = <T extends Node>(node: T, target: Node): T =>
 // oxlint-disable-next-line id-length
 export const $ = <T extends Element>(selector: string, parent: ParentNode = document): T | null =>
   parent.querySelector<T>(selector);
-export const $$ = <T extends Element>(selector: string, parent: ParentNode = document): T[] => [
-  ...parent.querySelectorAll<T>(selector),
-];
+/** All elements matching `selector` within `parent`, as an array. */
+export const $$ = <T extends Element>(selector: string, parent: ParentNode = document): T[] =>
+  // oxlint-disable-next-line unicorn/prefer-prototype-methods
+  [].slice.call(parent.querySelectorAll<T>(selector));
