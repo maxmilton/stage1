@@ -5,7 +5,6 @@
 // checked on its own. Callbacks write at most once, so a failure is a count, not a hang. Tests that
 // keep several subs on one signal run only where `subs` is "many"; tests that batch, only where
 // `batch` is defined.
-// oxlint-disable vitest/no-conditional-in-test
 
 import { heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";

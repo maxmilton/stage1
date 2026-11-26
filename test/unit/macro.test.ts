@@ -1657,7 +1657,6 @@ describe("HTMLRewriter", () => {
       new HTMLRewriter()
         .onDocument({
           text(chunk) {
-            // oxlint-disable-next-line vitest/no-conditional-in-test
             if (!chunk.lastInTextNode) chunks++;
           },
         })
@@ -1677,7 +1676,6 @@ describe("HTMLRewriter", () => {
       new HTMLRewriter()
         .onDocument({
           text(chunk) {
-            // oxlint-disable-next-line vitest/no-conditional-in-test
             if (!chunk.lastInTextNode) chunks++;
           },
         })
@@ -1704,7 +1702,6 @@ describe("HTMLRewriter", () => {
       new HTMLRewriter()
         .onDocument({
           text(chunk) {
-            // oxlint-disable-next-line vitest/no-conditional-in-test
             sequence.push(chunk.lastInTextNode ? "END" : `t:${chunk.text}`);
           },
         })
@@ -1724,7 +1721,6 @@ describe("HTMLRewriter", () => {
         .onDocument({
           text(chunk) {
             buffer += chunk.text;
-            // oxlint-disable-next-line vitest/no-conditional-in-test
             if (!chunk.lastInTextNode) {
               chunk.remove();
               return;
@@ -1835,7 +1831,6 @@ describe("HTMLRewriter", () => {
         .on("*", {
           element(node) {
             const { tagName } = node;
-            // oxlint-disable-next-line vitest/no-conditional-in-test
             if (node.canHaveContent && !node.selfClosing) {
               node.onEndTag(() => {
                 fired.push(tagName);
@@ -1857,7 +1852,6 @@ describe("HTMLRewriter", () => {
           element(node) {
             for (const [name] of node.attributes) {
               iterated.push(name);
-              // oxlint-disable-next-line vitest/no-conditional-in-test
               if (name[0] === "@") node.removeAttribute(name);
             }
           },

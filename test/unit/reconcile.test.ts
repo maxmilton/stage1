@@ -7,8 +7,7 @@
 // parent-first, re-entrancy, components, dev row warnings), and the diff's paths, called directly.
 // The lite tiers' own checks are in lite-reconcile.test.ts.
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
-// Callbacks and checks inside loops branch on the data they receive.
-// oxlint-disable vitest/no-conditional-in-test node/no-process-env
+// oxlint-disable node/no-process-env
 
 import { afterEach, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";

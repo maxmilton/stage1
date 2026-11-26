@@ -4,7 +4,7 @@
 // suite's runCase or runProbe; titles and expected results depend on which table a case is in.
 // The cycle cases (`mayNotTerminate`) run in-process too: dev builds throw at their bound and
 // production builds reach the suite's guard, both in ms.
-// oxlint-disable vitest/prefer-each node/no-process-env
+// oxlint-disable node/no-process-env
 
 import { describe, expect, test } from "bun:test";
 import {

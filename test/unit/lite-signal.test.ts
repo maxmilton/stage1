@@ -7,7 +7,7 @@
 // choice, so a change to it is deliberate. A walk calls the first sub, then the nodes newest first,
 // so "after" in a walk means a node created earlier (but after the first sub). Run in both modes:
 // `bun test` (dev checks on) and `NODE_ENV=production bun test`.
-// oxlint-disable vitest/no-conditional-in-test node/no-process-env
+// oxlint-disable node/no-process-env
 
 import { heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";

@@ -4,8 +4,6 @@
 // node and link fields and the "faults" group runs a copy of src/signal.ts with errors injected at
 // its functions' heads (white-box). Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the production-only tests run; dev checks skip).
-// Callbacks under test branch on the value they receive.
-// oxlint-disable vitest/no-conditional-in-test
 
 import { describe, expect, spyOn, test } from "bun:test";
 import {

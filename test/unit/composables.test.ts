@@ -5,10 +5,8 @@
 // modes: `bun test` (development checks on) and `NODE_ENV=production bun test`.
 // Class names are unique in this file: development builds warn of a second class with the same
 // source text, and a class's name is part of it.
-// Classes are written as apps write them, some members only to collide with a key, and some
-// constructors branch on their arguments:
+// Classes are written as apps write them, some members only to collide with a key:
 // oxlint-disable max-classes-per-file typescript/explicit-member-accessibility class-methods-use-this
-// oxlint-disable vitest/no-conditional-in-test
 
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import type * as Composables from "../../src/composables.ts";

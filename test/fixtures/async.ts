@@ -2,8 +2,9 @@
 // subprocess script (./reader-error.ts): loads settled by hand, a promise that catches what `then`
 // returns, a value whose display throws, and the subprocess run. A module of its own, not a test
 // file: importing a test file would run its tests again in the importer.
-// Short names, as in the tests that use these (id-length is off for test files):
-// oxlint-disable id-length
+// Short names, as in the tests that use these (id-length is off for test files), and two-argument
+// then() calls, which settle or forward both outcomes:
+// oxlint-disable id-length promise/prefer-catch
 
 export const noop = (): void => {};
 

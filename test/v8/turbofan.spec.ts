@@ -9,7 +9,6 @@ const heldCode = bundle("test/v8/held-pass.ts");
 // TurboFan runs the gate loop in ~2 ms, Maglev in ~36
 const GATE_MS = 10;
 
-// oxlint-disable-next-line vitest/prefer-each -- Playwright has no test.each
 for (const op of ["walk", "subchain"] as const) {
   test(`stage1/lite: a ${op} cut short by a stack overflow leaves later writes delivered`, async ({
     browser,

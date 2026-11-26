@@ -2,7 +2,7 @@
 // tier): one sub per signal (a second is a dev error; production replaces the first), the signal as
 // the handle, every write calling the sub at once (nested inside callbacks), errors, the stack edge
 // and memory. Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
-// oxlint-disable vitest/no-conditional-in-test node/no-process-env
+// oxlint-disable node/no-process-env
 
 import { estimateShallowMemoryUsageOf, heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";

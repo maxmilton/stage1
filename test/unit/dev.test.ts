@@ -4,7 +4,7 @@
 // and legitimate use never does. Production: the guard is absent; what the same changes do there
 // is pinned as a characterization.
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
-// oxlint-disable vitest/no-conditional-in-test node/no-process-env
+// oxlint-disable node/no-process-env
 
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";

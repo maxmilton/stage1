@@ -3,7 +3,7 @@
 // lite app bundles, and stage1/ultralite's sub calling back at once (it has no batch), so a write to
 // the items or the selection from a create re-enters the reconcile (stage1/lite's sub queues it, as
 // stage1's does). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
-// oxlint-disable vitest/no-conditional-in-test node/no-process-env
+// oxlint-disable node/no-process-env
 
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";

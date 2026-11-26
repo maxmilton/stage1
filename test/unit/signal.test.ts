@@ -3,8 +3,6 @@
 // depth, memory and dev checks. Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the dev checks group skips; the cleanup-error tests expect each
 // mode's own outcome).
-// Callbacks under test branch on the value they receive.
-// oxlint-disable vitest/no-conditional-in-test
 
 import { describe, expect, spyOn, test } from "bun:test";
 import { list } from "../../src/reconcile.ts";

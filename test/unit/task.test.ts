@@ -4,8 +4,6 @@
 // none; whether a reader's throw is reported as one is observed in a subprocess
 // (test/fixtures/reader-error.ts). Run in both modes: `bun test` (development checks on) and
 // `NODE_ENV=production bun test`.
-// Loaders and readers under test branch on what they get, and status narrows the state:
-// oxlint-disable vitest/no-conditional-in-test
 
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
