@@ -231,9 +231,7 @@ describe("collect", () => {
     expect.assertions(0);
     expectTypeOf(collect).not.toBeAny();
     expectTypeOf(collect).toBeFunction();
-    expectTypeOf(collect).parameters.toEqualTypeOf<
-      [root: Node, d: readonly number[] & InferRefs<Refs>]
-    >();
+    expectTypeOf(collect).parameters.toEqualTypeOf<[root: Node, p: string & InferRefs<Refs>]>();
     // Erased: `R` -> its constraint ∴ `FlatRefs<Refs>`, never reaching `R`.
     expectTypeOf(collect).returns.not.toBeAny();
     expectTypeOf(collect).returns.not.toBeNever();
@@ -264,24 +262,26 @@ describe("collect", () => {
     expectTypeOf<FooBarRefs[FooBarRef["bar"]]>().toEqualTypeOf<Text>();
     expectTypeOf<FooBarRefs[0]>().toEqualTypeOf<Node>();
     expectTypeOf(collect<FooBar>).parameters.toEqualTypeOf<
-      [root: Node, d: readonly number[] & InferRefs<FooBar>]
+      [root: Node, p: string & InferRefs<FooBar>]
     >();
-    expectTypeOf(collect<FooBar>).toBeCallableWith(document, [1, 1]);
+    expectTypeOf(collect<FooBar>).toBeCallableWith(document, "2:1:");
 
-    // `R` comes from compile()'s `meta.d`: inferred when omitted; an explicit `R` must be a supertype of it.
+    // `R` comes from compile()'s `meta.p`: inferred when omitted; an explicit `R` must be a supertype of it.
     expectTypeOf((meta: CompileResult<FooBar>) => {
-      expectTypeOf(collect(document, meta.d)).toEqualTypeOf<FooBarRefs>();
-      expectTypeOf(collect<FooBar>(document, meta.d)).toEqualTypeOf<FooBarRefs>();
-      expectTypeOf(collect<{ foo: HTMLDivElement }>(document, meta.d)).toEqualTypeOf<
+      expectTypeOf(collect(document, meta.p)).toEqualTypeOf<FooBarRefs>();
+      expectTypeOf(collect<FooBar>(document, meta.p)).toEqualTypeOf<FooBarRefs>();
+      expectTypeOf(collect<{ foo: HTMLDivElement }>(document, meta.p)).toEqualTypeOf<
         FlatRefs<{ foo: HTMLDivElement }>
       >();
-      expectTypeOf(collect<{ foo: Element; bar: Node }>(document, meta.d)).toEqualTypeOf<
+      expectTypeOf(collect<{ foo: Element; bar: Node }>(document, meta.p)).toEqualTypeOf<
         FlatRefs<{ foo: Element; bar: Node }>
       >();
       // @ts-expect-error - node types differ from compile()'s Refs
-      collect<{ foo: HTMLInputElement; bar: Text }>(document, meta.d);
+      collect<{ foo: HTMLInputElement; bar: Text }>(document, meta.p);
       // @ts-expect-error - collect() declares a ref compile() does not
-      collect<FooBar & { baz: Comment }>(document, meta.d);
+      collect<FooBar & { baz: Comment }>(document, meta.p);
+      // @ts-expect-error - distances are for the legacy runtime
+      collect(document, meta.d);
     }).toBeFunction();
 
     // Interface key order differs from template order; ref types follow names, not positions.
@@ -291,7 +291,7 @@ describe("collect", () => {
       a: Text;
     }
     expectTypeOf((meta: CompileResult<OutOfOrder>) => {
-      const refs = collect(document, meta.d);
+      const refs = collect(document, meta.p);
       expectTypeOf(refs[meta.ref.a]).toEqualTypeOf<Text>();
       expectTypeOf(refs[meta.ref.b]).toEqualTypeOf<Comment>();
       expectTypeOf(refs[meta.ref.c]).toEqualTypeOf<HTMLDivElement>();
@@ -318,16 +318,34 @@ describe("collect", () => {
     expect(collect).toHaveParameters(2, 0);
   });
 
-  test("resolves refs with a frozen distance array", () => {
+  test("follows each kind of step", () => {
+    expect.assertions(1);
+    // root > [a, b > [c, d], e]
+    const root = document.createElement("div");
+    const [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map((name) => document.createElement(name));
+    b.append(c, d);
+    root.append(a, b, e);
+    // 6 refs: firstChild + save (:); nextSibling (1), firstChild + save (:);
+    // nextSibling + save (9); parentNode (3), nextSibling + save (9); root
+    // (0), lastChild (4), previousSibling + save (=); root + save (8)
+    const refs = collect(root, "6:1:93904=8");
+    expect(refs).toEqual([a, c, d, e, b, root]);
+  });
+
+  test("collects nothing without refs", () => {
+    expect.assertions(1);
+    expect(collect(document.createElement("div"), "0")).toEqual([]);
+  });
+
+  test("collects more refs than an ASCII count holds", () => {
     expect.assertions(2);
     const root = document.createElement("div");
-    const first = document.createElement("span");
-    const second = document.createElement("span");
-    root.append(first, second);
-    const distances = Object.freeze([1, 1]);
-    const refs = collect<{ first: HTMLSpanElement; second: HTMLSpanElement }>(root, distances);
-    expect(refs[0]).toBe(first);
-    expect(refs[1]).toBe(second);
+    const last = document.createElement("b");
+    root.append(...Array.from({ length: 99 }, () => document.createElement("i")), last);
+    // Count 100 (48 + 100 is past ASCII), firstChild + save, then 99 nextSibling + save
+    const refs = collect(root, `${String.fromCodePoint(148)}:${"9".repeat(99)}`);
+    expect(refs).toHaveLength(100);
+    expect(refs[99]).toBe(last);
   });
 
   // One test per ref so a wrong distance names its ref; nodeName, unlike instanceof HTMLElement, tells elements apart.
@@ -386,7 +404,7 @@ describe("collect", () => {
       expect.assertions(2);
       expect(DEEP_TREE.success).toBeTrue();
       const view = h(DEEP_TREE.html);
-      const refs = collect(view, DEEP_TREE.d);
+      const refs = collect(view, DEEP_TREE.p);
       expect(refs[index].nodeName).toBe(nodeName);
     },
   );
@@ -395,7 +413,7 @@ describe("collect", () => {
     expect.assertions(2);
     expect(DEEP_TREE.success).toBeTrue();
     const view = h(DEEP_TREE.html);
-    expect(collect(view, DEEP_TREE.d)).toHaveLength(20);
+    expect(collect(view, DEEP_TREE.p)).toHaveLength(20);
   });
 
   test("collects ref at start of element attributes", () => {
@@ -407,7 +425,7 @@ describe("collect", () => {
     `);
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.search]).toBeInstanceOf(window.HTMLInputElement);
     expect(refs[meta.ref.search].id).toBe("search");
     expect(refs[meta.ref.search].name).toBe("q");
@@ -424,7 +442,7 @@ describe("collect", () => {
     `);
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.search]).toBeInstanceOf(window.HTMLInputElement);
     expect(refs[meta.ref.search].id).toBe("search");
     expect(refs[meta.ref.search].name).toBe("q");
@@ -441,7 +459,7 @@ describe("collect", () => {
     `);
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.search]).toBeInstanceOf(window.HTMLInputElement);
     expect(refs[meta.ref.search].id).toBe("search");
     expect(refs[meta.ref.search].name).toBe("q");
@@ -454,7 +472,7 @@ describe("collect", () => {
     const meta = compile<{ a: Text }>(/* html */ "@a");
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.a].nodeName).toBe("#text");
     expect(refs[meta.ref.a]).toBeInstanceOf(window.Text);
   });
@@ -464,7 +482,7 @@ describe("collect", () => {
     const meta = compile<{ a: Comment }>(/* html */ "<!-- @a -->");
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.a].nodeName).toBe("#comment");
     expect(refs[meta.ref.a]).toBeInstanceOf(window.Comment);
   });
@@ -475,7 +493,7 @@ describe("collect", () => {
     const meta = compile<{ a: Comment }>(/* html */ "<div><pre>   </pre><!-- @a --></div>");
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.a].nodeName).toBe("#comment");
     expect(refs[meta.ref.a]).toBeInstanceOf(window.Comment);
   });
@@ -486,7 +504,7 @@ describe("collect", () => {
     const meta = compile<{ x: Comment }>(/* html */ "<div>a < b<!-- @x --></div>");
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.x].nodeName).toBe("#comment");
     expect(refs[meta.ref.x]).toBeInstanceOf(window.Comment);
   });
@@ -518,7 +536,7 @@ describe("collect", () => {
     `);
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.a].nodeName).toBe("#text");
     expect(refs[meta.ref.a]).toBeInstanceOf(window.Text);
     expect(refs[meta.ref.b].nodeName).toBe("#comment");
@@ -533,7 +551,7 @@ describe("collect", () => {
     expect(refs[meta.ref.f]).toBeInstanceOf(window.HTMLDivElement);
     expect(refs).toHaveLength(6);
     expect(Object.keys(meta.ref)).toHaveLength(6);
-    expect(meta.d).toHaveLength(6);
+    expect(meta.p.codePointAt(0)).toBe(48 + 6);
   });
 
   test("resolves refs by name when template order differs from Refs key order", () => {
@@ -551,7 +569,7 @@ describe("collect", () => {
     `);
     expect(meta.success).toBeTrue();
     const view = h(meta.html);
-    const refs = collect(view, meta.d);
+    const refs = collect(view, meta.p);
     expect(refs[meta.ref.a]).toBeInstanceOf(window.Text);
     expect(refs[meta.ref.b]).toBeInstanceOf(window.Comment);
     expect(refs[meta.ref.c]).toBeInstanceOf(window.HTMLDivElement);
@@ -581,7 +599,7 @@ describe("collect", () => {
       expect(meta.success).toBeTrue();
       expect(meta.html).toContain("<span>x</span>");
       const view = h(meta.html);
-      const refs = collect(view, meta.d);
+      const refs = collect(view, meta.p);
       expect(refs[meta.ref.a].nodeName).toBe("#text");
       expect(refs[meta.ref.a]).toBeInstanceOf(window.Text);
       expect(refs[meta.ref.b].nodeName).toBe("DIV");
@@ -619,7 +637,7 @@ describe("collect", () => {
       expect(meta.success).toBeTrue();
       expect(meta.html).toContain("<span> x </span>");
       const view = h(meta.html);
-      const refs = collect(view, meta.d);
+      const refs = collect(view, meta.p);
       expect(refs[meta.ref.a].nodeName).toBe("#text");
       expect(refs[meta.ref.a]).toBeInstanceOf(window.Text);
       expect(refs[meta.ref.b].nodeName).toBe("DIV");
@@ -657,7 +675,7 @@ describe("collect", () => {
       expect(meta.success).toBeTrue();
       expect(meta.html).toContain("<span>x</span>");
       const view = h(meta.html);
-      const refs = collect(view, meta.d);
+      const refs = collect(view, meta.p);
       expect(refs[meta.ref.a].nodeName).toBe("#text");
       expect(refs[meta.ref.a]).toBeInstanceOf(window.Text);
       expect(refs[meta.ref.b].nodeName).toBe("DIV");

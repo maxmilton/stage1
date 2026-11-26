@@ -36,7 +36,7 @@ describe("dist files", () => {
     ["macro.d.ts", "text/javascript;charset=utf-8"],
     ["macro.d.ts.map", "application/json;charset=utf-8"],
     // Looser ceiling: macro.js runs in Bun at build time and never ships to a browser.
-    ["macro.js", "text/javascript;charset=utf-8", 1000, 2000],
+    ["macro.js", "text/javascript;charset=utf-8", 1000, 12_000],
     ["macro.js.map", "application/json;charset=utf-8"],
     ["types.d.ts", "text/javascript;charset=utf-8"],
     ["types.d.ts.map", "application/json;charset=utf-8"],

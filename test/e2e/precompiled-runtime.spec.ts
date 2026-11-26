@@ -130,13 +130,27 @@ test.describe("a compiled template", () => {
 });
 
 test.describe("a table template", () => {
-  test("misses the cell when the parser inserts an implied tbody", async ({ page }) => {
-    // Characterization: the parser inserts the optional <tbody> compile() never sees, so valid HTML lands on the TR.
-    const meta = compile<{ a: HTMLTableCellElement }>(
-      /* html */ "<table><tr><td @a>x</td></tr></table>",
-    );
-    const { refs } = await render(page, meta);
-    expect(refs).toHaveProperty("a", "TR");
+  test("rejects a table row the parser would wrap in an implied tbody", () => {
+    // compile() never sees the optional <tbody> the parser inserts, so the ref would land on the TR.
+    const { error } = console;
+    // oxlint-disable-next-line no-console
+    console.error = () => {};
+    try {
+      expect(compile(/* html */ "<table><tr><td @a>x</td></tr></table>").success).toBe(false);
+    } finally {
+      // oxlint-disable-next-line no-console
+      console.error = error;
+    }
+  });
+
+  // Characterization: the reason compile() rejects a bare table row
+  test("wraps a bare table row in an implied tbody", async ({ page }) => {
+    const child = await page.evaluate(() => {
+      const template = document.createElement("template");
+      template.innerHTML = "<table><tr><td>x</td></tr></table>";
+      return template.content.firstChild?.firstChild?.nodeName;
+    });
+    expect(child).toBe("TBODY");
   });
 
   test("collects the cell when the template spells out tbody", async ({ page }) => {

@@ -14,39 +14,56 @@ export const h = <T extends Node = Element>(html: string): ChildNode & T => {
   return template.content.firstChild as ChildNode & T;
 };
 
+// Loose equality is safe on numbers and keeps the bundled code smaller; one
+// ternary chain bundles smaller than a switch; charCodeAt is the cheapest read,
+// and compile() keeps every char below the surrogates, where it equals
+// codePointAt
+// oxlint-disable eqeqeq, no-bitwise, no-nested-ternary, unicorn/no-nested-ternary, unicorn/prefer-code-point
+
 /**
  * Collects node refs from a compiled template.
  *
  * @param root - Root node.
- * @param d - Distances from previous ref node or root.
+ * @param p - Ref count plus 48 as a character, then one character per step,
+ *   48 plus: 0 root, 1 nextSibling, 2 firstChild, 3 parentNode, 4 lastChild, 5
+ *   previousSibling; plus 8 to also save the node reached as the next ref.
  * @returns An array of ref nodes in template order.
  */
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R>>(
   root: Node,
-  d: readonly number[] & InferRefs<R>,
+  p: string & InferRefs<R>,
 ): FlatRefs<R> => {
-  const len = d.length;
-  const refs = new Array<Node>(len);
-  let index = 0;
-  let distance: number;
-  let current: Node;
-  let node: Node | null = root;
+  const count = p.charCodeAt(0) - 48;
+  const refs = new Array<Node>(count);
+  let index = 1;
+  let slot = 0;
+  let char: number;
+  let step: number;
+  let node: Node = root;
 
-  for (; index < len; ++index) {
-    distance = d[index];
-
-    while (distance--) {
-      current = node;
-      node = node.firstChild || node.nextSibling;
-
-      while (!node) {
-        // oxlint-disable-next-line typescript/no-non-null-assertion
-        current = current.parentNode!;
-        node = current.nextSibling;
-      }
-    }
-    refs[index] = node;
+  // oxlint-disable typescript/no-non-null-assertion
+  // Char codes over one-char strings, which compare far slower; the last step
+  // saves the last ref
+  while (slot < count) {
+    char = p.charCodeAt(index++);
+    step = char & 7;
+    // Codes 1 to 5 go from the most common step to the least; root (0) is
+    // the fallback
+    node =
+      step == 1
+        ? node.nextSibling!
+        : step == 2
+          ? node.firstChild!
+          : step == 3
+            ? node.parentNode!
+            : step == 4
+              ? node.lastChild!
+              : step == 5
+                ? node.previousSibling!
+                : root;
+    if (char & 8) refs[slot++] = node;
   }
+  // oxlint-enable typescript/no-non-null-assertion
 
   return refs as FlatRefs<R>;
 };

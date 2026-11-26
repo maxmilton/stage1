@@ -1,3 +1,16 @@
+import { encodePaths } from "./macro/paths.ts";
+import {
+  canOmitEndTag,
+  CLOSES_SPECIAL,
+  type EndTag,
+  FORMATTING,
+  type Frame,
+  HTML_NS,
+  misplaced,
+  SELECT_CONTENT,
+  SPECIAL,
+  TABLE_CONTENT,
+} from "./macro/structure.ts";
 import type { InferRefs, RefKeys, Refs } from "./types.ts";
 
 /**
@@ -12,6 +25,14 @@ const VERBATIM_TAGS: ReadonlySet<string> = new Set(["pre", "code", "textarea", "
 /** Subset of `VERBATIM_TAGS` whose text must never be read as a ref. */
 const RAW_TAGS: ReadonlySet<string> = new Set(["script", "style"]);
 
+// End tags with no element open, which HTMLRewriter drops but the parser turns
+// into elements; also matches at the end of a run of text, where a comment or
+// tag ends with the ">"
+const P_END = /<\/p(?![^\s/>])/giu;
+const BR_END = /<\/br(?![^\s/>])/giu;
+
+// Named to match: keepSpaces, keepEndTags
+// oxlint-disable-next-line oxclippy/struct-field-names
 export interface CompileOptions {
   /**
    * Whether to keep spaces adjacent to tags in output HTML. When keepSpaces
@@ -20,14 +41,27 @@ export interface CompileOptions {
    * @default false
    */
   keepSpaces?: boolean;
+  /**
+   * Whether to keep end tags the HTML parser infers. When keepEndTags is
+   * false, `<ul><li>a</li><li>b</li></ul>` becomes `<ul><li>a<li>b`.
+   *
+   * @default false
+   */
+  keepEndTags?: boolean;
 }
 
 export interface CompileResult<R> {
   html: string;
   /** Array of ref key names. */
   k: readonly string[];
-  /** Array of distances from previous ref node or template root. */
+  /**
+   * Array of distances from previous ref node or template root, for the legacy
+   * runtime. Wrong for refs after a <select> with rich content, which parsers
+   * build differently.
+   */
   d: readonly number[] & InferRefs<R>;
+  /** Ref count then steps from previous ref node or template root, see `collect()`. */
+  p: string & InferRefs<R>;
   /** Object mapping ref key names to their indices in the `k` array. */
   ref: RefKeys<R>;
   /** Whether the template was successfully compiled without any errors. */
@@ -43,10 +77,13 @@ export interface CompileResult<R> {
  */
 export function compile<R extends Refs<R> = object>(
   template: string,
-  { keepSpaces }: CompileOptions = {},
+  { keepSpaces, keepEndTags }: CompileOptions = {},
 ): CompileResult<R> {
   if (typeof template !== "string") {
     throw new TypeError("Template must be a string literal");
+  }
+  if (template.includes("\0")) {
+    throw new TypeError("Template must not contain NUL characters");
   }
 
   let didFail = false;
@@ -58,6 +95,24 @@ export function compile<R extends Refs<R> = object>(
   let textBuffer = "";
   let isInsideRoot = false;
   let roots = 0;
+  // Open elements; [0] holds the template's top level nodes
+  const stack: Frame[] = [{ tag: "", key: "", ns: HTML_NS, index: 0, children: 0, text: 0 }];
+  const frames = new Map<string, Frame>();
+  const refPaths: number[][] = [];
+  let select: { rich: boolean; refs: boolean } | undefined;
+  let closedP = 0;
+  // </p and </br in text, comments and attribute values, which are not end tags
+  let inertP = 0;
+  let inertBr = 0;
+  const countInert = (text: string) => {
+    inertP += text.match(P_END)?.length ?? 0;
+    inertBr += text.match(BR_END)?.length ?? 0;
+  };
+  // Each end tag in the output, swapped for "\0index\0" until it is known
+  // whether the parser can infer it
+  const ends: EndTag[] = [];
+  // End tags since the last node, which are inferred at the end of the input
+  let trailing: EndTag[] = [];
 
   // TODO: Better message detail once feature is done: https://github.com/oven-sh/bun/issues/39695
   const fail = (message: string) => {
@@ -72,12 +127,38 @@ export function compile<R extends Refs<R> = object>(
     if (++roots === 2) fail("Multiple root nodes");
   };
 
+  /** Path of the next node counted in the innermost open element. */
+  const nextPath = () => [
+    ...stack.slice(2).map((frame) => frame.index),
+    stack.at(-1)?.children ?? 0,
+  ];
+
   const addRef = (name: string) => {
     if (!REF_NAME_RE.test(name)) fail(`Invalid ref name "${name}"`);
     if (k.includes(name)) fail(`Duplicate ref name "${name}"`);
     k.push(name);
     d.push(distance);
     distance = 0;
+    refPaths.push(stack.length > 1 ? nextPath() : []);
+    if (select) select.refs = true;
+  };
+
+  /**
+   * Counts a node which exists in the runtime DOM.
+   *
+   * @param follower - Element name, or "#" for text or a comment.
+   */
+  const step = (follower = "#", text: Frame["text"] = 0) => {
+    distance++;
+    // oxlint-disable-next-line typescript/no-non-null-assertion
+    const parent = stack.at(-1)!;
+    if (parent.pending) {
+      parent.pending.omit = canOmitEndTag(parent.pending, follower, parent.key);
+      parent.pending = undefined;
+    }
+    trailing = [];
+    parent.text = text;
+    return parent.children++;
   };
 
   const html = new HTMLRewriter()
@@ -86,6 +167,7 @@ export function compile<R extends Refs<R> = object>(
         fail("Doctype not allowed");
       },
       comments(node) {
+        countInert(node.text);
         const text = node.text.trim();
         node.remove();
         if (!isRawText && text[0] === "@") {
@@ -93,7 +175,7 @@ export function compile<R extends Refs<R> = object>(
           addRef(text.slice(1));
           // Replace with <!> which renders a Comment node at runtime
           node.after("<!>", { html: true });
-          distance++;
+          step();
         }
       },
       // A single Text node can arrive as several chunks — the tokenizer splits
@@ -108,11 +190,15 @@ export function compile<R extends Refs<R> = object>(
         const raw = textBuffer;
         textBuffer = "";
         const text = raw.trim();
+        const isRef = !isRawText && text[0] === "@";
+        // oxlint-disable-next-line typescript/no-non-null-assertion
+        const parent = stack.at(-1)!;
+        // Only raw text, e.g. in <script> or CDATA, holds "</p" as text
+        countInert(raw);
 
         if (text) claimRoot();
 
-        if (!isRawText && text[0] === "@") {
-          addRef(text.slice(1));
+        if (isRef) {
           // Replace with single space which renders a Text node at runtime
           chunk.replace(" ", { html: true });
         } else if (verbatimDepth) {
@@ -121,14 +207,23 @@ export function compile<R extends Refs<R> = object>(
         } else if (text) {
           // Reduce any whitespace to a single space
           chunk.replace((keepSpaces ? raw : text).replace(/\s+/gu, " "), { html: true });
+          if (TABLE_CONTENT[parent.tag]) fail(`Text is not allowed in <${parent.tag}>`);
         } else {
           return; // a removed node does not count towards distance
         }
-        distance++;
+
+        // A removed comment leaves text beside text, which the parser merges
+        if (parent.text) {
+          if (isRef || parent.text === 2) fail("Text ref merges with adjacent text");
+          return;
+        }
+        if (isRef) addRef(text.slice(1));
+        step("#", isRef ? 2 : 1);
       },
     })
     .on("*", {
       element(node) {
+        const { tagName: tag, namespaceURI: ns } = node;
         const isRoot = !isInsideRoot;
         // Void elements have no end tag to hook into; onEndTag throws for them.
         // NOTE: `selfClosing` is deliberately not consulted — in HTML content
@@ -136,15 +231,18 @@ export function compile<R extends Refs<R> = object>(
         // have an end tag. Foreign content which really does self-close (e.g.
         // <svg/>) reports canHaveContent false, so this covers it already.
         const hasEndTag = node.canHaveContent;
-        const isVerbatim = hasEndTag && VERBATIM_TAGS.has(node.tagName);
-        const isRaw = isVerbatim && RAW_TAGS.has(node.tagName);
+        const isVerbatim = hasEndTag && VERBATIM_TAGS.has(tag);
+        const isRaw = isVerbatim && RAW_TAGS.has(tag);
 
         // A DOM <template> keeps its children in .content, which the
         // firstChild/nextSibling walk in collect() cannot enter, so every
         // distance past it would be wrong — reject rather than crash at runtime
-        if (node.tagName === "template") {
+        if (tag === "template") {
           fail("Unsupported <template> element");
         }
+        const problem = misplaced(tag, ns, stack);
+        if (problem) fail(problem);
+        if (select && !SELECT_CONTENT.has(tag)) select.rich = true;
 
         if (isRoot) {
           claimRoot();
@@ -153,26 +251,78 @@ export function compile<R extends Refs<R> = object>(
         if (isVerbatim) verbatimDepth++;
         if (isRaw) isRawText = true;
 
-        // Registering a second end tag handler replaces the first, so
-        // everything which unwinds here has to share the one handler
-        if (hasEndTag && (isRoot || isVerbatim)) {
-          node.onEndTag(() => {
-            if (isRoot) isInsideRoot = false;
-            if (isVerbatim) verbatimDepth--;
-            if (isRaw) isRawText = false;
-          });
-        }
-
         // Collect first; removing an attribute while iterating is not safe
         const refAttrs: string[] = [];
-        for (const [name] of node.attributes) if (name[0] === "@") refAttrs.push(name);
+        for (const [name, value] of node.attributes) {
+          if (name[0] === "@") refAttrs.push(name);
+          countInert(value);
+        }
         for (const name of refAttrs) node.removeAttribute(name);
         if (refAttrs.length > 1) {
           fail("Multiple ref markers on one element");
         }
         const lastRefAttr = refAttrs.at(-1);
         if (lastRefAttr) addRef(lastRefAttr.slice(1));
-        distance++;
+        const index = step(tag);
+
+        if (!hasEndTag) return;
+        // HTMLRewriter reports an integration point (e.g. <foreignObject>) as
+        // HTML, as that is what its children are, but it is still foreign
+        // oxlint-disable-next-line typescript/no-non-null-assertion
+        const isForeign = ns !== HTML_NS || stack.at(-1)!.ns !== HTML_NS;
+        const frame: Frame = {
+          tag,
+          key: isForeign ? `^${tag}` : tag,
+          ns,
+          index,
+          children: 0,
+          text: 0,
+        };
+        stack.push(frame);
+        frames.set(nextPath().slice(0, -1).join(","), frame);
+        const isSelect = tag === "select" && !select;
+        if (isSelect) select = { rich: false, refs: false };
+
+        // Registering a second end tag handler replaces the first, so
+        // everything which unwinds here has to share the one handler
+        node.onEndTag((end) => {
+          stack.pop();
+          if (frame.pending) {
+            frame.pending.omit = canOmitEndTag(frame.pending, null, frame.key);
+          }
+          // The parser ignores an end tag which would implicitly close a
+          // special element (other than one which closes them all)
+          const name = end.name.toLowerCase();
+          if (name !== tag && SPECIAL.has(frame.key) && !CLOSES_SPECIAL.has(name)) {
+            fail(`</${name}> does not close the open <${tag}>`);
+          }
+          // oxlint-disable-next-line typescript/no-non-null-assertion
+          const parent = stack.at(-1)!;
+          // Implicitly closed by an ancestor's end tag; nothing to leave out
+          parent.pending = undefined;
+          if (name === tag) {
+            const entry: EndTag = {
+              tag,
+              omit: false,
+              inner: frame.pending?.omit ? frame.pending : undefined,
+            };
+            end.before(`\0${ends.push(entry) - 1}\0`, { html: true });
+            end.remove();
+            parent.pending = entry;
+            trailing.push(entry);
+          }
+          if (tag === "p" && name === "p") closedP++;
+          // The parser reopens a formatting element closed by another's end tag
+          if (FORMATTING.has(tag) && name !== tag) fail(`Unclosed <${tag}>`);
+          if (isSelect) {
+            // Legacy parsers drop rich content, which would move the refs in it
+            if (select?.rich && select.refs) fail("Ref inside <select> with rich content");
+            select = undefined;
+          }
+          if (isRoot) isInsideRoot = false;
+          if (isVerbatim) verbatimDepth--;
+          if (isRaw) isRawText = false;
+        });
       },
     })
     .transform(template.trim());
@@ -180,11 +330,23 @@ export function compile<R extends Refs<R> = object>(
   if (html === "") {
     fail("Empty html string");
   }
+  // The parser closes everything left open at the end of the input
+  for (const entry of trailing) entry.omit = true;
+  if (select?.rich && select.refs) fail("Ref inside <select> with rich content");
+
+  // HTMLRewriter drops end tags with no open element, but the parser turns
+  // </p> and </br> into elements
+  if ((template.match(P_END)?.length ?? 0) > closedP + inertP) fail("Unmatched </p>");
+  if ((template.match(BR_END)?.length ?? 0) > inertBr) fail("Unsupported </br>");
 
   return {
-    html,
+    html: html.replace(/\0\d+\0/gu, (marker) => {
+      const { tag, omit } = ends[Number(marker.slice(1, -1))];
+      return omit && !keepEndTags ? "" : `</${tag}>`;
+    }),
     k,
     d,
+    p: encodePaths(refPaths, (key) => frames.get(key)?.children ?? 0, fail),
     ref: Object.fromEntries(k.map((name, index) => [name, index])) as unknown as RefKeys<R>,
     success: !didFail,
   };

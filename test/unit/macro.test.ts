@@ -5,7 +5,22 @@ import {
   type CompileOptions,
   type CompileResult,
 } from "../../src/macro.ts";
+import { STEPS } from "../../src/macro/paths.ts";
 import type { InferRefs, Refs } from "../../src/types.ts";
+import { ACCEPTED_TEMPLATES, END_TAG_CASES } from "../fixtures/parser-cases.ts";
+
+// Readable `p`: the ref count + 48 as a char, then R root, F firstChild, N
+// nextSibling, L lastChild, U parentNode, P previousSibling; lowercase also
+// saves the node reached. Encoded as "0" + step code, + 8 to save.
+const encode = (steps: string) =>
+  steps[0]
+  + steps
+    .slice(1)
+    .replaceAll(/[a-z]/giu, (step) =>
+      String.fromCodePoint(
+        48 + STEPS.indexOf(step.toUpperCase()) + (step === step.toLowerCase() ? 8 : 0),
+      ),
+    );
 
 describe("compile", () => {
   test("types", () => {
@@ -16,6 +31,7 @@ describe("compile", () => {
     expectTypeOf(compileNoMacro).parameters.toEqualTypeOf<
       [template: string, options?: CompileOptions | undefined]
     >();
+    expectTypeOf<CompileOptions>().toEqualTypeOf<{ keepSpaces?: boolean; keepEndTags?: boolean }>();
     expectTypeOf(compileNoMacro).returns.not.toBeAny();
     expectTypeOf(compileNoMacro).returns.not.toBeNever();
     // Erased: `R` resolves to its `Refs<R>` constraint.
@@ -24,6 +40,7 @@ describe("compile", () => {
       html: string;
       k: readonly string[];
       d: readonly number[] & InferRefs<Refs>;
+      p: string & InferRefs<Refs>;
       ref: Readonly<Record<string, `@${string}`>>;
       success: boolean;
     }>();
@@ -40,6 +57,8 @@ describe("compile", () => {
     expectTypeOf<CompileResult<FooBar>["d"]>().toEqualTypeOf<
       readonly number[] & InferRefs<FooBar>
     >();
+    // `p` carries `R` so `collect()` can infer it.
+    expectTypeOf<CompileResult<FooBar>["p"]>().toEqualTypeOf<string & InferRefs<FooBar>>();
     // Name-keyed, not ordinal, so `Refs` key order cannot leak into the type.
     expectTypeOf<CompileResult<FooBar>["ref"]>().toEqualTypeOf<{
       readonly bar: "@bar";
@@ -93,6 +112,13 @@ describe("compile", () => {
     expect(meta.d).toBeArray();
   });
 
+  test('returns "p" property with string value', () => {
+    expect.assertions(2);
+    const meta = compile(/* html */ "<div></div>");
+    expect(meta).toHaveProperty("p");
+    expect(meta.p).toBeString();
+  });
+
   test('returns "ref" property with object value', () => {
     expect.assertions(2);
     const meta = compile(/* html */ "<div></div>");
@@ -111,8 +137,8 @@ describe("compile", () => {
     expect.assertions(2);
     const meta = compile(/* html */ "<div></div>");
     const properties = Object.keys(meta);
-    expect(properties).toEqual(["html", "k", "d", "ref", "success"]);
-    expect(properties).toHaveLength(5);
+    expect(properties).toEqual(["html", "k", "d", "p", "ref", "success"]);
+    expect(properties).toHaveLength(6);
   });
 
   test("has empty k, d, and ref properties when no node refs", () => {
@@ -287,7 +313,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when escaped node ref", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ "<div \\@a></div>");
+    const meta = compile(/* html */ "<div \\@a></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -297,7 +323,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when escaped text ref", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ "<div>\\@a</div>");
+    const meta = compile(/* html */ "<div>\\@a</div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -307,7 +333,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when escaped comment ref", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ "<div><!-- \\@a --></div>");
+    const meta = compile(/* html */ "<div><!-- \\@a --></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -317,7 +343,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when escaped node ref with value", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ '<div \\@a="x"></div>');
+    const meta = compile(/* html */ '<div \\@a="x"></div>', { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -327,7 +353,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when html escaped @ text", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ "<div>&#64;</div>");
+    const meta = compile(/* html */ "<div>&#64;</div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -337,7 +363,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when node marker is not the first character", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ "<div a@b></div>");
+    const meta = compile(/* html */ "<div a@b></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -347,7 +373,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when text marker is not the first character", () => {
     expect.assertions(5);
-    const meta = compile(/* html */ "<div>a@b</div>");
+    const meta = compile(/* html */ "<div>a@b</div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -357,7 +383,7 @@ describe("compile", () => {
 
   test("has empty k, d, and ref properties when comment marker is not the first character", () => {
     expect.assertions(4);
-    const meta = compile(/* html */ "<div><!-- a@b --></div>");
+    const meta = compile(/* html */ "<div><!-- a@b --></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
@@ -366,7 +392,7 @@ describe("compile", () => {
 
   test("uses the last node ref when an element has several", () => {
     expect.assertions(4);
-    const meta = compile(/* html */ "<div @a @b></div>");
+    const meta = compile(/* html */ "<div @a @b></div>", { keepEndTags: true });
     expect(meta.k).toEqual(["b"]);
     expect(meta.d).toEqual([0]);
     expect(meta.ref).toHaveProperty("b", 0);
@@ -394,7 +420,7 @@ describe("compile", () => {
       expect.assertions(5);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      const meta = compileNoMacro(/* html */ `<div @${refName}></div>`);
+      const meta = compileNoMacro(/* html */ `<div @${refName}></div>`, { keepEndTags: true });
       expect(meta.success).toBeFalse();
       expect(meta.k).toEqual([refName]);
       expect(meta.d).toEqual([0]);
@@ -406,7 +432,7 @@ describe("compile", () => {
       expect.assertions(5);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      const meta = compileNoMacro(/* html */ `<div>@${refName}</div>`);
+      const meta = compileNoMacro(/* html */ `<div>@${refName}</div>`, { keepEndTags: true });
       expect(meta.success).toBeFalse();
       expect(meta.k).toEqual([refName]);
       expect(meta.d).toEqual([1]);
@@ -418,7 +444,9 @@ describe("compile", () => {
       expect.assertions(5);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      const meta = compileNoMacro(/* html */ `<div><!-- @${refName} --></div>`);
+      const meta = compileNoMacro(/* html */ `<div><!-- @${refName} --></div>`, {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeFalse();
       expect(meta.k).toEqual([refName]);
       expect(meta.d).toEqual([1]);
@@ -430,7 +458,7 @@ describe("compile", () => {
   describe.each(validRefNames)('valid ref name "%s"', (refName) => {
     test("collects node ref", () => {
       expect.assertions(5);
-      const meta = compileNoMacro(/* html */ `<div @${refName}></div>`);
+      const meta = compileNoMacro(/* html */ `<div @${refName}></div>`, { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.k).toEqual([refName]);
       expect(meta.d).toEqual([0]);
@@ -440,7 +468,7 @@ describe("compile", () => {
 
     test("collects text ref", () => {
       expect.assertions(5);
-      const meta = compileNoMacro(/* html */ `<div>@${refName}</div>`);
+      const meta = compileNoMacro(/* html */ `<div>@${refName}</div>`, { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.k).toEqual([refName]);
       expect(meta.d).toEqual([1]);
@@ -450,7 +478,9 @@ describe("compile", () => {
 
     test("collects comment ref", () => {
       expect.assertions(5);
-      const meta = compileNoMacro(/* html */ `<div><!-- @${refName} --></div>`);
+      const meta = compileNoMacro(/* html */ `<div><!-- @${refName} --></div>`, {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.k).toEqual([refName]);
       expect(meta.d).toEqual([1]);
@@ -461,7 +491,7 @@ describe("compile", () => {
 
   test("collects node ref with value", () => {
     expect.assertions(5);
-    const meta = compileNoMacro(/* html */ '<div @a="x"></div>');
+    const meta = compileNoMacro(/* html */ '<div @a="x"></div>', { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toEqual(["a"]);
     expect(meta.d).toEqual([0]);
@@ -623,10 +653,236 @@ describe("compile", () => {
     expect(Object.keys(meta.ref)).toHaveLength(1);
   });
 
+  describe("path steps", () => {
+    test.each([
+      [/* html */ "<div></div>", "0"],
+      [/* html */ "<div @a></div>", "1r"],
+      [/* html */ "<!-- @a -->", "1r"],
+      [/* html */ "<div>@a</div>", "1f"],
+      [/* html */ "<div><i @a></i><i></i></div>", "1f"],
+      // Entered from whichever end of the children is closer
+      [/* html */ "<div><i></i><b></b>@a</div>", "1l"],
+      [/* html */ "<div><i></i><b @a></b><i></i><i></i></div>", "1Fn"],
+      [/* html */ "<div><i></i><i></i><b @a></b><i></i></div>", "1Lp"],
+      [/* html */ "<div><p><i>@a</i></p></div>", "1FFf"],
+      [/* html */ "<div><i @a></i><b @b></b></div>", "2fn"],
+      // Skips the ref-free <p> subtree with one step
+      [/* html */ "<div><p><i></i><i></i></p><b @a></b><i></i></div>", "1Fn"],
+      // Climbs from the previous ref
+      [/* html */ "<div><p><i @a></i></p><b @b></b><i></i></div>", "2FfUn"],
+      // Climbs to the parent and enters from the far end
+      [
+        /* html */ "<div><section><i @a></i><b></b><b></b><b></b><b @b></b></section></div>",
+        "2FfUl",
+      ],
+      // Restarts from the root rather than climb back out
+      [/* html */ "<div><p><i @a></i></p><b @b></b></div>", "2FfRl"],
+      [/* html */ "<div @a><p @b>@c</p></div>", "3rff"],
+      // Takes a route that costs as much or more now when the siblings it
+      // visits make later refs cheaper
+      [/* html */ "<div><i></i><b @a></b><i @b></i></div>", "2Lpn"],
+      [/* html */ "<div><i></i><b @a></b><i @b></i><i @c></i></div>", "3LPpnn"],
+    ])("encodes %j as %j", (template, steps) => {
+      expect.assertions(2);
+      const meta = compileNoMacro(template);
+      expect(meta.success).toBeTrue();
+      expect(meta.p).toBe(encode(steps));
+    });
+
+    test("reaches a ref past a long run of siblings from the nearer end", () => {
+      expect.assertions(2);
+      const meta = compileNoMacro(
+        `<div>${"<i></i>".repeat(5000)}<b @a></b>${"<i></i>".repeat(10)}</div>`,
+      );
+      expect(meta.success).toBeTrue();
+      expect(meta.p).toBe(encode(`1L${"P".repeat(9)}p`));
+    });
+
+    // A chain 20 deep with the second ref beside the chain at depth 8.
+    // Climbing 12 levels and stepping across costs as much as going back to
+    // the root and down 7 visited levels, in 4 fewer steps.
+    const chain = (depth: number): string =>
+      depth === 20 ? "<i @a></i>" : `<i>${chain(depth + 1)}${depth === 7 ? "<b @b></b>" : ""}</i>`;
+
+    test("takes the shorter of two equally cheap routes", () => {
+      expect.assertions(2);
+      const meta = compileNoMacro(`<div>${chain(1)}</div>`);
+      expect(meta.success).toBeTrue();
+      expect(meta.p).toBe(encode(`2${"F".repeat(19)}fR${"F".repeat(7)}l`));
+    });
+
+    const deep = (depth: number): string =>
+      depth === 30 ? "<i @end></i>" : `<div><b></b>${deep(depth + 1)}<b @r${depth}></b></div>`;
+
+    // Regression: ends that cost the same at every level once doubled the walks
+    // to compare per level, taking seconds by 12 levels
+    test("plans a 30 level template in under a second", () => {
+      expect.assertions(2);
+      const start = performance.now();
+      const meta = compileNoMacro(deep(0));
+      expect(meta.success).toBeTrue();
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+
+    test("writes a ref count past 78 as a character above ASCII", () => {
+      expect.assertions(2);
+      const meta = compileNoMacro(
+        `<div>${Array.from({ length: 100 }, (_, index) => `<i @r${index}></i>`).join("")}</div>`,
+      );
+      expect(meta.success).toBeTrue();
+      expect(meta.p.codePointAt(0)).toBe(48 + 100);
+    });
+  });
+
+  describe("end tags", () => {
+    const parse = (html: string) => {
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      return template.innerHTML;
+    };
+
+    test.each(END_TAG_CASES)("compiles %j to %j", (template, html) => {
+      expect.assertions(2);
+      const meta = compileNoMacro(template);
+      expect(meta.success).toBeTrue();
+      expect(meta.html).toBe(html);
+    });
+
+    test.each(END_TAG_CASES)(
+      "parses the output for %j like the full html in happy-dom",
+      (template) => {
+        expect.assertions(1);
+        expect(parse(compileNoMacro(template).html)).toBe(
+          parse(compileNoMacro(template, { keepEndTags: true }).html),
+        );
+      },
+    );
+
+    test("keeps every end tag with keepEndTags", () => {
+      expect.assertions(1);
+      const meta = compile(/* html */ "<ul><li>a</li><li>b</li></ul>", { keepEndTags: true });
+      expect(meta.html).toBe(/* html */ "<ul><li>a</li><li>b</li></ul>");
+    });
+
+    test("throws on a NUL character, which marks end tags while compiling", () => {
+      expect.assertions(1);
+      expect(() => compileNoMacro("<div>\0</div>")).toThrow(TypeError);
+    });
+  });
+
+  describe("adjacent text", () => {
+    test("merges text left beside text by a removed comment", () => {
+      expect.assertions(4);
+      const meta = compileNoMacro(/* html */ "<div>a<!-- note -->b<span @x></span></div>");
+      expect(meta.success).toBeTrue();
+      expect(meta.html).toBe(/* html */ "<div>ab<span>");
+      expect(meta.d).toEqual([2]);
+      expect(meta.p).toBe(encode("1l"));
+    });
+
+    // Serial: spies on the global console.error.
+    describe.serial.each([
+      /* html */ "<div>@a<!-- note -->@b</div>",
+      /* html */ "<div>a<!-- note -->@b</div>",
+      /* html */ "<div>@a<!-- note -->b</div>",
+    ])("%j", (template) => {
+      test("fails as the text ref merges with its neighbour", () => {
+        expect.assertions(2);
+        using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
+        const meta = compileNoMacro(template);
+        expect(meta.success).toBeFalse();
+        expect(consoleSpy).toHaveBeenCalledWith(
+          expect.stringContaining("merges with adjacent text"),
+        );
+      });
+    });
+  });
+
+  describe("markup the parser restructures", () => {
+    // Serial: spies on the global console.error.
+    describe.serial.each([
+      // Implied end tags
+      [/* html */ "<p><div></div></p>", "<div> closes the open <p>"],
+      [/* html */ "<p><span><ul></ul></span></p>", "<ul> closes the open <p>"],
+      [/* html */ "<div><p><table></table></p></div>", "<table> closes the open <p>"],
+      [/* html */ "<ul><li><li></li></li></ul>", "<li> cannot be inside <li>"],
+      [/* html */ "<ul><li><div><li></li></div></li></ul>", "<li> cannot be inside <li>"],
+      [/* html */ "<dl><dt><dd></dd></dt></dl>", "<dd> cannot be inside <dt>"],
+      [/* html */ "<div><h1><h2></h2></h1></div>", "<h2> closes the open <h1>"],
+      [/* html */ "<div><a><span><a></a></span></a></div>", "<a> cannot be inside <a>"],
+      [/* html */ "<button><button></button></button>", "<button> cannot be inside <button>"],
+      [/* html */ "<form><div><form></form></div></form>", "<form> cannot be inside <form>"],
+      [
+        /* html */ "<select><option><option></option></option></select>",
+        "<option> cannot be inside <option>",
+      ],
+      [/* html */ "<select><input></select>", "<input> cannot be inside <select>"],
+      [/* html */ "<ruby><rt><rp></rp></rt></ruby>", "<rp> closes the open <rt>"],
+      [/* html */ "<ruby><dl><dd><rp></rp></dd></dl></ruby>", "<rp> closes the open <dd>"],
+      [/* html */ "<ruby><p><rtc></rtc></p></ruby>", "<rtc> closes the open <p>"],
+      // Formatting elements closed by another end tag are reopened
+      [/* html */ "<div><b><i></b></i></div>", "Unclosed <i>"],
+      [/* html */ "<div><p><b></p>x</div>", "Unclosed <b>"],
+      // Stray end tags which create elements
+      [/* html */ "<div></p></div>", "Unmatched </p>"],
+      [/* html */ "<div><p></p></p></div>", "Unmatched </p>"],
+      [/* html */ "<div></br></div>", "Unsupported </br>"],
+      [/* html */ '<div title="</p>"></p></div>', "Unmatched </p>"],
+      // SVG <title> holds markup, unlike the HTML one
+      [/* html */ "<svg><title></p></title></svg>", "Unmatched </p>"],
+      // Tables
+      [/* html */ "<table><tr><td></td></tr></table>", "<tr> is not allowed in <table>"],
+      [/* html */ "<table><tbody><td></td></tbody></table>", "<td> is not allowed in <tbody>"],
+      [/* html */ "<table><col></table>", "<col> is not allowed in <table>"],
+      [/* html */ "<table><div></div></table>", "<div> is not allowed in <table>"],
+      [/* html */ "<tr><span></span></tr>", "<span> is not allowed in <tr>"],
+      [/* html */ "<div><td></td></div>", "<td> is not allowed in <div>"],
+      [
+        /* html */ "<table><tbody><tr><td><tr></tr></td></tr></tbody></table>",
+        "<tr> is not allowed in <td>",
+      ],
+      [/* html */ "<table>text</table>", "Text is not allowed in <table>"],
+      [/* html */ "<tr>text<td></td></tr>", "Text is not allowed in <tr>"],
+      // Foreign content
+      [/* html */ "<svg><div></div></svg>", "<div> breaks out of <svg>"],
+      [/* html */ "<svg><g><p></p></g></svg>", "<p> breaks out of <g>"],
+      [/* html */ "<math><mrow><span></span></mrow></math>", "<span> breaks out of <mrow>"],
+      [/* html */ "<svg><math><mi></mi></math></svg>", "<math> cannot be inside <svg>"],
+      [/* html */ "<p><foreignobject><div></div></foreignobject></p>", "<div> closes the open <p>"],
+      // Ignored or unsupported elements
+      [/* html */ "<div><body></body></div>", "The parser ignores <body>"],
+      [/* html */ "<div><noscript><b></b></noscript></div>", "Unsupported <noscript> element"],
+      // Accepted tradeoff: legacy parsers drop rich <select> content, which
+      // moves refs in it
+      [
+        /* html */ "<select><option><b>x</b>@a</option></select>",
+        "Ref inside <select> with rich content",
+      ],
+      [
+        /* html */ "<select><div><option @a></option></div></select>",
+        "Ref inside <select> with rich content",
+      ],
+    ])("%j", (template, message) => {
+      test(`fails with "${message}"`, () => {
+        expect.assertions(2);
+        using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
+        const meta = compileNoMacro(template);
+        expect(meta.success).toBeFalse();
+        expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining(message));
+      });
+    });
+
+    test.each(ACCEPTED_TEMPLATES)("accepts %j", (template) => {
+      expect.assertions(1);
+      const meta = compileNoMacro(template);
+      expect(meta.success).toBeTrue();
+    });
+  });
+
   describe("comments", () => {
     test("removes comments", () => {
       expect.assertions(2);
-      const meta = compile(/* html */ "<div><!-- comment --></div>");
+      const meta = compile(/* html */ "<div><!-- comment --></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div></div>");
     });
@@ -635,6 +891,7 @@ describe("compile", () => {
       expect.assertions(2);
       const meta = compile(
         /* html */ "<div><!-- comment --><!-- comment --><!-- comment --></div>",
+        { keepEndTags: true },
       );
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div></div>");
@@ -681,7 +938,7 @@ describe("compile", () => {
       /* html */ "<div><!bogus></div>", // https://html.spec.whatwg.org/#bogus-comment-state
     ])("removes comment for %j", (template) => {
       expect.assertions(2);
-      const meta = compileNoMacro(template);
+      const meta = compileNoMacro(template, { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div></div>");
     });
@@ -699,64 +956,67 @@ describe("compile", () => {
 
     test("removes comments for complex mixed template", () => {
       expect.assertions(2);
-      const meta = compile(/* html */ `
-        <div>
-          <span>
-            </span>
-          <!-- comment -->
-          <!-- -->
-          <!--  -->
-          <!--   -->
-          <!----->
-          <!---->
-          <!--->
-          <!-->
-          <!->
-          <!>
-          <!-- <!-- -->
-          <!--  \f\n\r\t\v\u0020\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF -->
-          <!-- comment --!>
-          <!--   --!>
-          <!--  --!>
-          <!-- --!>
-          <!-----!>
-          <!----!>
-          <!---!>
-          <!--!>
-          <!-- !----->
-          <!-- !---->
-          <!-- !--->
-          <!-- !-->
-          <!-- <div> -->
-          <!-- </div> -->
-          <!-- <div></div> -->
-          <!--<div>-->
-          <!--</div>-->
-          <!--<div></div>-->
-          <span></span>
-        </div>
-      `);
+      const meta = compile(
+        /* html */ `
+          <div>
+            <span>
+              </span>
+            <!-- comment -->
+            <!-- -->
+            <!--  -->
+            <!--   -->
+            <!----->
+            <!---->
+            <!--->
+            <!-->
+            <!->
+            <!>
+            <!-- <!-- -->
+            <!--  \f\n\r\t\v\u0020\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF -->
+            <!-- comment --!>
+            <!--   --!>
+            <!--  --!>
+            <!-- --!>
+            <!-----!>
+            <!----!>
+            <!---!>
+            <!--!>
+            <!-- !----->
+            <!-- !---->
+            <!-- !--->
+            <!-- !-->
+            <!-- <div> -->
+            <!-- </div> -->
+            <!-- <div></div> -->
+            <!--<div>-->
+            <!--</div>-->
+            <!--<div></div>-->
+            <span></span>
+          </div>
+        `,
+        { keepEndTags: true },
+      );
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><span></span><span></span></div>");
     });
 
     test("returns expected html for template with comment ref", () => {
       expect.assertions(2);
-      const meta = compile(/* html */ "<div><!-- @a --></div>");
+      const meta = compile(/* html */ "<div><!-- @a --></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><!></div>");
     });
 
     test("returns expected html for template with multiline comment ref", () => {
       expect.assertions(2);
-      const meta = compile(/* html */ "<div><!--\n@a\n--></div>");
+      const meta = compile(/* html */ "<div><!--\n@a\n--></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><!></div>");
     });
 
     test("returns expected html for template with no whitespace comment ref", () => {
       expect.assertions(2);
-      const meta = compile(/* html */ "<div><!--@a--></div>");
+      const meta = compile(/* html */ "<div><!--@a--></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><!></div>");
     });
@@ -778,7 +1038,8 @@ describe("compile", () => {
 
   test("does not minify in whitespace-sensitive blocks", () => {
     expect.assertions(2);
-    const meta = compile(/* html */ `
+    const meta = compile(
+      /* html */ `
       <div>
         <pre>
           a
@@ -798,7 +1059,9 @@ describe("compile", () => {
         </code>
 
       </div>
-    `);
+    `,
+      { keepEndTags: true },
+    );
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(
       /* html */ "<div><pre>\n          a\n           b\n          c\n\n\n          &lt;span&gt; Foo  &lt;/span&gt;\n        </pre><span>Bar</span><code>\n          &lt;span&gt;\n            Baz\n          &lt;/span&gt;\n        </code></div>",
@@ -808,14 +1071,18 @@ describe("compile", () => {
   // Regression: an inner </code> re-enabled minification for the rest of the <pre>.
   test("does not minify after a nested whitespace-sensitive block closes", () => {
     expect.assertions(2);
-    const meta = compile(/* html */ "<div><pre>a  b<code>c  d</code>  e  f</pre></div>");
+    const meta = compile(/* html */ "<div><pre>a  b<code>c  d</code>  e  f</pre></div>", {
+      keepEndTags: true,
+    });
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(/* html */ "<div><pre>a  b<code>c  d</code>  e  f</pre></div>");
   });
 
   test("does not minify in a textarea", () => {
     expect.assertions(2);
-    const meta = compile(/* html */ "<div><textarea>  a   b</textarea></div>");
+    const meta = compile(/* html */ "<div><textarea>  a   b</textarea></div>", {
+      keepEndTags: true,
+    });
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(/* html */ "<div><textarea>  a   b</textarea></div>");
   });
@@ -823,7 +1090,7 @@ describe("compile", () => {
   // Regression: whitespace-only text kept in <pre> wasn't counted towards the walk distance.
   test("counts kept whitespace-only text in a whitespace-sensitive block", () => {
     expect.assertions(3);
-    const meta = compile(/* html */ "<div><pre>   </pre><!-- @a --></div>");
+    const meta = compile(/* html */ "<div><pre>   </pre><!-- @a --></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(/* html */ "<div><pre>   </pre><!></div>");
     expect(meta.d).toEqual([3]);
@@ -833,7 +1100,7 @@ describe("compile", () => {
   describe("refs in whitespace-sensitive blocks", () => {
     test("collects a node ref on a script", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><script @a></script></div>");
+      const meta = compile(/* html */ "<div><script @a></script></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><script></script></div>");
       expect(meta.k).toEqual(["a"]);
@@ -843,7 +1110,7 @@ describe("compile", () => {
 
     test("collects a node ref on a style", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><style @a></style></div>");
+      const meta = compile(/* html */ "<div><style @a></style></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><style></style></div>");
       expect(meta.k).toEqual(["a"]);
@@ -853,7 +1120,7 @@ describe("compile", () => {
 
     test("collects a text ref in a pre", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><pre>@a</pre></div>");
+      const meta = compile(/* html */ "<div><pre>@a</pre></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><pre> </pre></div>");
       expect(meta.k).toEqual(["a"]);
@@ -863,7 +1130,7 @@ describe("compile", () => {
 
     test("collects a comment ref in a pre", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><pre><!-- @a --></pre></div>");
+      const meta = compile(/* html */ "<div><pre><!-- @a --></pre></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><pre><!></pre></div>");
       expect(meta.k).toEqual(["a"]);
@@ -873,7 +1140,9 @@ describe("compile", () => {
 
     test("collects a node ref in a nested whitespace-sensitive block", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><pre><code @a></code></pre></div>");
+      const meta = compile(/* html */ "<div><pre><code @a></code></pre></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><pre><code></code></pre></div>");
       expect(meta.k).toEqual(["a"]);
@@ -883,7 +1152,9 @@ describe("compile", () => {
 
     test("collects a text ref in a nested whitespace-sensitive block", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><pre><code>@a</code></pre></div>");
+      const meta = compile(/* html */ "<div><pre><code>@a</code></pre></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><pre><code> </code></pre></div>");
       expect(meta.k).toEqual(["a"]);
@@ -893,7 +1164,9 @@ describe("compile", () => {
 
     test("collects a comment ref in a nested whitespace-sensitive block", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><pre><code><!-- @a --></code></pre></div>");
+      const meta = compile(/* html */ "<div><pre><code><!-- @a --></code></pre></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><pre><code><!></code></pre></div>");
       expect(meta.k).toEqual(["a"]);
@@ -903,7 +1176,7 @@ describe("compile", () => {
 
     test("collects a text ref in a textarea", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><textarea>@a</textarea></div>");
+      const meta = compile(/* html */ "<div><textarea>@a</textarea></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><textarea> </textarea></div>");
       expect(meta.k).toEqual(["a"]);
@@ -913,7 +1186,9 @@ describe("compile", () => {
 
     test("does not collect a comment ref in a textarea", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><textarea><!-- @a --></textarea></div>");
+      const meta = compile(/* html */ "<div><textarea><!-- @a --></textarea></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><textarea><!-- @a --></textarea></div>");
       expect(meta.k).toBeEmpty();
@@ -923,7 +1198,9 @@ describe("compile", () => {
 
     test("does not collect a node ref in a script", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><script>// <div @a></div></script></div>");
+      const meta = compile(/* html */ "<div><script>// <div @a></div></script></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><script>// <div @a></div></script></div>");
       expect(meta.k).toBeEmpty();
@@ -933,7 +1210,9 @@ describe("compile", () => {
 
     test("does not collect a comment ref in a script", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><script>// <!-- @a --></script></div>");
+      const meta = compile(/* html */ "<div><script>// <!-- @a --></script></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><script>// <!-- @a --></script></div>");
       expect(meta.k).toBeEmpty();
@@ -943,7 +1222,9 @@ describe("compile", () => {
 
     test("does not collect a node ref in a style", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><style>// <div @a></div></style></div>");
+      const meta = compile(/* html */ "<div><style>// <div @a></div></style></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><style>// <div @a></div></style></div>");
       expect(meta.k).toBeEmpty();
@@ -953,7 +1234,9 @@ describe("compile", () => {
 
     test("does not collect a comment ref in a style", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><style>/* <!-- @a --> */</style></div>");
+      const meta = compile(/* html */ "<div><style>/* <!-- @a --> */</style></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><style>/* <!-- @a --> */</style></div>");
       expect(meta.k).toBeEmpty();
@@ -966,7 +1249,7 @@ describe("compile", () => {
   describe("raw text elements", () => {
     test("does not treat style text as a ref", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><style>@a</style></div>");
+      const meta = compile(/* html */ "<div><style>@a</style></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><style>@a</style></div>");
       expect(meta.k).toBeEmpty();
@@ -976,7 +1259,7 @@ describe("compile", () => {
 
     test("does not treat script text as a ref", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><script>@a</script></div>");
+      const meta = compile(/* html */ "<div><script>@a</script></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><script>@a</script></div>");
       expect(meta.k).toBeEmpty();
@@ -986,7 +1269,9 @@ describe("compile", () => {
 
     test("keeps style content verbatim", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><style>@media print{a{color:red}}</style></div>");
+      const meta = compile(/* html */ "<div><style>@media print{a{color:red}}</style></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><style>@media print{a{color:red}}</style></div>");
       expect(meta.k).toBeEmpty();
@@ -996,7 +1281,9 @@ describe("compile", () => {
 
     test("keeps script content verbatim", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><script>const a = 1;  const b = 2;</script></div>");
+      const meta = compile(/* html */ "<div><script>const a = 1;  const b = 2;</script></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><script>const a = 1;  const b = 2;</script></div>");
       expect(meta.k).toBeEmpty();
@@ -1006,7 +1293,9 @@ describe("compile", () => {
 
     test("does not treat a script comment as a ref", () => {
       expect.assertions(5);
-      const meta = compile(/* html */ "<div><script><!-- @a --></script></div>");
+      const meta = compile(/* html */ "<div><script><!-- @a --></script></div>", {
+        keepEndTags: true,
+      });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><script><!-- @a --></script></div>");
       expect(meta.k).toBeEmpty();
@@ -1019,7 +1308,7 @@ describe("compile", () => {
   describe("text split across chunks", () => {
     test("keeps text either side of a bare less-than", () => {
       expect.assertions(4);
-      const meta = compile(/* html */ "<div>a < b</div>");
+      const meta = compile(/* html */ "<div>a < b</div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div>a < b</div>");
       expect(meta.d).toBeEmpty();
@@ -1028,7 +1317,7 @@ describe("compile", () => {
 
     test("counts split text as one node", () => {
       expect.assertions(4);
-      const meta = compile(/* html */ "<div>a < b<!-- @x --></div>");
+      const meta = compile(/* html */ "<div>a < b<!-- @x --></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div>a < b<!></div>");
       expect(meta.k).toEqual(["x"]);
@@ -1037,7 +1326,7 @@ describe("compile", () => {
 
     test("counts split text in a nested element as one node", () => {
       expect.assertions(4);
-      const meta = compile(/* html */ "<div><b>i < 10</b><!-- @x --></div>");
+      const meta = compile(/* html */ "<div><b>i < 10</b><!-- @x --></div>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div><b>i < 10</b><!></div>");
       expect(meta.k).toEqual(["x"]);
@@ -1108,14 +1397,14 @@ describe("compile", () => {
   describe("self-closing slash in HTML content", () => {
     test("does not treat a slashed element as a closed root", () => {
       expect.assertions(2);
-      const meta = compile(/* html */ "<div/><span></span>");
+      const meta = compile(/* html */ "<div/><span></span>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div/><span></span>");
     });
 
     test("collects refs across a slashed element", () => {
       expect.assertions(7);
-      const meta = compile(/* html */ "<div @a/><span @b></span>");
+      const meta = compile(/* html */ "<div @a/><span @b></span>", { keepEndTags: true });
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div/><span></span>");
       expect(meta.k).toEqual(["a", "b"]);
@@ -1169,7 +1458,7 @@ describe("compile", () => {
   test("does not escape HTML entities", () => {
     expect.assertions(2);
     const template = /* html */ "<div>&lt;span&gt;Foo&lt;/span&gt;</div>";
-    const meta = compileNoMacro(template); // TODO: use compile() once bun supports passing UTF8 into macros.
+    const meta = compileNoMacro(template, { keepEndTags: true }); // TODO: use compile() once bun supports passing UTF8 into macros.
     expect(meta.html).toBe(template);
     expect(meta.success).toBeTrue();
   });
@@ -1552,20 +1841,24 @@ describe("compile", () => {
 
   test("returns expected html for basic template", () => {
     expect.assertions(2);
-    const meta = compile(/* html */ `
-      <ul>
-        <li>A</li>
-        <li>B</li>
-        <li>C</li>
-      </ul>
-    `);
+    const meta = compile(
+      /* html */ `
+        <ul>
+          <li>A</li>
+          <li>B</li>
+          <li>C</li>
+        </ul>
+      `,
+      { keepEndTags: true },
+    );
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(/* html */ "<ul><li>A</li><li>B</li><li>C</li></ul>");
   });
 
   test("returns expected html for basic template with messy whitespace", () => {
     expect.assertions(2);
-    const meta = compile(/* html */ `
+    const meta = compile(
+      /* html */ `
       <ul  >
         <li\f\n\r\t\u0020
           data-whitespace="\f\n\r\t\v\u0020\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF"
@@ -1576,7 +1869,9 @@ describe("compile", () => {
         <li data-value = "test"   >C
           </li>
       </ul>
-    `);
+    `,
+      { keepEndTags: true },
+    );
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(
       `<ul  ><li\f\n\r\t\u0020
@@ -1588,11 +1883,14 @@ describe("compile", () => {
 
   test("returns expected html for SVG template", () => {
     expect.assertions(2);
-    const meta = compile(/* html */ `
-      <svg>
-        <circle cx=10 cy='10' r="10" />
-      </svg>
-    `);
+    const meta = compile(
+      /* html */ `
+        <svg>
+          <circle cx=10 cy='10' r="10" />
+        </svg>
+      `,
+      { keepEndTags: true },
+    );
     expect(meta.success).toBeTrue();
     expect(meta.html).toBe(/* html */ "<svg><circle cx=10 cy='10' r=\"10\" /></svg>");
   });
@@ -1602,6 +1900,7 @@ describe("compile", () => {
       expect.assertions(2);
       const meta = compile(
         /* html */ "<div> x   \f\n\r\t\v\u0020\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF  </div>",
+        { keepEndTags: true },
       );
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div>x</div>");
@@ -1611,7 +1910,7 @@ describe("compile", () => {
       expect.assertions(2);
       const meta = compile(
         /* html */ "<div> x   \f\n\r\t\v\u0020\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF  </div>",
-        { keepSpaces: true },
+        { keepEndTags: true, keepSpaces: true },
       );
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div> x </div>");
@@ -1621,7 +1920,7 @@ describe("compile", () => {
       expect.assertions(2);
       const meta = compile(
         /* html */ "<div> x   \f\n\r\t\v\u0020\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF  </div>",
-        { keepSpaces: false },
+        { keepEndTags: true, keepSpaces: false },
       );
       expect(meta.success).toBeTrue();
       expect(meta.html).toBe(/* html */ "<div>x</div>");
