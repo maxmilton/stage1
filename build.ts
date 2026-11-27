@@ -9,7 +9,7 @@ console.time("build:1");
 
 // Use rolldown to generate compact ES2015 IIFE code
 const bundle = await rolldown({
-  input: "src/browser/index.ts",
+  input: "src/standalone/index.ts",
   platform: "browser",
   transform: {
     target: "es2015",
@@ -17,7 +17,7 @@ const bundle = await rolldown({
   },
 });
 await bundle.write({
-  file: "dist/browser.js",
+  file: "dist/standalone.js",
   format: "iife",
   name: "stage1",
   sourcemap: true,
@@ -32,9 +32,9 @@ console.timeEnd("build:1");
 console.time("build:2");
 
 await Bun.build({
-  entrypoints: ["src/browser/index.ts"],
+  entrypoints: ["src/standalone/index.ts"],
   outdir: "dist",
-  naming: "[dir]/browser.mjs",
+  naming: "[dir]/standalone.mjs",
   target: "browser",
   allowUnresolved: [],
   env: "disable",
@@ -83,8 +83,8 @@ console.time("dts");
 
 const declarations = await rolldown({
   input: {
-    browser: "src/browser/index.ts",
     macro: "src/macro.ts",
+    standalone: "src/standalone/index.ts",
     "legacy/index": "src/legacy/index.ts",
     "legacy/reconcile/keyed": "src/legacy/reconcile/keyed.ts",
     "legacy/reconcile/non-keyed": "src/legacy/reconcile/non-keyed.ts",

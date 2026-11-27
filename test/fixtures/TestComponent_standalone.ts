@@ -1,4 +1,4 @@
-import { collect, h } from "../../src/browser/runtime.ts";
+import { collect, h } from "../../src/standalone/runtime.ts";
 import { clone } from "../../src/utils.ts";
 
 type TestComponent = HTMLDivElement;

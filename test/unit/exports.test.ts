@@ -1,5 +1,4 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import * as browserExports from "../../src/browser/index.ts";
 import type { ReactiveKeys } from "../../src/composables.ts";
 import * as indexExports from "../../src/index.ts";
 import * as legacyExports from "../../src/legacy/index.ts";
@@ -12,6 +11,7 @@ import type { Effect as LiteEffect, Signal as LiteSignal } from "../../src/lite/
 import * as macroExports from "../../src/macro.ts";
 import type { Marked, Rows } from "../../src/reconcile.ts";
 import type { Computed, Effect, Scope, Signal } from "../../src/signal.ts";
+import * as standaloneExports from "../../src/standalone/index.ts";
 import type { Task, TaskState, TaskStatus } from "../../src/task.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
 import * as ultraliteExports from "../../src/ultralite/index.ts";
@@ -19,51 +19,6 @@ import type {
   Effect as UltraliteEffect,
   Signal as UltraliteSignal,
 } from "../../src/ultralite/signal.ts";
-
-describe("browser", () => {
-  test("types", () => {
-    expect.assertions(0);
-    expectTypeOf<browserExports.Refs>().toEqualTypeOf<Refs>();
-    expectTypeOf<browserExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
-    expectTypeOf<browserExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
-    expectTypeOf<browserExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
-  });
-
-  const publicExports = [
-    ["h", "Function"],
-    ["html", "Function"],
-    ["collect", "Function"],
-    ["ONCLICK", "Symbol"],
-    ["setupSyntheticClick", "Function"],
-    ["fragment", "Function"],
-    ["text", "Function"],
-    ["create", "Function"],
-    ["clone", "Function"],
-    ["append", "Function"],
-  ] as const;
-
-  test.each(publicExports)('exports public "%s" %s', (name, type) => {
-    expect.assertions(2);
-    expect(browserExports).toHaveProperty(name);
-    // oxlint-disable-next-line import/namespace
-    expect(browserExports[name]).toHaveObjectType(`[object ${type}]`);
-  });
-
-  test("does not export any private internals", () => {
-    expect.assertions(publicExports.length + 1);
-    const publicExportNames: string[] = publicExports.map(([name, _type]) => name);
-    // oxlint-disable-next-line guard-for-in
-    for (const name in browserExports) {
-      expect(publicExportNames).toContain(name);
-    }
-    expect(publicExportNames).toHaveLength(Object.keys(browserExports).length);
-  });
-
-  test("has no default export", () => {
-    expect.assertions(1);
-    expect(browserExports).not.toHaveProperty("default");
-  });
-});
 
 describe("index", () => {
   test("types", () => {
@@ -303,6 +258,77 @@ describe("ultralite", () => {
   });
 });
 
+describe("macro", () => {
+  const publicExports = [["compile", "Function"]] as const;
+
+  test.each(publicExports)('exports public "%s" %s', (name, type) => {
+    expect.assertions(2);
+    expect(macroExports).toHaveProperty(name);
+    // oxlint-disable-next-line import/namespace
+    expect(macroExports[name]).toHaveObjectType(`[object ${type}]`);
+  });
+
+  test("does not export any private internals", () => {
+    expect.assertions(publicExports.length + 1);
+    const publicExportNames: string[] = publicExports.map(([name, _type]) => name);
+    // oxlint-disable-next-line guard-for-in
+    for (const name in macroExports) {
+      expect(publicExportNames).toContain(name);
+    }
+    expect(publicExportNames).toHaveLength(Object.keys(macroExports).length);
+  });
+
+  test("has no default export", () => {
+    expect.assertions(1);
+    expect(macroExports).not.toHaveProperty("default");
+  });
+});
+
+describe("standalone", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<standaloneExports.Refs>().toEqualTypeOf<Refs>();
+    expectTypeOf<standaloneExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
+    expectTypeOf<standaloneExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
+    expectTypeOf<standaloneExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+  });
+
+  const publicExports = [
+    ["h", "Function"],
+    ["html", "Function"],
+    ["collect", "Function"],
+    ["ONCLICK", "Symbol"],
+    ["setupSyntheticClick", "Function"],
+    ["fragment", "Function"],
+    ["text", "Function"],
+    ["create", "Function"],
+    ["clone", "Function"],
+    ["append", "Function"],
+  ] as const;
+
+  test.each(publicExports)('exports public "%s" %s', (name, type) => {
+    expect.assertions(2);
+    expect(standaloneExports).toHaveProperty(name);
+    // oxlint-disable-next-line import/namespace
+    expect(standaloneExports[name]).toHaveObjectType(`[object ${type}]`);
+  });
+
+  test("does not export any private internals", () => {
+    expect.assertions(publicExports.length + 1);
+    const publicExportNames: string[] = publicExports.map(([name, _type]) => name);
+    // oxlint-disable-next-line guard-for-in
+    for (const name in standaloneExports) {
+      expect(publicExportNames).toContain(name);
+    }
+    expect(publicExportNames).toHaveLength(Object.keys(standaloneExports).length);
+  });
+
+  test("has no default export", () => {
+    expect.assertions(1);
+    expect(standaloneExports).not.toHaveProperty("default");
+  });
+});
+
 describe("legacy", () => {
   test("types", () => {
     expect.assertions(0);
@@ -351,32 +377,6 @@ describe("legacy", () => {
   test("has no default export", () => {
     expect.assertions(1);
     expect(legacyExports).not.toHaveProperty("default");
-  });
-});
-
-describe("macro", () => {
-  const publicExports = [["compile", "Function"]] as const;
-
-  test.each(publicExports)('exports public "%s" %s', (name, type) => {
-    expect.assertions(2);
-    expect(macroExports).toHaveProperty(name);
-    // oxlint-disable-next-line import/namespace
-    expect(macroExports[name]).toHaveObjectType(`[object ${type}]`);
-  });
-
-  test("does not export any private internals", () => {
-    expect.assertions(publicExports.length + 1);
-    const publicExportNames: string[] = publicExports.map(([name, _type]) => name);
-    // oxlint-disable-next-line guard-for-in
-    for (const name in macroExports) {
-      expect(publicExportNames).toContain(name);
-    }
-    expect(publicExportNames).toHaveLength(Object.keys(macroExports).length);
-  });
-
-  test("has no default export", () => {
-    expect.assertions(1);
-    expect(macroExports).not.toHaveProperty("default");
   });
 });
 

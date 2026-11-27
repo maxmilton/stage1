@@ -16,7 +16,7 @@
   "type": "module",
   "sideEffects": false,
   "main": "./src/index.ts",
-  "browser": "dist/browser.js",
+  "browser": "dist/standalone.js",
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
@@ -26,11 +26,11 @@
       "types": "./dist/macro.d.ts",
       "default": "./dist/macro.js"
     },
-    "./browser": {
-      "types": "./dist/browser.d.ts",
-      "bun": "./src/browser/index.ts",
-      "import": "./dist/browser.mjs",
-      "default": "./dist/browser.js"
+    "./standalone": {
+      "types": "./dist/standalone.d.ts",
+      "bun": "./src/standalone/index.ts",
+      "import": "./dist/standalone.mjs",
+      "default": "./dist/standalone.js"
     },
     "./legacy": {
       "types": "./dist/legacy/index.d.ts",

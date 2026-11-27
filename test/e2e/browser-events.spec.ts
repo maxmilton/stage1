@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
-const jsPath = path.resolve(import.meta.dirname, "../../dist/browser.js");
+const jsPath = path.resolve(import.meta.dirname, "../../dist/standalone.js");
 
 // Handlers append to #log so a failure shows what happened: "" never arrived, a doubled value didn't stop.
 async function setupLog(page: Page): Promise<void> {

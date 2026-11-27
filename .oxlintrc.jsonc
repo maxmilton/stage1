@@ -69,7 +69,7 @@
       },
     },
     {
-      "files": ["src/browser/**"],
+      "files": ["src/standalone/**"],
       "rules": {
         "eslint/require-unicode-regexp": "off", // compat
         "typescript/prefer-optional-chain": "off", // compat

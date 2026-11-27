@@ -14,12 +14,12 @@ function bundle(entry: string): string {
   });
 }
 
-const jsPath = path.resolve(import.meta.dirname, "../../dist/browser.js");
+const jsPath = path.resolve(import.meta.dirname, "../../dist/standalone.js");
 const rootCode = bundle("src/index.ts");
 const liteCode = bundle("src/lite/index.ts");
 const ultraliteCode = bundle("src/ultralite/index.ts");
 const [esmCode, precompiledCode] = await Promise.all([
-  readFile(path.resolve(import.meta.dirname, "../../dist/browser.mjs"), "utf8"),
+  readFile(path.resolve(import.meta.dirname, "../../dist/standalone.mjs"), "utf8"),
   readFile(path.resolve(import.meta.dirname, "../../dist/legacy/index.js"), "utf8"),
 ]);
 
@@ -116,7 +116,7 @@ function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
-test.describe("the IIFE browser build", () => {
+test.describe("the IIFE standalone build", () => {
   test("exposes exactly the documented exports", async ({ page }) => {
     await page.addScriptTag({ path: jsPath });
 
@@ -137,7 +137,7 @@ test.describe("the IIFE browser build", () => {
   });
 });
 
-test.describe("the ESM browser build", () => {
+test.describe("the ESM standalone build", () => {
   test("exposes exactly the documented exports", async ({ page }) => {
     const result = await page.evaluate(async (src) => {
       const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
@@ -151,7 +151,7 @@ test.describe("the ESM browser build", () => {
     const result = await page.evaluate(async (src) => {
       const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
       // oxlint-disable-next-line typescript/consistent-type-imports
-      const { h } = (await import(url)) as typeof import("../../src/browser/index.ts");
+      const { h } = (await import(url)) as typeof import("../../src/standalone/index.ts");
       return h(/* html */ "<ul id=root><li>A</li></ul>").nodeName;
     }, esmCode);
 
@@ -290,7 +290,7 @@ test.describe("the legacy precompiled build", () => {
   });
 
   test("compiles a view", async ({ page }) => {
-    // Same template as the browser builds: both h() variants take a string and return its root.
+    // Same template as the standalone builds: both h() variants take a string and return its root.
     const result = await page.evaluate(async (src) => {
       const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
       // oxlint-disable-next-line typescript/consistent-type-imports

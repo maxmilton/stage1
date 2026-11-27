@@ -290,11 +290,12 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
 | sibling effects ran newest first | creation order (unspecified: do not rely on either) |
 | `stage1/lite`: a write in a sub's callback called the subs it reached at once (nested) | delivered after the callback returns, as `stage1`'s `sub` (see "The lite tiers"); `stage1/ultralite` keeps the nested timing for one-sub signals |
 | `stage1/lite`: type `Sub` (what `sub` returns) | `Effect`, as `stage1`'s `sub` names it |
+| `stage1/browser`, `dist/browser.js`, `dist/browser.mjs` | `stage1/standalone`, `dist/standalone.js`, `dist/standalone.mjs`: same exports, renamed for what it does (templates compile at runtime) |
 
 ## TODO
 
 - Decide whether to keep multiple implementations
-  - Browser "live" compile, browser runtime mode
+  - `stage1/standalone` mode: templates compile at runtime, in the browser
   - Bun default precompiled mode
   - ~~Bun "fast" precompiled mode (use this as the default implementation and remove "normal" precompiled mode?)~~ — NOW THE DEFAULT
     - ~~Downside is the API is different to the other modes (`collect` function return type)~~
@@ -306,8 +307,8 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
     - `insert`
     - `replace`
     - `text`?
-  - How much focus should be given to `stage1` used as a prebuilt/CDN browser/live package vs a build-time library?
-    - Maybe we can actually include more functionality when used as a lib but intentionally reduce what's included in the prebuilt browser/live package.
+  - How much focus should be given to `stage1` used as a prebuilt/CDN standalone package vs a build-time library?
+    - Maybe we can actually include more functionality when used as a lib but intentionally reduce what's included in the prebuilt standalone package.
 - Add documentation about:
   - Security:
     - Internal use of `innerHTML` — potential risk of XSS etc.; never use `h` and `html` functions with untrusted input
@@ -330,10 +331,10 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
     - There are now 3 runtime modes:
       - New precompiled runtime mode and a fast variant for ultimate performance. Compiles templates at build-time via a bun macro that minifies templates, generates metadata, and then includes minimal runtime code in your JS bundle. Currently only works with [Bun.build](https://bun.sh/docs/bundler).
         - The fast mode is a variant of the precompiled mode that uses a different API and is further optimized for performance.
-      - The regular mode is still available which generates metadata when your JS is run in the browser. Regular mode can be used with or without a build process.
+      - The standalone mode (`stage1/standalone`) is still available which generates metadata when your JS is run in the browser. Standalone mode can be used with or without a build process.
     - Ref nodes are now marked with `@` rather than `#`
     - `h` is now `function h(template: string): S1Node` e.g., `h('<p>@key<p>')`
-    - `html` is available to use as a string template literal tag function e.g., `` html`<p>@key<p>` `` (regular mode only)
+    - `html` is available to use as a string template literal tag function e.g., `` html`<p>@key<p>` `` (standalone mode only)
     - `view.collect` is now a `collect` function that needs to be imported separately
     - Extra DOM utils
     - New reactive `store` factory can be imported from `stage1/store`
@@ -349,7 +350,7 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
     - Note: No longer the case in "fast" mode (different API).
   - Comments may be used as refs
 - Add API and usage documentation
-  - The regular mode `h()` function does not support skipping minification in whitespace sensitive HTML blocks like `<pre>` and `<code>` because it would be too slow. The precompiled mode `compile()` macro does however. Same for the other compile options.
+  - The standalone mode `h()` function does not support skipping minification in whitespace sensitive HTML blocks like `<pre>` and `<code>` because it would be too slow. The precompiled mode `compile()` macro does however. Same for the other compile options.
 - Add more tests
 - Add examples
 - Set up benchmarking + compare to `stage0` and other JS frameworks
@@ -369,7 +370,7 @@ Minimum browser version required:
 - Safari 8
 - Opera 15
 
-If using the browser runtime mode or synthetic click events:
+If using the standalone mode or synthetic click events:
 
 <!-- Note: The limiting factor is use of Symbol. -->
 
@@ -395,7 +396,7 @@ SSR (server-side rendering) is not supported and is not the intended use of this
 
 The default precompiled mode runtime requires [Bun](https://bun.sh/) version 1.0.20 or above because [Bun macros](https://bun.com/docs/bundler/macros) are needed.
 
-The regular mode browser bundle does not have any specific build requirements (and can even be used without any build step).
+The standalone mode (`stage1/standalone`) compiles templates at runtime, so it has no specific build requirements and can be used without any build step: the prebuilt `dist/standalone.js` exposes `window.stage1`.
 
 ## Bugs
 

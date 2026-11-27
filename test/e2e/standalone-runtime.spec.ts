@@ -1,7 +1,7 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-const jsPath = path.resolve(import.meta.dirname, "../../dist/browser.js");
+const jsPath = path.resolve(import.meta.dirname, "../../dist/standalone.js");
 
 test.describe("a compiled view", () => {
   test("has whitespace between tags collapsed away", async ({ page }) => {

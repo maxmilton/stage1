@@ -3,9 +3,9 @@
 
 import { afterEach, describe, expect, expectTypeOf, test } from "bun:test";
 import { cleanup, render } from "@maxmilton/test-utils/dom";
-import { collect, h, html } from "../../src/browser/runtime.ts";
+import { collect, h, html } from "../../src/standalone/runtime.ts";
 import type { Refs } from "../../src/types.ts";
-import { Test } from "../fixtures/TestComponent_browser.ts";
+import { Test } from "../fixtures/TestComponent_standalone.ts";
 
 // One test per ref so a miss names its ref; nodeName, unlike instanceof HTMLElement, tells elements apart.
 const deepTree = () =>
@@ -410,7 +410,7 @@ describe("collect", () => {
 
   test("collects refs from a view compiled before a later h() call", () => {
     expect.assertions(2);
-    // h() reuses one <template>; module-scope views like test/fixtures/TestComponent_browser.ts must survive that.
+    // h() reuses one <template>; module-scope views like test/fixtures/TestComponent_standalone.ts must survive that.
     const view = h(/* html */ "<div @a><span @b>x</span></div>");
     h(/* html */ "<p @c>other</p>");
     const refs = collect<{ a: Element; b: Element }>(view, view);

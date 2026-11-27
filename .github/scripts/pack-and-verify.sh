@@ -22,12 +22,6 @@ jq -e '
   index("LICENSE") != null and
   index("README.md") != null and
   index("package.json") != null and
-  index("dist/browser.d.ts") != null and
-  index("dist/browser.d.ts.map") != null and
-  index("dist/browser.js") != null and
-  index("dist/browser.js.map") != null and
-  index("dist/browser.mjs") != null and
-  index("dist/browser.mjs.map") != null and
   index("dist/macro.d.ts") != null and
   index("dist/macro.d.ts.map") != null and
   index("dist/macro.js") != null and
@@ -52,6 +46,12 @@ jq -e '
   index("dist/legacy/reconcile/reuse-lite.d.ts.map") != null and
   index("dist/legacy/reconcile/reuse-lite.js") != null and
   index("dist/legacy/reconcile/reuse-lite.js.map") != null and
+  index("dist/standalone.d.ts") != null and
+  index("dist/standalone.d.ts.map") != null and
+  index("dist/standalone.js") != null and
+  index("dist/standalone.js.map") != null and
+  index("dist/standalone.mjs") != null and
+  index("dist/standalone.mjs.map") != null and
   index("dist/types.d.ts") != null and
   index("dist/types.d.ts.map") != null and
   index("src/composables.ts") != null and
@@ -69,8 +69,8 @@ jq -e '
   index("src/lite/signal.ts") != null and
   index("src/ultralite/index.ts") != null and
   index("src/ultralite/signal.ts") != null and
-  index("src/browser/index.ts") != null and
-  index("src/browser/runtime.ts") != null and
+  index("src/standalone/index.ts") != null and
+  index("src/standalone/runtime.ts") != null and
   index("src/legacy/index.ts") != null and
   index("src/legacy/runtime.ts") != null and
   index("src/legacy/events.ts") != null and

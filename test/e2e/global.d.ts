@@ -1,4 +1,4 @@
-import type * as Stage1 from "../../src/browser/index.ts";
+import type * as Stage1 from "../../src/standalone/index.ts";
 
 declare global {
   interface Window {
