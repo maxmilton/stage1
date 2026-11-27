@@ -1,4 +1,8 @@
 {
   "extends": "../tsconfig.json",
+  "compilerOptions": {
+    // the suites import stage1 by its name (`stage1/src/…`), which bench/package.json hides
+    "paths": { "stage1/src/*": ["../src/*"] }
+  },
   "include": ["."]
 }

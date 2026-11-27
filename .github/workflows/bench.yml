@@ -1,0 +1,84 @@
+name: bench
+
+on:
+  push:
+    branches:
+      - master
+      - next
+    paths:
+      - ".bun-version"
+      - ".github/.node-version"
+      - ".github/workflows/bench.yml"
+      - ".oxfmtrc.jsonc"
+      - "bench/**"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "package.json"
+      - "tsconfig.json"
+  pull_request:
+    paths:
+      - ".bun-version"
+      - ".github/.node-version"
+      - ".github/workflows/bench.yml"
+      - ".oxfmtrc.jsonc"
+      - "bench/**"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "package.json"
+      - "tsconfig.json"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+permissions: {}
+
+defaults:
+  run:
+    working-directory: bench
+
+jobs:
+  bench-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # The tests start `node` from PATH as a bench host (node-host.mjs needs Node 22+)
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .github/.node-version
+      # bench declares only its minifiers; its other tools are the root's install
+      # (bench/README.md, "Config and code")
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bun install --frozen-lockfile
+      - run: bun test tool
+
+  bench-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # bench declares only its minifiers; its other tools are the root's install
+      # (bench/README.md, "Config and code")
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bun install --frozen-lockfile
+      # -b: bench/bunfig.toml lacks the root's `[run] bun = true`; without it oxfmt, oxlint, and
+      # tsc run on node
+      - run: bun run -b lint

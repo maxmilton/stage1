@@ -1,0 +1,12 @@
+#:schema https://www.schemastore.org/bunfig.json
+
+# bench/ is a package of its own (its minifiers; the rest is the root's install, README "Config and
+# code"), and Bun reads no bunfig.toml above its cwd, so this repeats the root's [install] (minus
+# its excludes)
+[install]
+auto = "disable"
+peer = false
+ignoreScripts = true
+linker = "isolated"
+hoist = false # pedantic; no phantom dependencies among bench's own packages
+minimumReleaseAge = 604800 # 7 days

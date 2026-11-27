@@ -1,0 +1,47 @@
+// The root .oxlintrc.jsonc's settings (its overrides match nothing in bench/) on the root's installed
+// @maxmilton/oxlint-config. Named so that the root's `oxlint`, which lints bench/ too, does not load
+// it as a nested config (that registers oxclippy twice); package.json passes it with -c.
+{
+  "$schema": "../node_modules/oxlint/configuration_schema.json",
+  "extends": [
+    "../node_modules/@maxmilton/oxlint-config/recommended.json",
+    "../node_modules/@maxmilton/oxlint-config/pedantic.json",
+    "../node_modules/@maxmilton/oxlint-config/stage1.json",
+  ],
+  "options": {
+    "maxWarnings": 20,
+    "reportUnusedDisableDirectives": "error",
+    "respectEslintDisableDirectives": false,
+    "typeAware": true,
+  },
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "warn",
+    "perf": "error",
+    "style": "warn",
+    "restriction": "error",
+    "nursery": "warn",
+  },
+  "env": {
+    "builtin": true,
+    "es2026": true,
+    "bun": true,
+    "commonjs": false,
+    "browser": true,
+  },
+  "rules": {
+    "eslint/no-magic-numbers": "off",
+    "eslint/no-plusplus": "off",
+    "eslint/no-undefined": "off",
+    "eslint/symbol-description": "off",
+    "typescript/prefer-string-starts-ends-with": "off",
+    "typescript/strict-boolean-expressions": "off",
+    "unicorn/prefer-global-this": "off",
+    "unicorn/prefer-modern-dom-apis": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "oxclippy/bool-to-int-with-if": "off",
+    "typescript/no-unnecessary-type-parameters": "off",
+    "typescript/prefer-readonly-parameter-types": "off",
+  },
+}

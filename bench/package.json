@@ -1,0 +1,14 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "bun lint:fmt && bun lint:js && bun lint:ts",
+    "lint:fmt": "oxfmt --check",
+    "lint:js": "oxlint -c oxlint.jsonc",
+    "lint:ts": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@swc/core": "1.16.22",
+    "terser": "5.51.2"
+  }
+}
