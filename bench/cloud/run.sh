@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# The cloud kit's runner (bench/cloud/README.md). From the checkout it sits in, on a small machine
+# (a Claude Code cloud session, a CI runner, a small VM): the runtimes at the repo's pins, the
+# packages, Playwright's Chromium, then bench/tool's env, engines, a smoke run and plan, and one
+# timed A/B (store: signals against klass, with its A/A twin) that fills the given minutes; last, a
+# tarball of the records and logs under bench/records/. Writes only under the checkout,
+# ~/.cache/stage1-bench and Playwright's browser cache (and the installers' temporary files);
+# pushes nothing; prints no environment values. As root with systemd as PID 1 and no user manager,
+# starts user@0.service (stopped at exit, with the runtime directory's unit when that was down).
+#
+# Usage: bench/cloud/run.sh [--minutes=N] [--name=NAME] [--seed=N] [--dry-run]
+#   --minutes  the timed run's budget, 1-20 (default 20), filled with as many rounds as fit (the
+#              tool stops at a count where `*` peaks); when the tool refuses for fewer than
+#              6 rounds, the first smaller engine set it names whose 6 rounds (at its s per round,
+#              plus 30 s) fit the time left runs in that time
+#   --name     the records' name (default cloud-<UTC yyyymmdd-hhmm>)
+#   --seed     the column orders' seed (default: the tool's random one)
+#   --dry-run  print the steps and exit
+# Exit codes:
+#   0  the timed run finished (the last line names its engines and record)
+#   1  the timed run ended in an error: refused even with a smaller engine set, stopped busy, a
+#      judged engine's problem, or a judged engine with too few clean rounds (under 6 with a clean
+#      case: no `*` possible; or a median case under 6: none on half its cases or more); its .txt
+#      record and the log say which
+#   2  usage
+#   3  the tool cannot run here: a missing tool, no systemd user scope, or bun/node off the pins
+#   4  setup failed: bun install (10 min at most), Playwright's pin unreadable, or the smoke run
+#      (when it fails with the chrome arms, it runs once more with bun and node only)
+#   Every exit after the start (1, 3, 4 included, and a SIGTERM's) writes the tarball; the log's
+#   last line is "run.sh ends: …". Each download takes at most about twice its time limit (a retry
+#   only within it): 52 min for bun, node and Chrome for Testing at worst, besides Playwright's
+#   own download (15 min), the installs (10 min each), the lock's waits and the timed run.
+set -uo pipefail
+
+KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$KIT/lib.sh"
+ROOT=$(cd "$KIT/../.." && pwd)
+cd "$ROOT" || exit 2
+T=bench/tool/bench.ts
+LOCK=$HOME/.cache/stage1-bench.lock
+RT=$HOME/.cache/stage1-bench/runtimes
+BUN_CACHE=$HOME/.cache/stage1-bench/bun-install
+PWDIR=${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}
+
+usage() { sed -n '/^# Usage:/,/^[^#]/s/^# \{0,1\}//p' "$0"; }
+bad() { echo "run.sh: $1" >&2; usage >&2; exit 2; }
+MINUTES=20 NAME=cloud-$(date -u +%Y%m%d-%H%M) SEED="" DRY=0
+for arg; do
+  case $arg in
+    --minutes=*) MINUTES=${arg#*=} ;;
+    --name=*) NAME=${arg#*=} ;;
+    --seed=*) SEED=${arg#*=} ;;
+    --dry-run) DRY=1 ;;
+    -h | --help) usage; exit 0 ;;
+    *) bad "unknown argument: $arg" ;;
+  esac
+done
+if ! [[ $MINUTES =~ ^[0-9]+$ ]] || ((10#$MINUTES < 1 || 10#$MINUTES > 20)); then
+  bad "--minutes: 1-20 (the tool's longest run)"
+fi
+MINUTES=$((10#$MINUTES))
+[[ $NAME =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || bad "--name: letters, digits, . _ - (up to 64)"
+if [ -n "$SEED" ] && ! { [[ $SEED =~ ^[0-9]{1,10}$ ]] && ((10#$SEED < 2 ** 32)); }; then
+  bad "--seed: an integer 0 to 2^32 - 1"
+fi
+[ -f "$T" ] || bad "no $T: run.sh runs from bench/cloud/ of a stage1 checkout"
+OUT=bench/records/$NAME
+if [ -e "$OUT" ] || [ -e "bench/records/store/$NAME.json" ]; then bad "$OUT or its records exist: another --name"; fi
+
+ENGINES=bun,node,chrome,chrome-maglev
+cmd_env() { echo bun "$T" env; }
+cmd_engines() { echo bun "$T" engines "${ENGINES//,/ }"; }
+# $1: name
+cmd_smoke() { echo bun "$T" run store signals klass --mode=smoke "--engines=$ENGINES" "--name=$1"; }
+cmd_plan() { echo bun "$T" plan store signals klass "--engines=$ENGINES" --target=geo:2% "--budget=${MINUTES}m"; }
+# $1: engines, $2: budget, $3: name. --rounds above any count that fits: the budget sets the rounds
+cmd_confirm() { echo bun "$T" run store signals klass --mode=confirm "--engines=$1" --rounds=99 "--budget=$2" "--name=$3" ${SEED:+"--seed=$SEED"}; }
+
+if [ "$DRY" = 1 ]; then
+  cat <<EOF
+run.sh --dry-run: name $NAME, timed budget $MINUTES min, from $ROOT
+ 1. tools: git flock systemd-run systemctl timeout curl tar sha256sum sha512sum base64
+ 2. scope: systemd-run --user --scope -q true; when it fails as root with systemd as PID 1:
+    systemctl start user@0.service (stopped again at the end, with user-runtime-dir@0.service when
+    that was down), XDG_RUNTIME_DIR=/run/user/0, retry
+ 3. pins: bun $(cat .bun-version) (.bun-version), node v$(cat .github/.node-version) (.github/.node-version); one off its pin
+    is installed into $RT (registry.npmjs.org, nodejs.org; checked against
+    the published sha512/sha256), put first on PATH, and both are checked again
+ 4. packages, under the shared lock: bun install --frozen-lockfile (the root, then bench/), its
+    package cache in $BUN_CACHE
+ 5. Chromium at Playwright's pin in $PWDIR: present (or CHROMIUM set), else
+    Playwright's download when cdn.playwright.dev answers, else the same Chrome for Testing build from
+    storage.googleapis.com (unpacked by unzip, else python3); with none, engines bun,node
+ 6. $(cmd_env)
+ 7. $(cmd_engines)
+ 8. $(cmd_smoke "$NAME-smoke"); when it fails, once more with bun,node (--name=$NAME-smoke2)
+ 9. $(cmd_plan)
+10. $(cmd_confirm "$ENGINES" "${MINUTES}m" "$NAME")
+    refused with smaller engine sets: the first whose 6 rounds fit the time left, in that time
+    (--budget=<seconds left> --name=$NAME-fallback)
+11. pack bench/records/$NAME.tgz: bench/records/$NAME/ (logs), store/$NAME{,-smoke,-smoke2,-fallback}.*,
+    facts.{txt,json}; a file holding a secret-like variable's value is left out
+EOF
+  exit 0
+fi
+
+mkdir -p "$OUT" "$HOME/.cache" || exit 3
+LOG=$ROOT/$OUT/runner.log
+log() { printf '%s %s\n' "$(date -u +%TZ)" "$*" | tee -a "$LOG"; }
+has() { command -v "$1" >/dev/null 2>&1; }
+locked() { flock -w 1200 "$LOCK" "$@"; }
+STARTED_MANAGER=0 RUNTIME_DIR_DOWN=0 ENDED=0
+# every exit of the script's own: a signal's leaves ENDED at 0
+end() { ENDED=1; exit "$1"; }
+die() { log "$2"; end "$1"; }
+
+# shellcheck disable=SC2329 # the EXIT trap
+pack() {
+  local code=$? files=() kept=() hits f how
+  trap - EXIT
+  # a signal runs this trap with $? at 0, then ends the script by that signal
+  if [ "$ENDED" = 1 ]; then how="exit $code"; else how="stopped by a signal"; fi
+  if [ "$STARTED_MANAGER" = 1 ]; then
+    systemctl stop user@0.service
+    [ "$RUNTIME_DIR_DOWN" = 1 ] && systemctl stop user-runtime-dir@0.service
+  fi
+  cd bench/records || exit "$code"
+  for f in facts.txt facts.json "$NAME"/* store/"$NAME".* store/"$NAME"-smoke.* store/"$NAME"-smoke2.* store/"$NAME"-fallback.*; do
+    [ -f "$f" ] && files+=("$f")
+  done
+  # file names, one per line, that hold a value (never printed): left out
+  hits=$(secret_files "${files[@]}")
+  for f in "${files[@]}"; do
+    if grep -qxF -e "$f" <<<"$hits"; then log "left out of the tarball (holds a secret-like variable's value): $f"
+    else kept+=("$f"); fi
+  done
+  if [ "${#kept[@]}" -gt 0 ] && tar -czf "$NAME.tgz" --transform "s,^facts\\.,$NAME/facts.," "${kept[@]}"; then
+    log "packed bench/records/$NAME.tgz ($(du -h "$NAME.tgz" | cut -f1))"
+  else
+    log "no tarball: nothing to pack, or tar failed"
+  fi
+  log "run.sh ends: $how"
+  exit "$code"
+}
+trap pack EXIT
+log "run.sh: name $NAME, timed budget $MINUTES min, commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || printf ' (dirty)')"
+
+# ── 1. tools ──
+missing=""
+for t in git flock systemd-run systemctl timeout curl tar sha256sum sha512sum base64; do has "$t" || missing+=" $t"; done
+[ -z "$missing" ] || die 3 "missing tools:$missing"
+
+# ── 2. the tool's scope: systemd-run --user --scope (lock.ts underLock) ──
+scope_ok() { timeout 20 systemd-run --user --scope -q true >/dev/null 2>&1; }
+uid=$(id -u)
+if ! scope_ok; then
+  if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$uid" ]; then export XDG_RUNTIME_DIR=/run/user/$uid; fi
+  if ! scope_ok && [ "$uid" = 0 ] && [ "$(cat /proc/1/comm)" = systemd ]; then
+    log "no user manager for root: systemctl start user@0.service"
+    systemctl is-active -q user-runtime-dir@0.service || RUNTIME_DIR_DOWN=1
+    systemctl start user@0.service && STARTED_MANAGER=1
+    export XDG_RUNTIME_DIR=/run/user/0
+  fi
+  [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] \
+    && export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
+  scope_ok || die 3 "systemd-run --user --scope fails: the tool cannot take its scope here (facts.sh shows why)"
+fi
+log "scope: systemd-run --user --scope works"
+
+# ── 3. runtimes at the repo's pins ──
+PIN_BUN=$(cat .bun-version) PIN_NODE=v$(cat .github/.node-version)
+case $(uname -m) in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; *) ARCH=$(uname -m) ;; esac
+# a retry only within the first attempt's limit: at most about twice it in all
+fetch() { curl -fsS --retry 2 --retry-max-time "$1" --max-time "$1" -o "$2" "$3"; }
+install_bun() {
+  local pkg=bun-linux-x64 dir=$RT/bun-$PIN_BUN tmp=$RT/.dl meta url want got
+  [ "$ARCH" = arm64 ] && pkg=bun-linux-aarch64
+  [ "$pkg" = bun-linux-x64 ] && ! grep -qw avx2 /proc/cpuinfo && pkg=bun-linux-x64-baseline
+  if [ "$("$dir/bin/bun" --version 2>/dev/null)" != "$PIN_BUN" ]; then
+    rm -rf "$tmp" && mkdir -p "$tmp" "$dir/bin" || return 1
+    meta=$(curl -fsS --retry 2 --retry-max-time 30 --max-time 30 "https://registry.npmjs.org/@oven/$pkg/$PIN_BUN") || return 1
+    url=$(grep -o '"tarball":"[^"]*"' <<<"$meta" | cut -d'"' -f4)
+    want=$(grep -o '"integrity":"sha512-[^"]*"' <<<"$meta" | cut -d'"' -f4)
+    fetch 300 "$tmp/bun.tgz" "$url" || return 1
+    got=sha512-$(printf '%b' "$(sha512sum "$tmp/bun.tgz" | cut -d' ' -f1 | sed 's/../\\x&/g')" | base64 -w0)
+    [ -n "$want" ] && [ "$got" = "$want" ] || { log "@oven/$pkg $PIN_BUN: integrity mismatch"; return 1; }
+    tar -xzf "$tmp/bun.tgz" -C "$tmp" && mv "$tmp/package/bin/bun" "$dir/bin/bun" && chmod +x "$dir/bin/bun" || return 1
+    rm -rf "$tmp"
+  fi
+  PATH=$dir/bin:$PATH
+}
+install_node() {
+  local file=node-$PIN_NODE-linux-$ARCH tmp=$RT/.dl want got
+  if [ "$("$RT/$file/bin/node" --version 2>/dev/null)" != "$PIN_NODE" ]; then
+    rm -rf "$tmp" && mkdir -p "$tmp" || return 1
+    fetch 30 "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/$PIN_NODE/SHASUMS256.txt" || return 1
+    fetch 300 "$tmp/$file.tar.gz" "https://nodejs.org/dist/$PIN_NODE/$file.tar.gz" || return 1
+    want=$(awk -v f="$file.tar.gz" '$2 == f { print $1 }' "$tmp/SHASUMS256.txt")
+    got=$(sha256sum "$tmp/$file.tar.gz" | cut -d' ' -f1)
+    [ -n "$want" ] && [ "$got" = "$want" ] || { log "$file: sha256 mismatch"; return 1; }
+    tar -xzf "$tmp/$file.tar.gz" -C "$RT" || return 1
+    rm -rf "$tmp"
+  fi
+  PATH=$RT/$file/bin:$PATH
+}
+bun_v() { bun --version 2>/dev/null || printf none; }
+node_v() { node --version 2>/dev/null || printf none; }
+if [ "$(bun_v)" != "$PIN_BUN" ]; then
+  log "bun $(bun_v), pin $PIN_BUN: installing into $RT"
+  install_bun || log "bun $PIN_BUN: install failed"
+fi
+if [ "$(node_v)" != "$PIN_NODE" ]; then
+  log "node $(node_v), pin $PIN_NODE: installing into $RT"
+  install_node || log "node $PIN_NODE: install failed"
+fi
+hash -r
+[ "$(bun_v)" = "$PIN_BUN" ] && [ "$(node_v)" = "$PIN_NODE" ] \
+  || die 3 "runtimes off the pins: bun $(bun_v) (pin $PIN_BUN), node $(node_v) (pin $PIN_NODE)"
+log "bun $(bun --revision) ($(command -v bun)), node $(node --version) ($(command -v node))"
+
+# ── 4. packages: the root's, then bench's (README "Commands") ──
+export BUN_INSTALL_CACHE_DIR=$BUN_CACHE
+if ! locked timeout 600 bun install --frozen-lockfile >>"$OUT/install.log" 2>&1 \
+  || ! (cd bench && locked timeout 600 bun install --frozen-lockfile) >>"$OUT/install.log" 2>&1; then
+  die 4 "bun install failed: $OUT/install.log (bun has known problems behind the cloud's proxy)"
+fi
+unset BUN_INSTALL_CACHE_DIR
+log "packages installed"
+
+# ── 5. Chromium at Playwright's pin (the tool launches channel "chromium": hosts/chromium.ts) ──
+# shellcheck disable=SC2016 # JavaScript
+read -r REV VER CORE < <(cd bench/tool && bun -e '
+  const { dirname } = require("node:path");
+  let dir = process.cwd();
+  for (const name of ["@playwright/test", "playwright", "playwright-core"])
+    dir = dirname(Bun.resolveSync(`${name}/package.json`, dir));
+  const pin = require(`${dir}/browsers.json`).browsers.find((b) => b.name === "chromium");
+  console.log(pin.revision, pin.browserVersion, dir);')
+[ -n "${CORE:-}" ] || die 4 "cannot read Playwright's Chromium pin (browsers.json)"
+EXE=$PWDIR/chromium-$REV/chrome-linux$([ "$ARCH" = arm64 ] && printf -- -arm64 || printf 64)/chrome
+# installed as Playwright checks it: the executable and the directory's completion marker
+chromium_ok() { [ -x "$EXE" ] && [ -e "$PWDIR/chromium-$REV/INSTALLATION_COMPLETE" ]; }
+CFT=https://storage.googleapis.com/chrome-for-testing-public/$VER/linux64/chrome-linux64.zip
+# unzip <zip> <dir>, else python3 (its zipfile drops the mode bits: set them again)
+unpack() {
+  if has unzip; then unzip -q "$1" -d "$2"; return; fi
+  has python3 || { log "neither unzip nor python3: cannot unpack Chrome for Testing"; return 1; }
+  python3 -I -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for info in z.infolist():
+        mode = info.external_attr >> 16
+        path = z.extract(info, sys.argv[2])
+        if mode & 0o111: os.chmod(path, mode & 0o777)' "$1" "$2"
+}
+# Chrome for Testing as Playwright installs it (its CDN redirects to this same file, 2026-11-28)
+cft() {
+  local dir=$PWDIR/chromium-$REV tmp=$PWDIR/.stage1-cft-$REV
+  [ "$ARCH" = x64 ] || { log "no Chrome for Testing build for $ARCH"; return 1; }
+  if [ -e "$dir" ]; then
+    [ -e "$dir/INSTALLATION_COMPLETE" ] && { log "$dir is complete but has no chrome-linux64/chrome"; return 1; }
+    rm -rf "$dir" # an incomplete download (no marker)
+  fi
+  rm -rf "$tmp" && mkdir -p "$tmp" || return 1
+  fetch 900 "$tmp/chrome.zip" "$CFT" || return 1
+  # under the shared lock, as `locked` (>> leaves the file as it is)
+  (flock -w 1200 9 && unpack "$tmp/chrome.zip" "$tmp/x") 9>>"$LOCK" || return 1
+  [ -x "$tmp/x/chrome-linux64/chrome" ] || return 1
+  mv "$tmp/x" "$dir" && touch "$dir/INSTALLATION_COMPLETE" && rm -rf "$tmp"
+}
+if [ -n "${CHROMIUM:-}" ]; then
+  log "CHROMIUM is set: the chrome arms launch it, not Playwright's build $VER (compare only with records of the same build)"
+elif chromium_ok; then
+  log "Chromium $VER (revision $REV) present"
+else
+  if curl -fsSIL --max-time 10 -o /dev/null "https://cdn.playwright.dev/builds/cft/$VER/linux64/chrome-linux64.zip" 2>/dev/null; then
+    log "Chromium $VER: Playwright's download"
+    # --no-remove: no other checkout's browsers deleted as unused
+    locked timeout 900 bun "$CORE/cli.js" install --no-shell --no-remove chromium >>"$OUT/chromium.log" 2>&1 || log "Playwright's download failed"
+  fi
+  if ! chromium_ok; then
+    log "Chromium $VER: Chrome for Testing from storage.googleapis.com"
+    cft >>"$OUT/chromium.log" 2>&1 || log "Chrome for Testing failed: $OUT/chromium.log"
+  fi
+  if chromium_ok; then log "Chromium: $("$EXE" --version 2>/dev/null)"
+  else ENGINES=bun,node && log "no Chromium: engines $ENGINES"; fi
+fi
+
+# ── 6-9. the machine, the version gate, a smoke run, the plan ──
+step() { # step <file> <what> <command…>: the command's output to $OUT/<file>; its exit code
+  local file=$1 what=$2 rc
+  shift 2
+  log "$what: $*"
+  "$@" >"$OUT/$file" 2>&1
+  rc=$?
+  log "$what: exit $rc ($OUT/$file)"
+  return "$rc"
+}
+# shellcheck disable=SC2046 # the command lines split into words, as intended
+step env.txt env $(cmd_env)
+# shellcheck disable=SC2046
+step engines.txt engines $(cmd_engines)
+# shellcheck disable=SC2046
+if ! step smoke.txt smoke $(cmd_smoke "$NAME-smoke"); then
+  [[ $ENGINES == *chrome* ]] || die 4 "the smoke run failed: $OUT/smoke.txt"
+  ENGINES=bun,node
+  log "the smoke run failed: once more with engines $ENGINES (a Chromium failure leaves the chrome arms out)"
+  # shellcheck disable=SC2046
+  step smoke2.txt smoke $(cmd_smoke "$NAME-smoke2") \
+    || die 4 "the smoke run failed, also with engines $ENGINES: $OUT/smoke.txt, $OUT/smoke2.txt"
+fi
+# shellcheck disable=SC2046
+step plan.txt plan $(cmd_plan)
+
+# ── 10. the timed A/B; a refusal's first smaller engine set in the time left ──
+clock() { printf '%s %s' "$(date +%s)" "$(cut -d' ' -f1 /proc/uptime)"; }
+read -r wall0 up0 <<<"$(clock)"
+# shellcheck disable=SC2046
+step confirm.txt confirm $(cmd_confirm "$ENGINES" "${MINUTES}m" "$NAME")
+rc=$?
+used=$NAME
+if [ "$rc" != 0 ]; then
+  left=$((MINUTES * 60 - $(date +%s) + wall0))
+  # "…smaller engine sets that fit (…): bun, chrome: 15.0 s, 9 rounds: bun 70%, chrome 99%; …"
+  sub=$(fallback_set "$left" <"$OUT/confirm.txt")
+  if [[ $sub =~ ^[a-z-]+(,[a-z-]+)*$ ]]; then
+    log "refused: the first smaller engine set whose 6 rounds fit the ${left} s left: $sub"
+    ENGINES=$sub used=$NAME-fallback
+    # shellcheck disable=SC2046
+    step fallback.txt fallback $(cmd_confirm "$sub" "${left}s" "$used")
+    rc=$?
+  fi
+fi
+read -r wall1 up1 <<<"$(clock)"
+up=$(awk -v a="$up0" -v b="$up1" 'BEGIN { printf "%.0f", b - a }')
+gap=$((wall1 - wall0 - up))
+log "timed phase: wall clock $((wall1 - wall0)) s, uptime $up s$([ "${gap#-}" -gt 5 ] && printf ' (apart by %s s: the VM may have paused)' "$gap")"
+if [ "$rc" = 0 ]; then
+  log "done: engines $ENGINES, record bench/records/store/$used.txt"
+  end 0
+fi
+log "the timed run ended in an error (exit $rc): bench/records/store/$used.txt and $OUT/"
+end 1

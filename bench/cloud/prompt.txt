@@ -1,0 +1,24 @@
+Bench run with stage1's cloud kit (bench/cloud/README.md). While it runs, run nothing else that
+uses CPU: no builds, tests, installs, subagents or file searches. Never print environment
+variables.
+
+1. Run `bash bench/cloud/facts.sh` in the foreground (Bash timeout 300000). Keep its report.
+2. Pick a name, cloud-<UTC date and time> (e.g. cloud-20261201-0930), and put it for NAME below.
+   Start `bash bench/cloud/run.sh --name=NAME` with run_in_background true and timeout 7200000.
+3. Do not end your turn while it runs. Wait with foreground commands that use no CPU, each with
+   Bash timeout 600000, e.g.
+   `timeout 540 bash -c 'until grep -q "run.sh ends" bench/records/NAME/runner.log 2>/dev/null; do sleep 15; done'; tail -n 4 bench/records/NAME/runner.log`
+   until the log's last line starts "run.sh ends" (the tarball is then complete) and its
+   background task reports the exit code.
+4. Report: facts.sh's report; run.sh's exit code and the last 20 lines of
+   bench/records/NAME/runner.log; the header lines of bench/records/store/NAME.txt (or
+   NAME-fallback.txt when the log names a fallback) through the unclean-cells and gate lines, and
+   each engine's geomean row and resolving-power line.
+5. Return the tarball on a new branch whose one commit holds only it (no history, working tree
+   untouched):
+   ```
+   blob=$(git hash-object -w bench/records/NAME.tgz)
+   tree=$(printf '100644 blob %s\tNAME.tgz\n' "$blob" | git mktree)
+   git push origin "$(git commit-tree "$tree" -m 'bench: cloud records NAME'):refs/heads/bench-results/NAME"
+   ```
+   Push nothing else.
