@@ -77,7 +77,7 @@ describe("dist files", () => {
 // dev checks stay.
 describe.each([
   // Measured 7309 B (Bun 1.4.5); the previous signal core and lists made 7088 B
-  ["src/index.ts", 7000, 8000],
+  ["src/index.ts", 7000, 8500],
   // Measured 4201 B (Bun 1.4.4); the core that walked nested writes at once made 3956 B
   ["src/lite/index.ts", 3500, 4800],
   // Measured 3471 B (Bun 1.4.5); with batch, 3697 B

@@ -1,5 +1,6 @@
 // Type contracts of the lite tiers' signal APIs, stage1/lite and stage1/ultralite (their runtime
-// behaviour is in lite-signal.test.ts, ultralite-signal.test.ts and lite-contract.test.ts). Their
+// behaviour is in lite-signal.test.ts, ultralite-signal.test.ts and lite-contract.test.ts, and
+// lite's scheduledSub in signal-scheduled.test.ts). Their
 // `Signal` and `Effect` are branded as the full tier's are, each module with its own brand, so a
 // signal or handle of one tier is not accepted by another.
 
@@ -9,7 +10,7 @@ import type * as full from "../../src/signal.ts";
 import * as ultralite from "../../src/ultralite/signal.ts";
 
 describe("stage1/lite", () => {
-  const { batch, dispose, get, set, signal, sub, trigger } = lite;
+  const { batch, dispose, get, scheduledSub, set, signal, sub, trigger } = lite;
   type Signal<T> = lite.Signal<T>;
   type Effect = lite.Effect;
 
@@ -112,6 +113,52 @@ describe("stage1/lite", () => {
         // @ts-expect-error - fn takes the signal's type
         sub(s, (_value: string) => {});
         dispose(sub(s, () => {}));
+      }).toBeFunction();
+    });
+  });
+
+  describe("Scheduler", () => {
+    test("types", () => {
+      expect.assertions(0);
+      expectTypeOf<lite.Scheduler>().toEqualTypeOf<(run: () => void) => unknown>();
+      // Not branded: one scheduler serves every tier
+      expectTypeOf<lite.Scheduler>().toEqualTypeOf<full.Scheduler>();
+      expectTypeOf(queueMicrotask).toExtend<lite.Scheduler>();
+      expectTypeOf(requestAnimationFrame).toExtend<lite.Scheduler>();
+      expectTypeOf(setTimeout).toExtend<lite.Scheduler>();
+    });
+  });
+
+  describe("scheduledSub", () => {
+    test("types", () => {
+      expect.assertions(0);
+      expectTypeOf(scheduledSub).not.toBeAny();
+      expectTypeOf(scheduledSub).toBeFunction();
+      // Erased: `T` -> `unknown`.
+      expectTypeOf(scheduledSub).parameters.toEqualTypeOf<
+        [
+          signal: Signal<unknown>,
+          fn: (value: unknown) => void,
+          schedule?: lite.Scheduler | undefined,
+        ]
+      >();
+      // A sub's handle: dispose takes it
+      expectTypeOf(scheduledSub).returns.toEqualTypeOf<Effect>();
+      expectTypeOf(scheduledSub<number>).parameters.toEqualTypeOf<
+        [signal: Signal<number>, fn: (value: number) => void, schedule?: lite.Scheduler | undefined]
+      >();
+      expectTypeOf((s: Signal<number>, f: full.Signal<number>) => {
+        scheduledSub(s, (value) => {
+          expectTypeOf(value).toEqualTypeOf<number>();
+        });
+        scheduledSub(s, () => {}, requestAnimationFrame);
+        // @ts-expect-error - fn takes the signal's type
+        scheduledSub(s, (_value: string) => {});
+        // @ts-expect-error - a full-tier signal is not a lite one
+        scheduledSub(f, () => {});
+        // @ts-expect-error - a scheduler is a function
+        scheduledSub(s, () => {}, 16);
+        dispose(scheduledSub(s, () => {}));
       }).toBeFunction();
     });
   });

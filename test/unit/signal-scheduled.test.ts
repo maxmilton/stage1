@@ -1,0 +1,1480 @@
+// The scheduled runners' contract (src/signal.ts I10, src/lite/signal.ts I7): scheduledEffect and
+// scheduledSub run like effect and sub at creation and in the flush (lite: the pass) their
+// scheduler's callback starts; a change between those asks the scheduler once, and the callback
+// runs them only if a value they read still differs. scheduledSub's subs-only contract runs on
+// stage1 and stage1/lite; what needs a graph or owners (computed sources, tracking, ownership)
+// runs on stage1 alone. Most tests drive a manual scheduler; some run the default
+// (queueMicrotask). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun
+// test` (the dev checks groups skip).
+
+import { describe, expect, spyOn, test } from "bun:test";
+import * as lite from "../../src/lite/signal.ts";
+import { list } from "../../src/reconcile.ts";
+import {
+  batch,
+  computed,
+  defer,
+  dispose,
+  type Effect,
+  effect,
+  get,
+  owner,
+  scheduledEffect,
+  scheduledSub,
+  type Scheduler,
+  scope,
+  set,
+  signal,
+  sub,
+  trigger,
+  within,
+} from "../../src/signal.ts";
+
+// oxlint-disable-next-line node/no-process-env
+const DEV = process.env.NODE_ENV !== "production";
+
+/** A scheduler that holds callbacks until `flush` calls the ones held then, in order. */
+const manual = () => {
+  let jobs: (() => void)[] = [];
+  return {
+    schedule: ((run) => {
+      jobs.push(run);
+    }) as Scheduler,
+    flush(): void {
+      const current = jobs;
+      jobs = [];
+      for (const run of current) run();
+    },
+    get pending(): number {
+      return jobs.length;
+    },
+  };
+};
+
+/** What `fn` threw, or undefined. */
+const thrownBy = (fn: () => void): unknown => {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
+
+/** How many of 20 objects, each held only by what `make` built, survive a full collection. */
+const survivors = async (make: () => object): Promise<number> => {
+  const refs = Array.from({ length: 20 }, () => new WeakRef(make()));
+  await Bun.sleep(0); // a WeakRef keeps its target until the current job ends
+  Bun.gc(true);
+  return refs.filter((ref) => ref.deref() !== undefined).length;
+};
+
+describe("scheduledEffect scheduling", () => {
+  test("runs fn at once", () => {
+    expect.assertions(1);
+    const m = manual();
+    const seen: number[] = [];
+    const a = signal(1);
+    scheduledEffect(() => {
+      seen.push(get(a));
+    }, m.schedule);
+    expect(seen).toEqual([1]);
+  });
+
+  test("changes ask the scheduler once and run nothing before its callback", () => {
+    expect.assertions(1);
+    const m = manual();
+    const seen: number[] = [];
+    const a = signal(0);
+    scheduledEffect(() => {
+      seen.push(get(a));
+    }, m.schedule);
+    set(a, 1);
+    set(a, 2);
+    set(a, 3);
+    expect([seen, m.pending]).toEqual([[0], 1]);
+  });
+
+  test("the callback runs fn once, after its cleanup, with the latest value", () => {
+    expect.assertions(1);
+    const m = manual();
+    const log: string[] = [];
+    const a = signal(0);
+    scheduledEffect(() => {
+      const value = get(a);
+      log.push(`run ${value}`);
+      return () => {
+        log.push(`cleanup ${value}`);
+      };
+    }, m.schedule);
+    set(a, 1);
+    set(a, 2);
+    set(a, 3);
+    m.flush();
+    expect(log).toEqual(["run 0", "cleanup 0", "run 3"]);
+  });
+
+  test("a change after the callback asks again", () => {
+    expect.assertions(1);
+    const m = manual();
+    const seen: number[] = [];
+    const a = signal(0);
+    scheduledEffect(() => {
+      seen.push(get(a));
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    set(a, 2);
+    const { pending } = m;
+    m.flush();
+    expect([pending, seen]).toEqual([1, [0, 1, 2]]);
+  });
+
+  test("changes to several deps run it once", () => {
+    expect.assertions(1);
+    const m = manual();
+    const seen: string[] = [];
+    const a = signal(0);
+    const b = signal(0);
+    const c = signal(0);
+    scheduledEffect(() => {
+      seen.push(`${get(a)}${get(b)}${get(c)}`);
+    }, m.schedule);
+    set(c, 3);
+    set(a, 1);
+    set(b, 2);
+    m.flush();
+    expect(seen).toEqual(["000", "123"]);
+  });
+
+  test("writes in a batch ask at its end", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    let inside = -1;
+    batch(() => {
+      set(a, 1);
+      set(a, 2);
+      inside = m.pending;
+    });
+    expect([inside, m.pending]).toEqual([0, 1]);
+  });
+
+  test("writes in nested batches ask at the outer end", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    let afterInner = -1;
+    batch(() => {
+      batch(() => {
+        set(a, 1);
+      });
+      afterInner = m.pending;
+      set(a, 2);
+    });
+    expect([afterInner, m.pending]).toEqual([0, 1]);
+  });
+
+  test("scheduled effects on one signal ask and run independently", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      seen.push(`x${get(a)}`);
+    }, m.schedule);
+    scheduledEffect(() => {
+      seen.push(`y${get(a)}`);
+    }, m.schedule);
+    set(a, 1);
+    set(a, 2);
+    const { pending } = m;
+    m.flush();
+    expect([pending, seen.toSorted()]).toEqual([2, ["x0", "x2", "y0", "y2"]]);
+  });
+
+  test("by default, it runs in a microtask", async () => {
+    expect.assertions(2);
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      seen.push(get(a));
+    });
+    set(a, 1);
+    expect(seen).toEqual([0]);
+    // Microtasks run in order: the callback the write queued runs before this await resumes
+    await Promise.resolve();
+    expect(seen).toEqual([0, 1]);
+  });
+
+  test("a scheduler that passes an argument, as requestAnimationFrame does, runs it", () => {
+    expect.assertions(1);
+    const frames: ((time: number) => void)[] = [];
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(
+      () => {
+        seen.push(get(a));
+      },
+      (run) => {
+        frames.push(run);
+      },
+    );
+    set(a, 1);
+    for (const run of frames) run(16.7);
+    expect(seen).toEqual([0, 1]);
+  });
+
+  test("a second call of the same callback runs nothing, even after its run wrote a dep", () => {
+    expect.assertions(1);
+    const held: (() => void)[] = [];
+    const a = signal(0);
+    let runs = 0;
+    scheduledEffect(
+      () => {
+        if (get(a) === 1) set(a, 2);
+        runs++;
+      },
+      (run) => {
+        held.push(run);
+      },
+    );
+    set(a, 1);
+    held[0]();
+    held[0]();
+    expect(runs).toBe(2);
+  });
+
+  test("the callback gives back the owner it found", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    set(a, 1);
+    let same = false;
+    const root = scope(() => {
+      const before = owner();
+      m.flush();
+      same = owner() === before;
+    });
+    dispose(root);
+    expect(same).toBeTrue();
+  });
+});
+
+describe("scheduledEffect dependencies", () => {
+  test("a change undone before the callback runs nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    let runs = 0;
+    scheduledEffect(() => {
+      get(a);
+      runs++;
+    }, m.schedule);
+    set(a, 1);
+    set(a, 0);
+    m.flush();
+    expect(runs).toBe(1);
+  });
+
+  test("a change undone in a batch asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    batch(() => {
+      set(a, 1);
+      set(a, 0);
+    });
+    expect(m.pending).toBe(0);
+  });
+
+  test("a change that leaves a computed it read unchanged asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(1);
+    const parity = computed(() => get(a) % 2);
+    scheduledEffect(() => {
+      get(parity);
+    }, m.schedule);
+    set(a, 3);
+    expect(m.pending).toBe(0);
+  });
+
+  test("a computed it read, changed and changed back before the callback, runs nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(1);
+    const double = computed(() => get(a) * 2);
+    let runs = 0;
+    scheduledEffect(() => {
+      get(double);
+      runs++;
+    }, m.schedule);
+    set(a, 2);
+    set(a, 1);
+    m.flush();
+    expect(runs).toBe(1);
+  });
+
+  test("a diamond of computeds runs it once with consistent values", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(1);
+    const b = computed(() => get(a) * 2);
+    const c = computed(() => get(a) + 1);
+    const d = computed(() => `${get(a)}:${get(b)}:${get(c)}`);
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      seen.push(get(d));
+    }, m.schedule);
+    set(a, 2);
+    set(a, 3);
+    m.flush();
+    expect(seen).toEqual(["1:2:2", "3:6:4"]);
+  });
+
+  test("a change to one dep after another's change and undo runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      seen.push(`${get(a)}${get(b)}`);
+    }, m.schedule);
+    set(a, 1);
+    set(b, 1);
+    set(a, 0);
+    m.flush();
+    expect(seen).toEqual(["00", "01"]);
+  });
+
+  test("a dep its last run did not read asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const flag = signal(true);
+    const a = signal(0);
+    const b = signal(0);
+    scheduledEffect(() => {
+      if (get(flag)) get(a);
+      else get(b);
+    }, m.schedule);
+    set(flag, false);
+    m.flush();
+    set(a, 1);
+    expect(m.pending).toBe(0);
+  });
+
+  test("a dep its last run read first asks", () => {
+    expect.assertions(1);
+    const m = manual();
+    const flag = signal(true);
+    const a = signal(0);
+    const b = signal(0);
+    scheduledEffect(() => {
+      if (get(flag)) get(a);
+      else get(b);
+    }, m.schedule);
+    set(flag, false);
+    m.flush();
+    set(b, 1);
+    expect(m.pending).toBe(1);
+  });
+
+  test("one that read nothing asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      seen.push(a.v);
+    }, m.schedule);
+    set(a, 1);
+    expect(m.pending).toBe(0);
+  });
+});
+
+describe("scheduledEffect ownership and cleanup", () => {
+  test("its children and cleanup stay until the scheduled run", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    scheduledEffect(() => {
+      get(a);
+      defer(() => {
+        log.push("defer");
+      });
+      return () => {
+        log.push("cleanup");
+      };
+    }, m.schedule);
+    set(a, 1);
+    const before = [...log];
+    m.flush();
+    expect([before, log]).toEqual([[], ["defer", "cleanup"]]);
+  });
+
+  test("the scheduled run disposes its children newest first, then calls its cleanup", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    scheduledEffect(() => {
+      get(a);
+      defer(() => {
+        log.push("defer");
+      });
+      effect(() => () => {
+        log.push("child");
+      });
+      return () => {
+        log.push("cleanup");
+      };
+    }, m.schedule);
+    set(a, 1);
+    log.length = 0;
+    m.flush();
+    expect(log).toEqual(["child", "defer", "cleanup"]);
+  });
+
+  test("its children keep running until the scheduled run disposes them", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      const round = get(a);
+      effect(() => {
+        seen.push(`${round}:${get(b)}`);
+      });
+    }, m.schedule);
+    set(a, 1);
+    set(b, 1);
+    m.flush();
+    set(b, 2);
+    expect(seen).toEqual(["0:0", "0:1", "1:1", "1:2"]);
+  });
+
+  test("disposed while a callback is pending: its cleanup runs, and the callback runs nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    const handle = scheduledEffect(() => {
+      log.push(`run ${get(a)}`);
+      return () => {
+        log.push("cleanup");
+      };
+    }, m.schedule);
+    set(a, 1);
+    dispose(handle);
+    m.flush();
+    expect(log).toEqual(["run 0", "cleanup"]);
+  });
+
+  test("its owner disposed while a callback is pending: the callback runs nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    let runs = 0;
+    const root = scope(() => {
+      scheduledEffect(() => {
+        get(a);
+        runs++;
+      }, m.schedule);
+    });
+    set(a, 1);
+    dispose(root);
+    m.flush();
+    expect(runs).toBe(1);
+  });
+
+  test("made in an effect's run, it is disposed when that effect re-runs", () => {
+    expect.assertions(1);
+    const m = manual();
+    const t = signal(0);
+    const log: string[] = [];
+    effect(() => {
+      const round = get(t);
+      scheduledEffect(
+        () => () => {
+          log.push(`cleanup ${round}`);
+        },
+        m.schedule,
+      );
+    });
+    set(t, 1);
+    expect(log).toEqual(["cleanup 0"]);
+  });
+
+  test("disposed during a scheduled run: the cleanup fn returns runs at once", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    scheduledEffect(() => {
+      const value = get(a);
+      if (value === 1) dispose(owner() as Effect);
+      return () => {
+        log.push(`cleanup ${value}`);
+      };
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    expect(log).toEqual(["cleanup 0", "cleanup 1"]);
+  });
+
+  test("disposed by its cleanup: the scheduled run does not call fn", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    let runs = 0;
+    const handle = scheduledEffect(() => {
+      get(a);
+      runs++;
+      return () => {
+        dispose(handle);
+      };
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    expect(runs).toBe(1);
+  });
+
+  test("its cleanup's reads subscribe nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const z = signal(0);
+    scheduledEffect(() => {
+      get(a);
+      return () => {
+        get(z);
+      };
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    set(z, 1);
+    expect(m.pending).toBe(0);
+  });
+
+  test("a write in its cleanup to a dep is read by the run after it, and asks nothing more", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      seen.push(`${get(a)}${get(b)}`);
+      return () => {
+        set(b, b.v + 1);
+      };
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    expect([seen, m.pending]).toEqual([["00", "11"], 0]);
+  });
+
+  test("owner() in fn is its handle", () => {
+    expect.assertions(1);
+    const m = manual();
+    let inside: unknown;
+    const handle = scheduledEffect(() => {
+      inside = owner();
+    }, m.schedule);
+    expect(inside).toBe(handle);
+  });
+
+  test("what a within on it makes is disposed at its next scheduled run", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    const handle = scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    within(handle, () => {
+      defer(() => {
+        log.push("cleanup");
+      });
+    });
+    set(a, 1);
+    const before = [...log];
+    m.flush();
+    expect([before, log]).toEqual([[], ["cleanup"]]);
+  });
+});
+
+describe("scheduledEffect writes and errors", () => {
+  test("its own write to a dep after reading it does not run it again", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    let runs = 0;
+    scheduledEffect(() => {
+      runs++;
+      const value = get(a);
+      if (value < 3) set(a, value + 1);
+    }, m.schedule);
+    m.flush();
+    expect([runs, a.v, m.pending]).toEqual([1, 1, 0]);
+  });
+
+  test("its own write to a dep after reading it leaves the next change to run it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      const value = get(a);
+      seen.push(value);
+      if (value === 5) set(a, 6);
+    }, m.schedule);
+    set(a, 5);
+    m.flush();
+    set(a, 7);
+    m.flush();
+    expect(seen).toEqual([0, 5, 7]);
+  });
+
+  test("its own write to a dep before reading it reads the new value, and asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      set(a, 1);
+      seen.push(get(a));
+    }, m.schedule);
+    expect([seen, m.pending]).toEqual([[1], 0]);
+  });
+
+  test("its own write through a computed it read does not run it again; a later change does", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const double = computed(() => get(a) * 2);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      seen.push(get(double));
+      if (a.v === 0) set(a, 1);
+    }, m.schedule);
+    const { pending } = m;
+    set(a, 2);
+    m.flush();
+    expect([pending, seen]).toEqual([0, [0, 4]]);
+  });
+
+  test("a write that reaches it from another effect in the flush that runs it runs it again there", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    effect(() => {
+      if (get(b) === 1) set(a, 10);
+    });
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      const value = get(a);
+      seen.push(value);
+      if (value === 1) set(b, 1);
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    expect([seen, m.pending]).toEqual([[0, 1, 10], 0]);
+  });
+
+  test("a write from another scheduled effect's run asks, and its callback runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      set(b, get(a));
+    }, m.schedule);
+    scheduledEffect(() => {
+      seen.push(get(b));
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    const afterFirst = [...seen];
+    m.flush();
+    expect([afterFirst, seen]).toEqual([[0], [0, 1]]);
+  });
+
+  test("an error in its first run reaches the caller", () => {
+    expect.assertions(1);
+    const m = manual();
+    expect(() =>
+      scheduledEffect(() => {
+        throw new Error("first");
+      }, m.schedule),
+    ).toThrow("first");
+  });
+
+  test("an error in its first run disposes it: its children's cleanups run", () => {
+    expect.assertions(1);
+    const m = manual();
+    const log: string[] = [];
+    thrownBy(() => {
+      scheduledEffect(() => {
+        defer(() => {
+          log.push("cleanup");
+        });
+        throw new Error("first");
+      }, m.schedule);
+    });
+    expect(log).toEqual(["cleanup"]);
+  });
+
+  test("an error in a scheduled run reaches the callback's caller", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      if (get(a) === 1) throw new Error("run");
+    }, m.schedule);
+    set(a, 1);
+    expect(() => {
+      m.flush();
+    }).toThrow("run");
+  });
+
+  test("after an error in a scheduled run, the next change runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      const value = get(a);
+      if (value === 1) throw new Error("run");
+      seen.push(value);
+    }, m.schedule);
+    set(a, 1);
+    thrownBy(() => {
+      m.flush();
+    });
+    set(a, 2);
+    const before = [...seen];
+    m.flush();
+    expect([before, seen]).toEqual([[0], [0, 2]]);
+  });
+
+  test("after an error in a scheduled run, a change to a dep it read before the error runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    let threw = false;
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      seen.push(get(a));
+      if (a.v === 1 && !threw) {
+        get(b);
+        threw = true;
+        throw new Error("run");
+      }
+    }, m.schedule);
+    set(a, 1);
+    thrownBy(() => {
+      m.flush();
+    });
+    set(b, 1);
+    m.flush();
+    expect(seen).toEqual([0, 1, 1]);
+  });
+
+  test("a cleanup that throws does not stop the scheduled run", () => {
+    expect.assertions(1);
+    using spy = spyOn(console, "error");
+    spy.mockImplementation(() => {});
+    const m = manual();
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      seen.push(get(a));
+      return () => {
+        throw new Error("cleanup");
+      };
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    expect(seen).toEqual([0, 1]);
+  });
+
+  test("a scheduler that throws: the write gets its error", () => {
+    expect.assertions(1);
+    const a = signal(0);
+    scheduledEffect(
+      () => {
+        get(a);
+      },
+      () => {
+        throw new Error("scheduler");
+      },
+    );
+    expect(() => {
+      set(a, 1);
+    }).toThrow("scheduler");
+  });
+
+  test("a scheduler that throws once: the next change asks again, and its callback runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    let fail = true;
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(
+      () => {
+        seen.push(get(a));
+      },
+      (run) => {
+        if (fail) throw new Error("scheduler");
+        m.schedule(run);
+      },
+    );
+    thrownBy(() => {
+      set(a, 1);
+    });
+    fail = false;
+    set(a, 2);
+    m.flush();
+    expect(seen).toEqual([0, 2]);
+  });
+
+  // The cleanup is the check's return value, which a throw loses; see src/signal.ts's unspecified notes
+  test("Accepted tradeoff: a scheduler that throws drops the last run's cleanup", () => {
+    expect.assertions(1);
+    const a = signal(0);
+    const log: string[] = [];
+    const handle = scheduledEffect(
+      () => {
+        get(a);
+        return () => {
+          log.push("cleanup");
+        };
+      },
+      () => {
+        throw new Error("scheduler");
+      },
+    );
+    thrownBy(() => {
+      set(a, 1);
+    });
+    dispose(handle);
+    expect(log).toEqual([]);
+  });
+});
+
+describe("scheduledEffect mechanisms", () => {
+  // White-box: a signal's `s` is its newest subscriber link
+  test("checks and static scheduled runs keep its link objects", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    scheduledEffect(() => {
+      get(a);
+      get(b);
+    }, m.schedule);
+    const links = () => [(a as unknown as { s: object }).s, (b as unknown as { s: object }).s];
+    const before = links();
+    set(a, 1);
+    set(b, 1);
+    set(a, 2);
+    m.flush();
+    expect(links()).toEqual(before);
+  });
+});
+
+describe("scheduledEffect memory", () => {
+  test("a disposed scheduled effect whose callback is pending is collectable once its scheduler lets it go", async () => {
+    expect.assertions(1);
+    const a = signal(0);
+    const alive = await survivors(() => {
+      const m = manual();
+      const handle = scheduledEffect(() => {
+        get(a);
+      }, m.schedule);
+      set(a, a.v + 1);
+      dispose(handle);
+      m.flush();
+      return handle;
+    });
+    expect(alive).toBeLessThan(10);
+  });
+});
+
+/** A tier's signal, loosely typed: both tiers run through one interface. */
+interface Source<T> {
+  readonly v: T;
+}
+interface Tier {
+  readonly signal: <T>(value: T) => Source<T>;
+  readonly set: <T>(source: Source<T>, value: T) => void;
+  readonly sub: <T>(source: Source<T>, fn: (value: T) => void) => unknown;
+  readonly dispose: (handle: unknown) => void;
+  readonly batch: <T>(fn: () => T) => T;
+  readonly trigger: <T>(source: Source<T>) => void;
+  readonly scheduledSub: <T>(
+    source: Source<T>,
+    fn: (value: T) => void,
+    schedule?: Scheduler,
+  ) => unknown;
+}
+
+const STAGE1 = { batch, dispose, scheduledSub, set, signal, sub, trigger } as unknown as Tier;
+const LITE = lite as unknown as Tier;
+/** Each tier, and the other tier (whose signals it must reject in dev builds). */
+const TIERS: readonly (readonly [name: string, tier: Tier, foreign: Tier])[] = [
+  ["stage1", STAGE1, LITE],
+  ["stage1/lite", LITE, STAGE1],
+];
+
+describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
+  test("calls fn at once with the value", () => {
+    expect.assertions(1);
+    const m = manual();
+    const seen: number[] = [];
+    t.scheduledSub(
+      t.signal(1),
+      (value) => {
+        seen.push(value);
+      },
+      m.schedule,
+    );
+    expect(seen).toEqual([1]);
+  });
+
+  test("changes call fn once, at the callback, with the latest value", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const seen: number[] = [];
+    t.scheduledSub(
+      s,
+      (value) => {
+        seen.push(value);
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    t.set(s, 2);
+    const before = [...seen];
+    const { pending } = m;
+    m.flush();
+    expect([before, pending, seen]).toEqual([[0], 1, [0, 2]]);
+  });
+
+  test("behind another sub on its signal, changes call fn once, and only fn, at the callback", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const log: string[] = [];
+    t.sub(s, (value) => {
+      log.push(`sub ${value}`);
+    });
+    t.scheduledSub(
+      s,
+      (value) => {
+        log.push(`scheduled ${value}`);
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    t.set(s, 2);
+    log.length = 0;
+    m.flush();
+    expect(log).toEqual(["scheduled 2"]);
+  });
+
+  test("a change after the callback asks again", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const seen: number[] = [];
+    t.scheduledSub(
+      s,
+      (value) => {
+        seen.push(value);
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    m.flush();
+    t.set(s, 2);
+    const before = [...seen];
+    m.flush();
+    expect([before, seen]).toEqual([
+      [0, 1],
+      [0, 1, 2],
+    ]);
+  });
+
+  test("a value back to the one fn last got calls nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    let calls = 0;
+    t.scheduledSub(
+      s,
+      () => {
+        calls++;
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    t.set(s, 0);
+    m.flush();
+    expect(calls).toBe(1);
+  });
+
+  test("a value changed back in a batch asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    t.scheduledSub(s, () => {}, m.schedule);
+    t.batch(() => {
+      t.set(s, 1);
+      t.set(s, 0);
+    });
+    expect(m.pending).toBe(0);
+  });
+
+  test("a trigger calls fn at the callback, with the same object", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal<number[]>([]);
+    const lengths: number[] = [];
+    t.scheduledSub(
+      s,
+      (value) => {
+        lengths.push(value.length);
+      },
+      m.schedule,
+    );
+    s.v.push(1);
+    t.trigger(s);
+    m.flush();
+    expect(lengths).toEqual([0, 1]);
+  });
+
+  test("disposed while a callback is pending: the callback calls nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    let calls = 0;
+    const handle = t.scheduledSub(
+      s,
+      () => {
+        calls++;
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    t.dispose(handle);
+    m.flush();
+    expect(calls).toBe(1);
+  });
+
+  test("a write to the signal in fn calls fn again after it returns, from the same callback", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const log: string[] = [];
+    let depth = 0;
+    t.scheduledSub(
+      s,
+      (value) => {
+        depth++;
+        log.push(`${value} at depth ${depth}`);
+        if (value === 1) t.set(s, 2);
+        depth--;
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    m.flush();
+    expect([log, m.pending]).toEqual([["0 at depth 1", "1 at depth 1", "2 at depth 1"], 0]);
+  });
+
+  test("a write to the signal in its first call calls fn again before scheduledSub returns", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const seen: number[] = [];
+    t.scheduledSub(
+      s,
+      (value) => {
+        seen.push(value);
+        if (value === 0) t.set(s, 5);
+      },
+      m.schedule,
+    );
+    expect([seen, m.pending]).toEqual([[0, 5], 0]);
+  });
+
+  test("writes in fn reach other subs after fn returns", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const other = t.signal(0);
+    const log: string[] = [];
+    t.sub(other, (value) => {
+      log.push(`sub ${value}`);
+    });
+    t.scheduledSub(
+      s,
+      (value) => {
+        if (value === 0) return;
+        t.set(other, value);
+        t.set(other, value * 10);
+        log.push("fn returns");
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    log.length = 0;
+    m.flush();
+    expect(log).toEqual(["fn returns", "sub 10"]);
+  });
+
+  test("an error in fn reaches the callback's caller", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    t.scheduledSub(
+      s,
+      (value) => {
+        if (value === 1) throw new Error("fn");
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    expect(() => {
+      m.flush();
+    }).toThrow("fn");
+  });
+
+  test("after an error in fn, the next change calls it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const seen: number[] = [];
+    t.scheduledSub(
+      s,
+      (value) => {
+        if (value === 1) throw new Error("fn");
+        seen.push(value);
+      },
+      m.schedule,
+    );
+    t.set(s, 1);
+    thrownBy(() => {
+      m.flush();
+    });
+    t.set(s, 2);
+    const before = [...seen];
+    m.flush();
+    expect([before, seen]).toEqual([[0], [0, 2]]);
+  });
+
+  test("a scheduler that throws: the write gets its error", () => {
+    expect.assertions(1);
+    const s = t.signal(0);
+    t.scheduledSub(
+      s,
+      () => {},
+      () => {
+        throw new Error("scheduler");
+      },
+    );
+    expect(() => {
+      t.set(s, 1);
+    }).toThrow("scheduler");
+  });
+
+  test("a scheduler that throws once: the next change asks again", () => {
+    expect.assertions(1);
+    const m = manual();
+    let fail = true;
+    const s = t.signal(0);
+    const seen: number[] = [];
+    t.scheduledSub(
+      s,
+      (value) => {
+        seen.push(value);
+      },
+      (run) => {
+        if (fail) throw new Error("scheduler");
+        m.schedule(run);
+      },
+    );
+    thrownBy(() => {
+      t.set(s, 1);
+    });
+    fail = false;
+    t.set(s, 2);
+    m.flush();
+    expect(seen).toEqual([0, 2]);
+  });
+
+  test("by default, it calls fn in a microtask", async () => {
+    expect.assertions(2);
+    const s = t.signal(0);
+    const seen: number[] = [];
+    t.scheduledSub(s, (value) => {
+      seen.push(value);
+    });
+    t.set(s, 1);
+    expect(seen).toEqual([0]);
+    // Microtasks run in order: the callback the write queued runs before this await resumes
+    await Promise.resolve();
+    expect(seen).toEqual([0, 1]);
+  });
+
+  test("a list reconciles once per callback, with the latest items", () => {
+    expect.assertions(1);
+    const m = manual();
+    const items = t.signal<readonly { readonly id: number }[]>([{ id: 1 }]);
+    const tbody = document.createElement("tbody");
+    const rows = list(tbody, "id", (item: { readonly id: number }) => {
+      const tr = document.createElement("tr");
+      tr.textContent = String(item.id);
+      return tr;
+    });
+    let reconciles = 0;
+    t.scheduledSub(
+      items,
+      (value) => {
+        reconciles++;
+        rows(value);
+      },
+      m.schedule,
+    );
+    t.set(items, [items.v[0], { id: 2 }]);
+    t.set(items, [items.v[0], { id: 2 }, { id: 3 }]);
+    m.flush();
+    expect([reconciles, [...tbody.children].map((tr) => tr.textContent)]).toEqual([
+      2,
+      ["1", "2", "3"],
+    ]);
+  });
+
+  describe.if(DEV)("dev checks", () => {
+    test("a scheduler that calls back before returning throws", () => {
+      expect.assertions(1);
+      const s = t.signal(0);
+      t.scheduledSub(
+        s,
+        () => {},
+        (run) => {
+          run();
+        },
+      );
+      expect(() => {
+        t.set(s, 1);
+      }).toThrow(/^stage1: a scheduler called back inside/u);
+    });
+
+    test("the other tier's signal throws", () => {
+      expect.assertions(1);
+      expect(() => {
+        t.scheduledSub(foreign.signal(0), () => {});
+      }).toThrow(/^stage1: (?:get|scheduledSub) of an object, not /u);
+    });
+
+    test("a callback inside a batch throws", () => {
+      expect.assertions(1);
+      const m = manual();
+      const s = t.signal(0);
+      t.scheduledSub(s, () => {}, m.schedule);
+      t.set(s, 1);
+      expect(() => {
+        t.batch(() => {
+          m.flush();
+        });
+      }).toThrow(/^stage1: a scheduler called back inside/u);
+    });
+  });
+});
+
+describe("scheduledSub on stage1 only", () => {
+  test("a computed source whose value did not change asks nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(1);
+    scheduledSub(
+      computed(() => get(a) % 2),
+      () => {},
+      m.schedule,
+    );
+    set(a, 3);
+    expect(m.pending).toBe(0);
+  });
+
+  test("a computed source changed and changed back calls nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(1);
+    let calls = 0;
+    scheduledSub(
+      computed(() => get(a) * 2),
+      () => {
+        calls++;
+      },
+      m.schedule,
+    );
+    set(a, 2);
+    set(a, 1);
+    m.flush();
+    expect(calls).toBe(1);
+  });
+
+  test("fn's reads subscribe nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const t = signal(0);
+    scheduledSub(
+      signal(0),
+      () => {
+        get(t);
+      },
+      m.schedule,
+    );
+    set(t, 1);
+    expect(m.pending).toBe(0);
+  });
+
+  test("what fn creates lives on through later calls", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = signal(0);
+    const t = signal(0);
+    const runs: string[] = [];
+    scheduledSub(
+      s,
+      (value) => {
+        effect(() => {
+          runs.push(`${value}:${get(t)}`);
+        });
+      },
+      m.schedule,
+    );
+    set(s, 1);
+    m.flush();
+    runs.length = 0;
+    set(t, 1);
+    expect(runs.toSorted()).toEqual(["0:1", "1:1"]);
+  });
+
+  test("what fn creates is disposed only with it, newest first", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = signal(0);
+    const log: string[] = [];
+    const handle = scheduledSub(
+      s,
+      (value) => {
+        defer(() => {
+          log.push(`cleanup ${value}`);
+        });
+      },
+      m.schedule,
+    );
+    set(s, 1);
+    m.flush();
+    const before = [...log];
+    dispose(handle);
+    expect([before, log]).toEqual([[], ["cleanup 1", "cleanup 0"]]);
+  });
+
+  test("a list's rows keep what create made across calls", () => {
+    expect.assertions(1);
+    const m = manual();
+    const theme = signal("light");
+    const items = signal<readonly { readonly id: number }[]>([{ id: 1 }]);
+    const tbody = document.createElement("tbody");
+    const rows = list(tbody, "id", (item: { readonly id: number }) => {
+      const tr = document.createElement("tr");
+      effect(() => {
+        tr.className = `${item.id}-${get(theme)}`;
+      });
+      return tr;
+    });
+    scheduledSub(items, rows, m.schedule);
+    set(items, [items.v[0], { id: 2 }]);
+    m.flush();
+    set(theme, "dark");
+    expect([...tbody.children].map((tr) => tr.className)).toEqual(["1-dark", "2-dark"]);
+  });
+
+  // As in sub's call: a list's reconcile cannot stop when a row's cleanup disposed what calls it
+  test.if(DEV)("dev checks: fn may create after disposing it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = signal(0);
+    const handle: Effect = scheduledSub(
+      s,
+      (value) => {
+        if (value === 1) {
+          dispose(handle);
+          effect(() => {});
+        }
+      },
+      m.schedule,
+    );
+    set(s, 1);
+    expect(() => {
+      m.flush();
+    }).not.toThrow();
+  });
+});
+
+describe.if(DEV)("scheduledEffect dev checks", () => {
+  test("a scheduler that calls back before returning throws", () => {
+    expect.assertions(1);
+    const a = signal(0);
+    scheduledEffect(
+      () => {
+        get(a);
+      },
+      (run) => {
+        run();
+      },
+    );
+    expect(() => {
+      set(a, 1);
+    }).toThrow("stage1: a scheduler called back inside a batch, run, or computed");
+  });
+
+  test("a callback inside a batch throws", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    set(a, 1);
+    expect(() => {
+      batch(() => {
+        m.flush();
+      });
+    }).toThrow("stage1: a scheduler called back inside a batch, run, or computed");
+  });
+});

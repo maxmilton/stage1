@@ -13,6 +13,9 @@ import {
   effect,
   get,
   owner,
+  scheduledEffect,
+  scheduledSub,
+  type Scheduler,
   type Scope,
   scope,
   set,
@@ -136,6 +139,79 @@ describe("effect", () => {
       effect(async () => {});
     }).toBeFunction();
     expectTypeOf<Effect>().not.toExtend<Signal<unknown>>();
+  });
+});
+
+describe("Scheduler", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<Scheduler>().toEqualTypeOf<(run: () => void) => unknown>();
+    expectTypeOf(queueMicrotask).toExtend<Scheduler>();
+    expectTypeOf(requestAnimationFrame).toExtend<Scheduler>();
+    expectTypeOf(setTimeout).toExtend<Scheduler>();
+  });
+});
+
+describe("scheduledEffect", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(scheduledEffect).not.toBeAny();
+    expectTypeOf(scheduledEffect).toBeFunction();
+    expectTypeOf(scheduledEffect).parameters.toEqualTypeOf<
+      [fn: () => void | (() => void), schedule?: Scheduler | undefined]
+    >();
+    // An effect's handle: dispose and within take it
+    expectTypeOf(scheduledEffect).returns.toEqualTypeOf<Effect>();
+    expectTypeOf(() => {
+      scheduledEffect(() => {});
+      scheduledEffect(() => () => {}, requestAnimationFrame);
+      // @ts-expect-error - a result that is not a function is no cleanup
+      scheduledEffect(() => 1);
+      // @ts-expect-error - nor is a promise
+      scheduledEffect(async () => {});
+      // @ts-expect-error - a scheduler is a function
+      scheduledEffect(() => {}, 16);
+      dispose(scheduledEffect(() => {}, setTimeout));
+    }).toBeFunction();
+  });
+});
+
+describe("scheduledSub", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(scheduledSub).not.toBeAny();
+    expectTypeOf(scheduledSub).toBeFunction();
+    // Erased: `T` -> `unknown`.
+    expectTypeOf(scheduledSub).parameters.toEqualTypeOf<
+      [
+        source: Signal<unknown> | Computed<unknown>,
+        fn: (value: unknown) => void,
+        schedule?: Scheduler | undefined,
+      ]
+    >();
+    expectTypeOf(scheduledSub).returns.toEqualTypeOf<Effect>();
+    expectTypeOf(scheduledSub<number>).parameters.toEqualTypeOf<
+      [
+        source: Signal<number> | Computed<number>,
+        fn: (value: number) => void,
+        schedule?: Scheduler | undefined,
+      ]
+    >();
+    expectTypeOf((s: Signal<number>, c: Computed<string>) => {
+      scheduledSub(s, (value) => {
+        expectTypeOf(value).toEqualTypeOf<number>();
+      });
+      scheduledSub(
+        c,
+        (value) => {
+          expectTypeOf(value).toEqualTypeOf<string>();
+        },
+        requestAnimationFrame,
+      );
+      // @ts-expect-error - fn takes the source's type
+      scheduledSub(s, (_value: string) => {});
+      dispose(scheduledSub(s, () => {}));
+    }).toBeFunction();
   });
 });
 

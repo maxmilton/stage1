@@ -60,6 +60,15 @@
 //   not run either): `held` is false at those points, so such a throw only ends the pass early,
 //   and later writes still start passes. A batch and a held first call clear or restore `held` in
 //   a `finally` of their own loop-free frame before any other call.
+// - I7 Scheduled subs (`scheduledSub`): a sub whose callback calls fn in its first call, the pass
+//   that delivers that call's writes, and the pass its scheduler's callback starts (live); any
+//   other call only asks the scheduler once. Its record works as every sub's (stored before each
+//   call), so it holds the signal's value at rest. Unless disposed (`noop`), the scheduler's
+//   callback starts a pass on a head of the sub's own, whose record is the value fn last got and
+//   whose value the signal's: it calls this sub alone, only if the value differs (so a change
+//   undone calls nothing), in O(1) however many subs the signal has. A call that gets the value of
+//   the call before it can only follow a trigger (I3: the record was that value, which the walk
+//   calls past only once voided), so the delivered value becomes `queue`.
 //
 // Unspecified (what this core does, not a promise):
 // - Sibling order: the first sub, then the nodes newest first; across signals, the newest queue
@@ -82,6 +91,8 @@
 // - Queue growth: one entry per write made while `held` that changes a signal with a sub (a
 //   batch's writes, a callback's), so a batch of n such writes holds n entries until its end; the
 //   queue keeps its peak capacity.
+// - A scheduler that calls back inside a callback or batch (before returning, say) starts a pass
+//   inside another, against I1: dev builds throw.
 //
 // Values compare with === (NaN counts as changed). Property names are short because minifiers
 // keep them; `v, s, g` sit at the same offsets in signals and nodes.
@@ -335,8 +346,9 @@ const flush = (s: Head): void => {
   if (error !== queue) throw error;
 };
 
-// Last in the file: Bun's minifier merges adjacent top-level consts into one `var`, which a dead
-// one between live ones splits (+4 B after Bun alone, in apps that do not use trigger)
+// After the core and before scheduledSub: Bun's minifier merges adjacent top-level consts into one
+// `var`, which a dead one between live ones splits (+4 B after Bun alone). So an app that uses
+// neither, or trigger alone, pays nothing; one that uses scheduledSub but not trigger pays the 4 B
 
 /**
  * Calls the subs of a signal whose value was changed in place (`s.v.push(1); trigger(s)`), as a
@@ -354,4 +366,71 @@ export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
   s.c = queue;
   for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) x.v = queue;
   set(s as never, value);
+}) as never;
+
+/**
+ * Calls `run` once, later, outside every callback and batch: `queueMicrotask`,
+ * `requestAnimationFrame`, `setTimeout`, or a queue the app drains from one of those. Calling it
+ * before returning is unsupported (dev builds throw); a second call does nothing. What it returns
+ * (an id) is ignored.
+ */
+export type Scheduler = (run: () => void) => unknown;
+
+/**
+ * Calls `fn(value)` now, as `sub` does. After that, a change asks `schedule` (default
+ * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
+ * the latest value, and none if the value is back to the one `fn` last got (a trigger still calls
+ * it). That call runs in a pass, as a sub's: writes `fn` makes are delivered after it returns, and
+ * one to the signal calls `fn` again then. Disposing it drops a pending call.
+ */
+export const scheduledSub: <T>(
+  signal: Signal<T>,
+  fn: (value: T) => void,
+  schedule?: Scheduler,
+) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Head | Node => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "scheduledSub");
+  // The value fn last got (`queue` after a trigger), and the value of the call before
+  let last: unknown;
+  let seen: unknown;
+  // 0: idle, 1: pending, 2: live (I7)
+  let state = 2;
+  const call = (value: unknown): void => {
+    if (state === 2) fn((last = seen = value));
+    else {
+      if (value === seen) last = queue;
+      seen = value;
+      // After the call: one that throws leaves the next change to ask again
+      if (state === 0) {
+        schedule(commit);
+        state = 1;
+      }
+    }
+  };
+  // A head of its own, so the call is a pass of one sub (O(1): a walk of `s` would visit every sub
+  // of it per call). Its record is the value fn last got, its value the signal's: the pass calls
+  // only when they differ. The sub's own record already holds the value (every pass of `s` stores
+  // it), so a write fn makes to the signal calls fn again
+  // From `signal`, so `flush` sees one shape; its value is stored before each pass
+  const p: Head = signal(queue) as never;
+  p.g = call;
+  // No pending test: an extra call finds the record equal to the value, or calls fn early
+  const commit = (): void => {
+    if (process.env.NODE_ENV !== "production" && held === true) {
+      report("critical", "a scheduler called back inside a callback or batch");
+    }
+    // Read only here, after `sub` returned. Disposed (`noop`): the pending call is dropped
+    if (h.g === call) {
+      p.c = last;
+      p.v = s.v;
+      state = 2;
+      try {
+        flush(p);
+      } finally {
+        state = 0;
+      }
+    }
+  };
+  const h: Head | Node = sub(s as never, call as never) as never;
+  state = 0;
+  return h;
 }) as never;

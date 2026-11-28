@@ -44,6 +44,13 @@
 //   cleanup. A node leaves its owner's list only when its teardown is done, so a `dispose` that
 //   re-enters a teardown in progress (a cleanup disposing an ancestor) finishes it first.
 // - I9 Cleanup errors are dropped (dev builds console.error them): teardown never throws.
+// - I10 A scheduled effect or sub (`scheduledEffect`, `scheduledSub`) calls its fn in its first
+//   run, the flush that run ends, and the flush its scheduler's callback starts (live runs), as
+//   effect() and sub() do. Its other runs are checks: a check calls no fn, gives back the last live
+//   run's cursor (I5: `trim` keeps every dep, and the links keep the values that run read, I2) and
+//   its cleanup, and asks the scheduler once. The callback validates it again and starts a flush
+//   with it only if a value still differs. An effect is E|S between live runs (a check keeps its
+//   children and cleanup) and E during them (its teardown, and writes that reach it, as I6).
 //
 // Unspecified (what this core does, not a promise):
 // - Sibling order: creation order (the stack drain). Several errors in one flush: the last one
@@ -73,6 +80,11 @@
 // - A sub's later call that writes its source and then throws is called again in the same flush.
 //   A node whose creation rethrows an error from the flush that ends its own effect()/sub() is
 //   disposed. A computed as a sub's source works as `get` reads it (its error reaches the writer).
+// - A scheduled runner's check returns at its first changed dep (`changed`), so a marked computed
+//   it read later can stay marked under it, unmarked (against I1), until its callback validates it.
+//   Its children keep running until its next live run disposes them. A scheduler that throws: the
+//   write gets its error, the runner asks again at its next change (one through such a computed
+//   waits for another), and an effect's last cleanup is dropped.
 //
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
 // Short names, `=== undefined` tests and chained assignments are deliberate (bytes; V8 speed), and
@@ -773,6 +785,138 @@ export const trigger = <T>(signal: Signal<T>): void => {
   set(signal, value as T);
 };
 
+// ── Scheduled ────────────────────────────────────────────────────────────────
+
+/**
+ * Calls `run` once, later, outside every batch, run and computed: `queueMicrotask`,
+ * `requestAnimationFrame`, `setTimeout`, or a queue the app drains from one of those. Calling it
+ * before returning is unsupported (dev builds throw); a second call does nothing. What it returns
+ * (an id) is ignored. It is called in the runner's check, which tracks reads and owns what is
+ * made: it should read and make nothing reactive.
+ */
+export type Scheduler = (run: () => void) => unknown;
+
+/**
+ * Runs `fn` now, as `effect` does. After that, a change to a value it read asks `schedule` (default
+ * `queueMicrotask`) to run it later instead: changes made before then coalesce, and it runs then
+ * only if a value it read still differs (a change undone in between runs nothing). Its children and
+ * cleanup stay until that run or its disposal. In the flush that runs it, it is an effect: a write
+ * that reaches it there runs it again in that flush, and its own writes do not (I6).
+ */
+export const scheduledEffect = (
+  // oxlint-disable-next-line typescript/no-invalid-void-type
+  fn: () => void | (() => void),
+  schedule: Scheduler = queueMicrotask,
+): Effect => {
+  // The cursor (I5) its last live run ended with: every dep is at or before it
+  let last: Link | undefined;
+  let pending = false;
+  const commit = (): void => {
+    if (process.env.NODE_ENV !== "production") checkCallback();
+    // Disposed: `kill` dropped its deps, so nothing differs
+    if (pending) {
+      pending = false;
+      if (changed(n)) {
+        // Live (I10) for the flush, even if it throws
+        n.f ^= F.S;
+        try {
+          flush(n);
+        } finally {
+          n.f ^= F.S;
+        }
+      }
+    }
+  };
+  const n = start(
+    create(
+      F.E,
+      (): unknown => {
+        const e = tracker as Node;
+        if (!(e.f & F.S)) {
+          try {
+            return fn();
+          } finally {
+            last = e.v as Link | undefined;
+          }
+        }
+        // A check: the run's end stores the cleanup back and trims nothing
+        const cleanup = e.v;
+        e.v = last;
+        // Pending only once the call returns: one that throws leaves the next change to ask again
+        if (!pending) {
+          schedule(commit);
+          pending = true;
+        }
+        return cleanup;
+      },
+      undefined,
+    ),
+  );
+  n.f ^= F.S;
+  return n as unknown as Effect;
+};
+
+/**
+ * Calls `fn(value)` now, as `sub` does. After that, a change to `source` asks `schedule` (default
+ * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
+ * the latest value, and none if the value is back to the one `fn` last got. What `fn` creates
+ * belongs to it, across calls, until it is disposed. In the flush that calls it, it is a sub: a
+ * write to `source` in `fn` calls `fn` again after it returns.
+ */
+export const scheduledSub = <T>(
+  source: Signal<T> | Computed<T>,
+  fn: (value: T) => void,
+  schedule: Scheduler = queueMicrotask,
+): Effect => {
+  // 0: idle, 1: pending, 2: live (I10)
+  let state = 2;
+  const commit = (): void => {
+    if (process.env.NODE_ENV !== "production") checkCallback();
+    // No pending test: a sub's flush leaves its link current (it calls fn again until the value is
+    // stable), so an extra callback finds nothing changed, or calls fn early. Disposed: `kill`
+    // dropped its dep, so nothing differs
+    state = 0;
+    if (changed(n)) {
+      state = 2;
+      try {
+        flush(n);
+      } finally {
+        state = 0;
+      }
+    }
+  };
+  const n = start(
+    create(
+      F.E | F.S,
+      (): void => {
+        const e = tracker as Node;
+        if (state & 2) {
+          const value = get(source);
+          tracker = undefined;
+          if (process.env.NODE_ENV !== "production") {
+            calling++;
+            try {
+              fn(value);
+            } finally {
+              calling--;
+            }
+          } else fn(value);
+        } else {
+          // A check: its one dep is its cursor, so the run's end trims nothing
+          e.v = e.d;
+          if (!state) {
+            schedule(commit);
+            state = 1;
+          }
+        }
+      },
+      undefined,
+    ),
+  );
+  state = 0;
+  return n as unknown as Effect;
+};
+
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
 // The core's own dev state; the checks it shares with the other tiers are in ./dev.ts.
@@ -805,5 +949,12 @@ const checkSignal = (n: Node, op: string): void => {
   checkNode(n, op, "a signal");
   if (n.f & (F.C | F.E | F.S)) {
     report("critical", `${op} of ${n.f & F.C ? "a computed" : "an effect, sub, or scope"}`);
+  }
+};
+
+/** Dev builds only: a scheduler's callback (a scheduled runner's commit) must run at rest. */
+const checkCallback = (): void => {
+  if (depth !== 0 || inComputed()) {
+    report("critical", "a scheduler called back inside a batch, run, or computed");
   }
 };

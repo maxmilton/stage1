@@ -7,10 +7,14 @@ import * as nonKeyedExports from "../../src/legacy/reconcile/non-keyed.ts";
 import * as reuseLiteExports from "../../src/legacy/reconcile/reuse-lite.ts";
 import * as reuseNodesExports from "../../src/legacy/reconcile/reuse-nodes.ts";
 import * as liteExports from "../../src/lite/index.ts";
-import type { Effect as LiteEffect, Signal as LiteSignal } from "../../src/lite/signal.ts";
+import type {
+  Effect as LiteEffect,
+  Scheduler as LiteScheduler,
+  Signal as LiteSignal,
+} from "../../src/lite/signal.ts";
 import * as macroExports from "../../src/macro.ts";
 import type { Marked, Rows } from "../../src/reconcile.ts";
-import type { Computed, Effect, Scope, Signal } from "../../src/signal.ts";
+import type { Computed, Effect, Scheduler, Scope, Signal } from "../../src/signal.ts";
 import * as standaloneExports from "../../src/standalone/index.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
 import * as ultraliteExports from "../../src/ultralite/index.ts";
@@ -30,6 +34,7 @@ describe("index", () => {
     expectTypeOf<indexExports.Computed<number>>().toEqualTypeOf<Computed<number>>();
     expectTypeOf<indexExports.Effect>().toEqualTypeOf<Effect>();
     expectTypeOf<indexExports.Scope>().toEqualTypeOf<Scope>();
+    expectTypeOf<indexExports.Scheduler>().toEqualTypeOf<Scheduler>();
     expectTypeOf<indexExports.Rows<number, string, Element>>().toEqualTypeOf<
       Rows<number, string, Element>
     >();
@@ -65,6 +70,8 @@ describe("index", () => {
     ["owner", "Function"],
     ["within", "Function"],
     ["trigger", "Function"],
+    ["scheduledEffect", "Function"],
+    ["scheduledSub", "Function"],
     ["task", "Function"],
     // A const enum, yet an object at runtime: Bun emits it (and inlines the members code reads)
     ["TaskStatus", "Object"],
@@ -116,6 +123,7 @@ describe("lite", () => {
     expectTypeOf<liteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
     expectTypeOf<liteExports.Signal<number>>().toEqualTypeOf<LiteSignal<number>>();
     expectTypeOf<liteExports.Effect>().toEqualTypeOf<LiteEffect>();
+    expectTypeOf<liteExports.Scheduler>().toEqualTypeOf<LiteScheduler>();
     // One list module serves every tier
     expectTypeOf<liteExports.Rows<number, string, Element>>().toEqualTypeOf<
       Rows<number, string, Element>
@@ -140,6 +148,7 @@ describe("lite", () => {
     ["dispose", "Function"],
     ["batch", "Function"],
     ["trigger", "Function"],
+    ["scheduledSub", "Function"],
     ["lease", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],

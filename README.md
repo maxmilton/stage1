@@ -21,8 +21,8 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
-| `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger` | small apps: subs, no owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `scheduledEffect`, `scheduledSub`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
+| `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
 All three export the same `list`, `mark`, `lease`, and `listen`. They import no signals: wire `list` and `mark` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
@@ -155,6 +155,64 @@ const acquire = lease(() => listen(window, "resize", () => set(width, innerWidth
 - Write `defer(listen(…))`, not `defer(() => listen(…))`, which adds the listener on disposal.
 - It is `addEventListener` and `removeEventListener`, so the same target, type, handler, and capture is one registration, and the first cleanup removes it for every caller: two components that pass the same function go deaf together. Pass each its own closure, or share one listener with `lease`. Call a cleanup once, and do not change `options.capture` after the call.
 - The event's type comes from the target and the name. For a custom event (or an `EventSource`'s named one), declare it on the handler, `(event: CustomEvent<number>) => …`, or augment the target's map, such as `HTMLElementEventMap`.
+
+### Scheduled effects and subs (`stage1`; `scheduledSub` on `stage1/lite` too)
+
+`scheduledEffect(fn, schedule?)` and `scheduledSub(source, fn, schedule?)` are an effect and a sub whose later runs wait for a scheduler: `queueMicrotask` by default, or any function that calls its callback later, such as `requestAnimationFrame`. The first run is at once, as for `effect` and `sub`. After it, a write that changes a value it read does not run it: it asks the scheduler once. Writes until the callback coalesce, and the callback runs it once, with the latest values, only if a value it read still differs (a change undone in between runs nothing).
+
+```ts
+import { get, list, scheduledEffect, scheduledSub, signal } from "stage1";
+
+const x = signal(0);
+const box = document.createElement("div");
+scheduledEffect(() => {
+  box.style.transform = `translateX(${get(x)}px)`;
+}, requestAnimationFrame); // one run per frame, however often x changes
+
+interface Item {
+  readonly id: number;
+  readonly label: string;
+}
+const items = signal<readonly Item[]>([]);
+const rows = list(document.createElement("ul"), "id", (item: Item) => {
+  const li = document.createElement("li");
+  li.textContent = item.label;
+  return li;
+});
+scheduledSub(items, rows, requestAnimationFrame); // one reconcile per frame, with the latest items
+```
+
+- Until it runs, a scheduled effect keeps what its last run made and its cleanup, and its children keep running. They go just before that run, in an effect's order (children newest first, then the cleanup), or when it is disposed. A scheduled sub keeps what `fn` makes until it is disposed, as `sub` does. Disposing either drops its pending run.
+- In the flush its callback starts (and at its first run) it is an effect or a sub: a write that reaches it there, from an effect its run wrote to, runs it again in that flush, so it settles before the callback returns. Its own writes are as `effect`'s (no run again) and `sub`'s (`fn` again after it returns, until the value is stable), and writes in a scheduled sub's `fn` are batched. `owner()` in `fn` is its handle.
+- A write that reaches it while its run is pending still costs a validation and a check (a run that calls no `fn`): the saving is the work `fn` does not do. For a value written far more often than it is shown, keep it outside signals (a buffer, or a loop of your own) and publish it once per frame.
+- The scheduler must call back later, from a microtask, frame or timer: outside every batch, run and computed (a development build throws for a call before the scheduler returns, or inside a batch). Extra calls do nothing, and its argument and return value are ignored. One that throws makes the write throw, and the next change asks again; a scheduled effect's last cleanup is then dropped.
+- To run many in one microtask or frame, pass a scheduler of your own that queues callbacks and drains them there: each scheduled effect asks once per pending run, so a plain array will do. `task` stays as it is: read it in a scheduled effect.
+- `stage1/lite`'s `scheduledSub` keeps these timings, with its sub's rules: its call runs in a pass (writes `fn` makes are delivered after it returns), a `trigger` still calls it, and it owns nothing (lite has no owners). Inside a callback or batch, a development build throws for the scheduler's call.
+- `stage1/ultralite` has no scheduled sub, as it holds no module state: coalesce in its one sub, and cancel the frame when you dispose it.
+
+```ts
+import { dispose, list, signal, sub } from "stage1/ultralite";
+
+const items = signal<readonly { readonly id: number }[]>([]);
+const rows = list(document.createElement("ul"), "id", (item: { readonly id: number }) => {
+  const li = document.createElement("li");
+  li.textContent = String(item.id);
+  return li;
+});
+let frame = -1; // -1 until the first call, which renders at once
+sub(items, (value) => {
+  if (frame === -1) {
+    frame = 0;
+    rows(value);
+  } else if (frame === 0) {
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      rows(items.v);
+    });
+  }
+});
+// To stop: dispose(items); cancelAnimationFrame(frame);
+```
 
 ### The lite tiers
 
