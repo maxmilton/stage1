@@ -1,9 +1,10 @@
 # shellcheck shell=bash
 # What run.sh (and facts.sh) source (bench/cloud/README.md), apart so that bench/tool/cloud.test.ts
-# can run it: the tarball's secret filter, the fallback engine set a refusal names, the downloads
-# from npm (their integrity; node's bin/node against the kit's pin) and of Chrome for Testing, the
-# newest local Chrome, a launch of Chrome and the headless shell where full Chrome aborts in it, and
-# whether a directory takes a file.
+# can run it: the tarball's secret filter, the fallback engine set a refusal names, the engines
+# without the chrome arms, a command line as text, the CPU model, the downloads from npm (their
+# integrity; node's bin/node against the kit's pin) and of Chrome for Testing, the newest local
+# Chrome, a launch of Chrome and the headless shell where full Chrome aborts in it, and whether a
+# directory takes a file.
 
 # Values of secret-like variables (and a proxy URL's user info), one per line, that no packed file
 # may hold. Only lines of 8 or more characters (an empty one would match every file); a value that
@@ -30,6 +31,34 @@ fallback_set() {
   sed -n 's/.*smaller engine sets that fit ([^)]*): //p' | head -n1 \
     | awk -v left="$1" -F'; ' '{ for (i = 1; i <= NF; i++) { split($i, a, ": "); s = a[2] + 0
         if (s > 0 && 6 * s + 30 <= left) { gsub(/ /, "", a[1]); print a[1]; exit } } }'
+}
+
+# no_chrome <engines>: the comma-separated list without its chrome arms (chrome, chrome-*); bun,node
+# when none is left
+no_chrome() {
+  local e list out=()
+  IFS=, read -ra list <<<"$1"
+  for e in "${list[@]}"; do [[ $e == chrome || $e == chrome-* ]] || out+=("$e"); done
+  [ "${#out[@]}" -gt 0 ] || out=(bun node)
+  (IFS=,; printf '%s\n' "${out[*]}")
+}
+
+# words <word>…: a command line as text, a word with other characters than these in single quotes
+# (so bash reads it back as the same words)
+words() {
+  local w q="'" out=()
+  for w; do
+    if [[ $w =~ ^[A-Za-z0-9_./:,=%+@-]+$ ]]; then out+=("$w")
+    else out+=("'${w//$q/$q\\$q$q}'"); fi
+  done
+  printf '%s' "${out[*]}"
+}
+
+# The CPU model as /proc/cpuinfo names it (its first "model name"); "?" without one
+cpu_model() {
+  local model
+  model=$(awk -F': *' '/^model name/ { print $2; exit }' /proc/cpuinfo 2>/dev/null)
+  printf '%s' "${model:-?}"
 }
 
 # fetch <seconds> <file> <url>: a download, a retry only within the first attempt's limit (at most

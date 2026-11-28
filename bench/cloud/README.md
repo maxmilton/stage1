@@ -29,21 +29,27 @@ bench/README.md "Small machines" and one more step: getting the records back.
   Chrome; where it aborts at launch in its ProcessSingleton, Chrome's headless shell at the pin:
   "Chromium"), then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
   `run store signals klass --mode=confirm`, with its A/A twin, filling `--minutes` (default 20,
-  the tool's longest run) with as many rounds as fit. When the tool refuses for fewer than 6
-  rounds, the first smaller engine set its error names whose 6 rounds fit the time left runs in
-  that time (the advice plans from quiet walls, so under load it can be refused again). A smoke
-  run that fails with the chrome arms runs once more with bun and node, which the rest then uses.
-  Last it packs `bench/records/<name>.tgz` and logs `run.sh ends: …`. `--dry-run` prints the
-  steps; the header of `run.sh` lists its options and exit codes (0 done, 1 the timed run ended in
-  an error, 2 usage, 3 the tool cannot run here, 4 setup failed; every exit after the start, a
-  SIGTERM's too, writes the tarball).
+  the tool's longest run) with as many rounds as fit (`--rounds=999`: the budget stops it). Its
+  engines and cases are the cloud profile's ("The cloud profile"), or `--engines=LIST` and
+  `--cases=RE` for the smoke run, the plan and the timed run alike. When the tool refuses for
+  fewer than 6 rounds, the first smaller engine set its error names whose 6 rounds fit the time
+  left runs in that time (the advice plans from quiet walls, so under load it can be refused
+  again). Without a Chrome, or when the smoke run fails with the chrome arms, the chrome arms are
+  left out of every later step (bun and node when none is left). `--validate` runs two timed
+  runs instead ("Validating the profile"). Last it packs `bench/records/<name>.tgz` and logs
+  `run.sh ends: …`. Its first log line names the CPU model (sessions differ: "What cloud
+  machines showed"). `--dry-run` prints the steps; the header of `run.sh` lists its options and
+  exit codes (0 done, 1 the timed run ended in an error, 2 usage, 3 the tool cannot run here, 4
+  setup failed; every exit after the start, a SIGTERM's too, writes the tarball).
 - `lib.sh`: the functions `run.sh` and `facts.sh` source that bench/tool/cloud.test.ts tests:
-  the tarball's secret filter, the fallback engine set read from the tool's refusal, the npm
+  the tarball's secret filter, the fallback engine set read from the tool's refusal, the engines
+  without the chrome arms, a command line as text for the log, the CPU model, the npm
   downloads (the registry's integrity; node's `bin/node` against the kit's sha256), Chrome for
   Testing's zips, the newest local Chrome, a headless launch of Chrome and the pick of the headless
   shell where full Chrome aborts in it, and whether a directory takes a file (facts.sh's write
   probe).
-- `prompt.txt`: the cloud session's prompt ("Starting a cloud session").
+- `prompt.txt`: the cloud session's prompt ("Starting a cloud session"); `prompt-validate.txt`
+  the prompt of a validation session ("Validating the profile").
 
 `run.sh` writes only under the checkout, `~/.cache/stage1-bench` (the tool's caches, bun's package
 cache under `bun-install/`, and bun or node at the pins under `runtimes/` when the machine's are
@@ -146,6 +152,70 @@ Any other failure only logs its first FATAL line (else its last), and the smoke 
 before: when it fails with the chrome arms, `run.sh` runs it once more with bun and node and times
 those two.
 
+## The cloud profile
+
+How `run.sh` spends a cloud run's 20 min. By default it times bun, node, chrome and chrome-maglev
+(`--engines`) on every case but the mem group's (`--cases='^(?!mem)'`: the store suite's mem4 and
+mem16, the only cases whose names start `mem`).
+
+- **No mem.** mem cases count bytes, which do not depend on the machine: in 14 records of
+  2026-11-27/28 (seven cloud sessions, seven runs on this desktop; the same bundles and runtimes)
+  every engine's mem medians matched within 0.033%. Single samples did not: chrome mem4's could
+  sit 2.7–3.4% off their median, so read medians. The mem group took 13–18% of a cloud run's
+  process time, and each group runs in processes of its own, so leaving it out leaves the other
+  groups' JIT state as it was. Take mem from a local run of the same commit (`--cases=^mem`, or
+  the full suite).
+- **The budget sets the rounds.** `--rounds=999` is above any count that fits, so a run of bun
+  alone (about 9 s a round without mem on 4 vCPUs) can fit about 114 rounds in 20 min, where
+  `--rounds=99` would have stopped it.
+- **Fewer engines, more rounds.** Cloud noise came from short slowdowns inside single processes,
+  one or two cases long, that pairing did not cancel and that the load counters did not see on
+  Claude Code machines. More rounds are what resolve them, so when one or two engines decide, a
+  run of those alone (`--engines=chrome,chrome-maglev`, the V8 pair) gives them about twice the
+  rounds of a four-engine run. Resampling the recorded rounds of three Claude Code cloud sessions,
+  and assuming an engine's noise does not depend on the others in the run (what "Validating the
+  profile" tests), the V8 pair at 37 rounds resolved geomeans from 1.9% and cases from 4.9% at 80%
+  (medians over its engines), where all four at 20 rounds resolved 2.8% and 6.4%; without mem it
+  fits a few more rounds. Per group the cloud resolves little either way (four engines: create
+  4.5–9.2%, track 6.3–15.4%, batch 6.0–12.5% per group geomean): judge groups there mainly on
+  read and write.
+- **Size it locally first.** `bun bench/tool/bench.ts plan store signals klass
+  --engines=chrome,chrome-maglev --cases='^(?!mem)' --budget=20m --from=bench/records/cloud/store`,
+  where "Results" unpacks earlier sessions' records (without any, `plan` uses the built-in local
+  σ, which is optimistic for the cloud). Read each session's own resolving-power line before taking a missing `*` for no
+  change: sessions differ (the median case's 80% reach was 3.7–4.8% in one Claude Code cloud
+  session and 8.5–12.2% in another).
+
+## Validating the profile
+
+The profile's gains above come from a model of past records. `run.sh --validate[=ab|ba]` tests
+them in one session: two timed runs back to back, each of `--minutes` (default 20, so about 50
+min in all with the setup), as records `<name>-a` and `<name>-b`, in the given order (default
+`ab`), both in the tarball:
+
+- a, the control: bun, node, chrome and chrome-maglev on every case, mem included, as the kit ran
+  before the profile;
+- b, the profile: chrome and chrome-maglev without mem (bun and node where the chrome arms are
+  left out, as in a Codex task without a working Chrome).
+
+The smoke run takes the control's engines and cases, `plan` runs for both, and no smaller engine
+set replaces a refused run: the control's 6 rounds took about 4.5–5.5 min on 4 CPUs (four engines
+with mem), so below about 6 `--minutes` the tool refuses it and `run.sh` exits 1. `--engines` and
+`--cases` do not go with it. `prompt-validate.txt` is its session prompt: alternate the order
+between sessions, since engine noise can drift within a session:
+
+```sh
+claude --cloud "$(cat bench/cloud/prompt-validate.txt)"                      # ab
+claude --cloud "$(sed 's/--validate=ab/--validate=ba/' bench/cloud/prompt-validate.txt)"  # ba
+```
+
+Then, per session: each record's resolving-power line (`report`), the control's mem medians
+against a local run's, and the profile against the control,
+`bun bench/tool/bench.ts compare bench/records/cloud/store/<name>-b.json bench/records/cloud/store/<name>-a.json`.
+Run sessions one at a time, and note each one's CPU model (the log's first line): records of one
+day so far ran on Xeons at 2.1 and 2.3 GHz in Claude Code sessions (the noisiest on the 2.1-GHz
+one) and on a Xeon Platinum 8573C, its clock not named, in Codex tasks.
+
 ## Starting a cloud session
 
 Checked against the Claude Code docs on 2026-11-28 unless marked.
@@ -214,7 +284,9 @@ timeout, and to stay in its turn with waits that use no CPU until `runner.log` e
 `run.sh ends` and the background task reports its exit code; to report facts.sh's report, the
 exit code, the log's tail and the record's header, gate line and per-engine geomean and
 resolving-power lines; and to push the tarball alone, as the one commit of a new branch
-`bench-results/<name>` with no history, and nothing else.
+`bench-results/<name>` with no history, and nothing else. `prompt-validate.txt` is the same for
+`run.sh --validate=ab`, with waits for its two runs (about 50 min; the background task's 2-h
+limit covers them) and both records' lines in the report.
 
 ## Results
 
@@ -233,15 +305,15 @@ N=cloud-20261201-0930   # the run's name
 git fetch origin "bench-results/$N"
 mkdir -p bench/records/cloud && git show "FETCH_HEAD:$N.tgz" | tar -xz -C bench/records/cloud
 cat bench/records/cloud/$N/facts.txt bench/records/cloud/$N/runner.log
-bun bench/tool/bench.ts report bench/records/cloud/store/$N.json
+bun bench/tool/bench.ts report bench/records/cloud/store/$N.json   # --validate: $N-a.json, $N-b.json
 git push origin --delete "bench-results/$N"
 ```
 
 ## Comparing with a local run
 
-Run the same A/B locally at the same commit, with the cloud run's seed and engines (its record and
-report show both), so both runs use the same column orders:
-`bun bench/tool/bench.ts run store signals klass --mode=confirm --engines=<same> --seed=<seed>`
+Run the same A/B locally at the same commit, with the cloud run's seed, engines and cases (its
+record and report show them), so both runs use the same column orders:
+`bun bench/tool/bench.ts run store signals klass --mode=confirm --engines=<same> --cases=<same> --seed=<seed>`
 (add `--root=<tree>` for a fixed commit: bench/README.md "Commands"). Check that both headers show
 the same `code` and `git.root` hashes, tools and prelude, then
 `bun bench/tool/bench.ts compare bench/records/cloud/store/<cloud>.json bench/records/store/<local>.json`.

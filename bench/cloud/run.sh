@@ -4,9 +4,9 @@
 # npm where nodejs.org is blocked), the packages, Playwright's Chromium (else the newest Chrome
 # already here; where it aborts at launch in its ProcessSingleton, Chrome's headless shell at the
 # pin), then bench/tool's env, engines, a smoke run and plan, and one timed A/B (store:
-# signals against klass, with its A/A twin) that fills the given minutes; last, a tarball of the
-# records and logs under bench/records/. Writes only under the checkout,
-# ~/.cache/stage1-bench and Playwright's browser cache, besides the installers' temporary files and
+# signals against klass, with its A/A twin) that fills the given minutes (--validate: two, back to
+# back); last, a tarball of the records and logs under bench/records/. Writes only under the
+# checkout, ~/.cache/stage1-bench and Playwright's browser cache, besides the installers' temporary files and
 # what bun and the browsers keep under $HOME themselves (bun's caches, Chrome's ~/.config entry,
 # fontconfig's and dconf's caches); pushes nothing; prints no environment values. As root with systemd as PID 1 and no user manager,
 # starts user@0.service (stopped at exit, with the runtime directory's unit when that was down).
@@ -14,20 +14,33 @@
 # with BENCH_ACCOUNTING=tree: the run's CPU read from its process tree, without a memory cap
 # (bench/README.md "Tree accounting").
 #
-# Usage: bench/cloud/run.sh [--minutes=N] [--name=NAME] [--seed=N] [--dry-run]
+# Usage: bench/cloud/run.sh [--minutes=N] [--name=NAME] [--seed=N] [--engines=LIST] [--cases=RE]
+#                           [--validate[=ab|ba]] [--dry-run]
 #   --minutes  the timed run's budget, 1-20 (default 20), filled with as many rounds as fit (the
 #              tool stops at a count where `*` peaks); when the tool refuses for fewer than
 #              6 rounds, the first smaller engine set it names whose 6 rounds (at its s per round,
 #              plus 30 s) fit the time left runs in that time
 #   --name     the records' name (default cloud-<UTC yyyymmdd-hhmm>)
 #   --seed     the column orders' seed (default: the tool's random one)
+#   --engines  the engines of the smoke run, plan and timed run, comma-separated (default
+#              bun,node,chrome,chrome-maglev); without a Chrome that launches, or when the smoke
+#              run fails with them, the chrome arms are left out (none left: bun,node)
+#   --cases    the cases' regex (JavaScript) for the smoke run, plan and timed run (default
+#              ^(?!mem): every case but the mem group's, whose bytes are the same on every
+#              machine: take them from a local run)
+#   --validate two timed runs back to back, each of --minutes: a, the control (bun, node, chrome,
+#              chrome-maglev and every case, mem too), and b, the profile (chrome,chrome-maglev
+#              without mem; bun,node where the chrome arms are left out), in the given order
+#              (default ab), as records <name>-a and <name>-b; the smoke run takes a's engines and
+#              cases, and no smaller engine set replaces a refused run (a's 6 rounds need about
+#              6 minutes). Not with --engines or --cases
 #   --dry-run  print the steps and exit
 # Exit codes:
-#   0  the timed run finished (the last line names its engines and record)
-#   1  the timed run ended in an error: refused even with a smaller engine set, stopped busy, a
-#      judged engine's problem, or a judged engine with too few clean rounds (under 6 with a clean
-#      case: no `*` possible; or a median case under 6: none on half its cases or more); its .txt
-#      record and the log say which
+#   0  the timed run finished (the last line names its engines and record; --validate: both)
+#   1  the timed run (--validate: either) ended in an error: refused even with a smaller engine
+#      set, stopped busy, a judged engine's problem, or a judged engine with too few clean rounds
+#      (under 6 with a clean case: no `*` possible; or a median case under 6: none on half its
+#      cases or more); its .txt record and the log say which
 #   2  usage
 #   3  the tool cannot run here: a missing tool, bun/node off the pins, or (without a systemd
 #      user scope) no subreaper or no other process's CPU clock for tree accounting
@@ -53,12 +66,23 @@ PWDIR=${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}
 
 usage() { sed -n '/^# Usage:/,/^[^#]/s/^# \{0,1\}//p' "$0"; }
 bad() { echo "run.sh: $1" >&2; usage >&2; exit 2; }
-MINUTES=20 NAME=cloud-$(date -u +%Y%m%d-%H%M) SEED="" DRY=0
+# The cloud profile's engines and cases (cloud/README.md "The cloud profile"): every case but the
+# mem group's, mem4 and mem16, the store suite's only names that start "mem" (suites/store/groups.ts)
+ENGINES_ALL=bun,node,chrome,chrome-maglev NO_MEM='^(?!mem)'
+MINUTES=20 NAME=cloud-$(date -u +%Y%m%d-%H%M) SEED="" DRY=0 ENGINES="" CASES="" VALIDATE=""
 for arg; do
   case $arg in
     --minutes=*) MINUTES=${arg#*=} ;;
     --name=*) NAME=${arg#*=} ;;
     --seed=*) SEED=${arg#*=} ;;
+    --engines=*)
+      ENGINES=${arg#*=}
+      [[ $ENGINES =~ ^[a-z][a-z-]*(,[a-z][a-z-]*)*$ ]] || bad "--engines: engine names, comma-separated (e.g. chrome,chrome-maglev)" ;;
+    --cases=*) CASES=${arg#*=} && [ -n "$CASES" ] || bad "--cases: a regex" ;;
+    --validate) VALIDATE=ab ;;
+    --validate=*)
+      VALIDATE=${arg#*=}
+      [[ $VALIDATE =~ ^(ab|ba)$ ]] || bad "--validate: ab or ba, the order of the control (a) and the profile (b)" ;;
     --dry-run) DRY=1 ;;
     -h | --help) usage; exit 0 ;;
     *) bad "unknown argument: $arg" ;;
@@ -72,22 +96,84 @@ MINUTES=$((10#$MINUTES))
 if [ -n "$SEED" ] && ! { [[ $SEED =~ ^[0-9]{1,10}$ ]] && ((10#$SEED < 2 ** 32)); }; then
   bad "--seed: an integer 0 to 2^32 - 1"
 fi
+if [ -n "$VALIDATE" ] && [ -n "$ENGINES$CASES" ]; then
+  bad "--validate sets each timed run's engines and cases: not with --engines or --cases"
+fi
 [ -f "$T" ] || bad "no $T: run.sh runs from bench/cloud/ of a stage1 checkout"
 OUT=bench/records/$NAME
-if [ -e "$OUT" ] || [ -e "bench/records/store/$NAME.json" ]; then bad "$OUT or its records exist: another --name"; fi
+# The timed runs' names
+if [ -n "$VALIDATE" ]; then TIMED=("$NAME-a" "$NAME-b"); else TIMED=("$NAME"); fi
+for t in "${TIMED[@]}"; do
+  if [ -e "$OUT" ] || [ -e "bench/records/store/$t.json" ]; then bad "$OUT or its records exist: another --name"; fi
+done
+# ENGINES and CASES: the smoke run's and plan's, and the timed run's (--validate: a's; PROFILE and
+# PROFILE_CASES b's)
+if [ -n "$VALIDATE" ]; then
+  ENGINES=$ENGINES_ALL CASES=. PROFILE=chrome,chrome-maglev PROFILE_CASES=$NO_MEM
+else
+  ENGINES=${ENGINES:-$ENGINES_ALL} CASES=${CASES:-$NO_MEM} PROFILE="" PROFILE_CASES=""
+fi
+# The chrome arms left out of every engine list (lib.sh no_chrome)
+drop_chrome() {
+  ENGINES=$(no_chrome "$ENGINES")
+  [ -z "$PROFILE" ] || PROFILE=$(no_chrome "$PROFILE")
+}
+CPU=$(cpu_model)
 
-ENGINES=bun,node,chrome,chrome-maglev
-cmd_env() { echo bun "$T" env; }
-cmd_engines() { echo bun "$T" engines "${ENGINES//,/ }"; }
+# Each sets CMD to a step's command line
+cmd_env() { CMD=(bun "$T" env); }
+cmd_engines() {
+  local list
+  IFS=, read -ra list <<<"$ENGINES"
+  CMD=(bun "$T" engines "${list[@]}")
+}
 # $1: name
-cmd_smoke() { echo bun "$T" run store signals klass --mode=smoke "--engines=$ENGINES" "--name=$1"; }
-cmd_plan() { echo bun "$T" plan store signals klass "--engines=$ENGINES" --target=geo:2% "--budget=${MINUTES}m"; }
-# $1: engines, $2: budget, $3: name. --rounds above any count that fits: the budget sets the rounds
-cmd_confirm() { echo bun "$T" run store signals klass --mode=confirm "--engines=$1" --rounds=99 "--budget=$2" "--name=$3" ${SEED:+"--seed=$SEED"}; }
+cmd_smoke() { CMD=(bun "$T" run store signals klass --mode=smoke "--engines=$ENGINES" "--cases=$CASES" "--name=$1"); }
+# $1: engines, $2: cases
+cmd_plan() { CMD=(bun "$T" plan store signals klass "--engines=$1" "--cases=$2" --target=geo:2% "--budget=${MINUTES}m"); }
+# $1: engines, $2: cases, $3: budget, $4: name. --rounds above any count that fits: the budget
+# sets the rounds
+cmd_confirm() {
+  CMD=(bun "$T" run store signals klass --mode=confirm "--engines=$1" "--cases=$2" --rounds=999 "--budget=$3" "--name=$4" ${SEED:+"--seed=$SEED"})
+}
+# shown <cmd_…> <args…>: that command line as text (lib.sh words)
+shown() {
+  "$@"
+  words "${CMD[@]}"
+}
+# --validate's timed runs in their order: "a b" or "b a"
+arms() { if [ "$VALIDATE" = ba ]; then echo b a; else echo a b; fi; }
+# arm <a|b>: that timed run's engines, cases, name and part into ARM_*
+arm() {
+  if [ "$1" = a ]; then ARM_ENGINES=$ENGINES ARM_CASES=$CASES ARM_WHAT=control
+  else ARM_ENGINES=$PROFILE ARM_CASES=$PROFILE_CASES ARM_WHAT=profile; fi
+  ARM_NAME=$NAME-$1
+}
 
 if [ "$DRY" = 1 ]; then
+  if [ -n "$VALIDATE" ]; then
+    plan_step="the plans of both timed runs:"
+    timed_step="the two timed runs, $VALIDATE (no smaller engine set replaces a refused one):"
+    for x in a b; do
+      arm "$x"
+      plan_step+="
+    $x, the $ARM_WHAT: $(shown cmd_plan "$ARM_ENGINES" "$ARM_CASES")"
+    done
+    for x in $(arms); do
+      arm "$x"
+      timed_step+="
+    $x, the $ARM_WHAT: $(shown cmd_confirm "$ARM_ENGINES" "$ARM_CASES" "${MINUTES}m" "$ARM_NAME")"
+    done
+    packed="store/$NAME-{a,b,smoke,smoke2}.*"
+  else
+    plan_step=$(shown cmd_plan "$ENGINES" "$CASES")
+    timed_step="$(shown cmd_confirm "$ENGINES" "$CASES" "${MINUTES}m" "$NAME")
+    refused with smaller engine sets: the first whose 6 rounds fit the time left, in that time
+    (--budget=<seconds left> --name=$NAME-fallback)"
+    packed="store/$NAME{,-smoke,-smoke2,-fallback}.*"
+  fi
   cat <<EOF
-run.sh --dry-run: name $NAME, timed budget $MINUTES min, from $ROOT
+run.sh --dry-run: name $NAME, timed budget $MINUTES min${VALIDATE:+ per run}, CPU $CPU, from $ROOT
  1. tools: git flock timeout curl tar sha256sum sha512sum base64
  2. scope: systemd-run --user --scope -q true; when it fails as root with systemd as PID 1:
     systemctl start user@0.service (stopped again at the end, with user-runtime-dir@0.service when
@@ -97,27 +183,27 @@ run.sh --dry-run: name $NAME, timed budget $MINUTES min, from $ROOT
     is installed into $RT (bun from registry.npmjs.org against its sha512; node from
     nodejs.org against its SHASUMS256.txt, else its bin/node from registry.npmjs.org's
     node-linux-<arch> against the registry's sha512 and the kit's sha256), put first on PATH, and
-    both are checked again; tree accounting:
+    both are checked again, and --cases compiled as the tool does; tree accounting:
     the pinned bun checks its subreaper and another process's CPU clock (bench/tool/tree.ts)
  4. packages, under the shared lock: bun install --frozen-lockfile (the root, then bench/), its
     package cache in $BUN_CACHE
- 5. Chromium at Playwright's pin in $PWDIR: present (or CHROMIUM set: no more of this step), else
-    Playwright's download when cdn.playwright.dev answers, else the same Chrome for Testing build from
-    storage.googleapis.com (unpacked by unzip, else python3); else the newest Chrome here (a
-    complete chromium-* in $PWDIR, CHROME_PATH, /usr/bin/google-chrome) through
-    CHROMIUM, not Playwright's build (compare only with records of that build); with none, bun,node.
-    Then a headless launch of it (--dump-dom about:blank); when that aborts in Chrome's
+ 5. With a chrome arm among the engines, Chromium at Playwright's pin in $PWDIR: present (or
+    CHROMIUM set: no more of this step), else Playwright's download when cdn.playwright.dev
+    answers, else the same Chrome for Testing build from storage.googleapis.com (unpacked by
+    unzip, else python3); else the newest Chrome here (a complete chromium-* in $PWDIR,
+    CHROME_PATH, /usr/bin/google-chrome) through CHROMIUM, not Playwright's build (compare only
+    with records of that build); with none, the chrome arms are left out of every later step (none
+    left: bun,node). Then a headless launch of it (--dump-dom about:blank); when that aborts in Chrome's
     ProcessSingleton (an AF_UNIX socket() denied), Chrome's headless shell at the pin
     (chromium_headless_shell-<revision>, from the same sources), launched the same way, through
     CHROMIUM (compare only with records of that build)
- 6. $(cmd_env)
- 7. $(cmd_engines)
- 8. $(cmd_smoke "$NAME-smoke"); when it fails, once more with bun,node (--name=$NAME-smoke2)
- 9. $(cmd_plan)
-10. $(cmd_confirm "$ENGINES" "${MINUTES}m" "$NAME")
-    refused with smaller engine sets: the first whose 6 rounds fit the time left, in that time
-    (--budget=<seconds left> --name=$NAME-fallback)
-11. pack bench/records/$NAME.tgz: bench/records/$NAME/ (logs), store/$NAME{,-smoke,-smoke2,-fallback}.*,
+ 6. $(shown cmd_env)
+ 7. $(shown cmd_engines)
+ 8. $(shown cmd_smoke "$NAME-smoke"); when it fails with the chrome arms, once more without them
+    (--name=$NAME-smoke2), and so every later step
+ 9. $plan_step
+10. $timed_step
+11. pack bench/records/$NAME.tgz: bench/records/$NAME/ (logs), $packed,
     facts.{txt,json}; a file holding a secret-like variable's value is left out
 EOF
   exit 0
@@ -144,7 +230,8 @@ pack() {
     [ "$RUNTIME_DIR_DOWN" = 1 ] && systemctl stop user-runtime-dir@0.service
   fi
   cd bench/records || exit "$code"
-  for f in facts.txt facts.json "$NAME"/* store/"$NAME".* store/"$NAME"-smoke.* store/"$NAME"-smoke2.* store/"$NAME"-fallback.*; do
+  for f in facts.txt facts.json "$NAME"/* store/"$NAME".* store/"$NAME"-smoke.* store/"$NAME"-smoke2.* \
+    store/"$NAME"-fallback.* store/"$NAME"-a.* store/"$NAME"-b.*; do
     [ -f "$f" ] && files+=("$f")
   done
   # file names, one per line, that hold a value (never printed): left out
@@ -162,7 +249,7 @@ pack() {
   exit "$code"
 }
 trap pack EXIT
-log "run.sh: name $NAME, timed budget $MINUTES min, commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || printf ' (dirty)')"
+log "run.sh: name $NAME, CPU $CPU, timed budget $MINUTES min${VALIDATE:+ per run (--validate=$VALIDATE)}, engines $ENGINES${PROFILE:+ (b: $PROFILE)}, cases $CASES${PROFILE:+ (b: $PROFILE_CASES)}, commit $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . 2>/dev/null || printf ' (dirty)')"
 
 # ── 1. tools ──
 missing=""
@@ -248,6 +335,10 @@ hash -r
 [ "$(bun_v)" = "$PIN_BUN" ] && [ "$(node_v)" = "$PIN_NODE" ] \
   || die 3 "runtimes off the pins: bun $(bun_v) (pin $PIN_BUN), node $(node_v) (pin $PIN_NODE)"
 log "bun $(bun --revision) ($(command -v bun)), node $(node --version) ($(command -v node))"
+# --cases as the tool compiles it: a bad regex would fail the smoke run, which reads as Chromium's
+# shellcheck disable=SC2016 # JavaScript
+bun -e 'new RegExp(process.argv[1], "u")' -- "$CASES" >/dev/null 2>&1 \
+  || die 2 "--cases: not a regex the tool reads (JavaScript, flag u): $CASES"
 # tree accounting's own path (tree.ts through bun:ffi), before any install: a subreaper, and another
 # process's CPU clock (pid 1's)
 if [ "${BENCH_ACCOUNTING:-}" = tree ]; then
@@ -318,7 +409,9 @@ install_shell() {
     || { echo "Chrome for Testing failed: $why"; return 1; }
 }
 OWN_CHROMIUM=${CHROMIUM:-}
-if [ -n "$OWN_CHROMIUM" ]; then
+if [[ $ENGINES != *chrome* ]]; then
+  log "no chrome arm among the engines ($ENGINES): no Chromium"
+elif [ -n "$OWN_CHROMIUM" ]; then
   log "CHROMIUM is set: the chrome arms launch it, not Playwright's build $VER (compare only with records of the same build)"
 elif chromium_ok; then
   log "Chromium $VER (revision $REV) present"
@@ -341,7 +434,7 @@ else
   elif read -r LOCAL_VER LOCAL_EXE < <(newest_chrome "${local_chromes[@]}" "${CHROME_PATH:-}" /usr/bin/google-chrome); then
     export CHROMIUM=$LOCAL_EXE
     log "no Chromium $VER (Playwright's pin): the chrome arms launch the newest Chrome here, $LOCAL_EXE ($LOCAL_VER), through CHROMIUM: not Playwright's pinned build: compare only with records of this build"
-  else ENGINES=bun,node && log "no Chromium: engines $ENGINES"; fi
+  else drop_chrome && log "no Chromium: engines $ENGINES${PROFILE:+ (b: $PROFILE)}"; fi
 fi
 # A headless launch of that Chrome; where it aborts in its ProcessSingleton (a sandbox that denies
 # AF_UNIX socket(), as a Codex task's does), Chrome's headless shell at the pin (lib.sh chrome_pick)
@@ -357,33 +450,62 @@ fi
 step() { # step <file> <what> <command…>: the command's output to $OUT/<file>; its exit code
   local file=$1 what=$2 rc
   shift 2
-  log "$what: $*"
+  log "$what: $(words "$@")"
   "$@" >"$OUT/$file" 2>&1
   rc=$?
   log "$what: exit $rc ($OUT/$file)"
   return "$rc"
 }
-# shellcheck disable=SC2046 # the command lines split into words, as intended
-step env.txt env $(cmd_env)
-# shellcheck disable=SC2046
-step engines.txt engines $(cmd_engines)
-# shellcheck disable=SC2046
-if ! step smoke.txt smoke $(cmd_smoke "$NAME-smoke"); then
+cmd_env && step env.txt env "${CMD[@]}"
+cmd_engines && step engines.txt engines "${CMD[@]}"
+cmd_smoke "$NAME-smoke"
+if ! step smoke.txt smoke "${CMD[@]}"; then
   [[ $ENGINES == *chrome* ]] || die 4 "the smoke run failed: $OUT/smoke.txt"
-  ENGINES=bun,node
-  log "the smoke run failed: once more with engines $ENGINES (a Chromium failure leaves the chrome arms out)"
-  # shellcheck disable=SC2046
-  step smoke2.txt smoke $(cmd_smoke "$NAME-smoke2") \
+  drop_chrome
+  log "the smoke run failed: once more with engines $ENGINES${PROFILE:+ (b: $PROFILE)} (a Chromium failure leaves the chrome arms out)"
+  cmd_smoke "$NAME-smoke2"
+  step smoke2.txt smoke "${CMD[@]}" \
     || die 4 "the smoke run failed, also with engines $ENGINES: $OUT/smoke.txt, $OUT/smoke2.txt"
 fi
-# shellcheck disable=SC2046
-step plan.txt plan $(cmd_plan)
+if [ -n "$VALIDATE" ]; then
+  for x in a b; do
+    arm "$x"
+    cmd_plan "$ARM_ENGINES" "$ARM_CASES" && step "plan-$x.txt" "plan $x (the $ARM_WHAT)" "${CMD[@]}"
+  done
+else
+  cmd_plan "$ENGINES" "$CASES" && step plan.txt plan "${CMD[@]}"
+fi
 
-# ── 10. the timed A/B; a refusal's first smaller engine set in the time left ──
+# ── 10. the timed A/B (--validate: both, in their order); a refusal's first smaller engine set
+# in the time left ──
 clock() { printf '%s %s' "$(date +%s)" "$(cut -d' ' -f1 /proc/uptime)"; }
+# clock_line <wall0> <up0> <what>: the wall clock since then against the kernel's uptime
+clock_line() {
+  local wall1 up1 up gap
+  read -r wall1 up1 <<<"$(clock)"
+  up=$(awk -v a="$2" -v b="$up1" 'BEGIN { printf "%.0f", b - a }')
+  gap=$((wall1 - $1 - up))
+  log "$3: wall clock $((wall1 - $1)) s, uptime $up s$([ "${gap#-}" -gt 5 ] && printf ' (apart by %s s: the VM may have paused)' "$gap")"
+}
+if [ -n "$VALIDATE" ]; then
+  failed=0 done_text=""
+  for x in $(arms); do
+    arm "$x"
+    read -r wall0 up0 <<<"$(clock)"
+    cmd_confirm "$ARM_ENGINES" "$ARM_CASES" "${MINUTES}m" "$ARM_NAME"
+    step "confirm-$x.txt" "confirm $x (the $ARM_WHAT)" "${CMD[@]}"
+    rc=$?
+    clock_line "$wall0" "$up0" "timed run $x"
+    [ "$rc" = 0 ] || failed=1
+    done_text+="; $x (the $ARM_WHAT) engines $ARM_ENGINES, exit $rc, record bench/records/store/$ARM_NAME.txt"
+  done
+  if [ "$failed" = 0 ]; then log "done: order $VALIDATE$done_text"
+  else log "a timed run of the validation ended in an error: order $VALIDATE$done_text"; fi
+  end "$failed"
+fi
 read -r wall0 up0 <<<"$(clock)"
-# shellcheck disable=SC2046
-step confirm.txt confirm $(cmd_confirm "$ENGINES" "${MINUTES}m" "$NAME")
+cmd_confirm "$ENGINES" "$CASES" "${MINUTES}m" "$NAME"
+step confirm.txt confirm "${CMD[@]}"
 rc=$?
 used=$NAME
 if [ "$rc" != 0 ]; then
@@ -393,15 +515,12 @@ if [ "$rc" != 0 ]; then
   if [[ $sub =~ ^[a-z-]+(,[a-z-]+)*$ ]]; then
     log "refused: the first smaller engine set whose 6 rounds fit the ${left} s left: $sub"
     ENGINES=$sub used=$NAME-fallback
-    # shellcheck disable=SC2046
-    step fallback.txt fallback $(cmd_confirm "$sub" "${left}s" "$used")
+    cmd_confirm "$sub" "$CASES" "${left}s" "$used"
+    step fallback.txt fallback "${CMD[@]}"
     rc=$?
   fi
 fi
-read -r wall1 up1 <<<"$(clock)"
-up=$(awk -v a="$up0" -v b="$up1" 'BEGIN { printf "%.0f", b - a }')
-gap=$((wall1 - wall0 - up))
-log "timed phase: wall clock $((wall1 - wall0)) s, uptime $up s$([ "${gap#-}" -gt 5 ] && printf ' (apart by %s s: the VM may have paused)' "$gap")"
+clock_line "$wall0" "$up0" "timed phase"
 if [ "$rc" = 0 ]; then
   log "done: engines $ENGINES, record bench/records/store/$used.txt"
   end 0

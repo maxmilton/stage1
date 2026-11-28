@@ -1,8 +1,10 @@
 // Planning from measured walls: s per round per (engine, variant) from the newest records that ran
 // it (this tool's records/<suite>/ and the suite's history), σ from their A/A columns (both from
-// records of the same --cases first; unclean cells left out, report.ts `masked`), and the rounds a
+// records of the same --cases first; unclean cells left out, report.ts `masked`; per case a robust
+// σ, stats.ts `noiseOf`; on the record's per-round value, report.ts `perRoundOf`), and the rounds a
 // target effect needs at 80% power, two-sided α = 5%: n = ((1.96 + 0.84)·σ / ln(1 + d))², + 2
-// rounds below 10 and + 1 above (t), at least MIN_ROUNDS, up to the next count where `*` peaks
+// rounds below 10 and + 1 above (t; per case at the robust σ, so fewer than the report's SD-based
+// ± needs where a process slowed), at least MIN_ROUNDS, up to the next count where `*` peaks
 // (stats.ts `isGood`: a run stops at its --rounds), and what the report's `*` rule catches at
 // those rounds (stats.ts rulePower: less, K of R being a sign test), or, when the budget cuts them,
 // at the largest round count where `*` peaks that fits (stats.ts `isGood`; none below MIN_ROUNDS);
@@ -21,7 +23,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { RECORDS } from "./config.ts";
 import { ENGINES, pageFamily } from "./engines.ts";
 import type { RunRecord } from "./record.ts";
-import { masked } from "./report.ts";
+import { masked, perRoundOf } from "./report.ts";
 import {
   capOf,
   FLOOR_CASE,
@@ -59,22 +61,24 @@ const ROUND_OVERHEAD_S = 0.4;
 export interface Sigma {
   /** SD over rounds of the per-round mean log ratio over timed cases (the geomean's noise). */
   geo: number;
-  /** Median and p75 over cases of the SD of per-round log ratios. */
+  /** Median and p75 over cases of the robust σ of per-round log ratios (stats.ts `noiseOf`). */
   caseMed: number;
   caseP75: number;
   from: string;
 }
 /**
- * The σ to plan with when no record has an A/A column: an A/A run of the store suite (2026-11-26,
- * the default engines, 18 rounds, prelude, every case; sigmaOf of its signals~aa), and for the arms
- * it did not run, an older harness's A/A.
+ * The σ to plan with when no record has an A/A column (`sigmaOf`, robust per case): of the store
+ * suite's signals~aa in an A/A run on a quiet 16-CPU desktop (2026-11-26, the default engines, 18
+ * rounds, prelude, every case), and for the arms that borrow chromium's (chrome-turbolev,
+ * chrome-fieldtrial) of its chrome-turbolev in an earlier one (2026-11-19, 18 rounds, without the
+ * prelude), which replaced an older harness's SD-based σ.
  */
 const FALLBACK_SIGMA: Record<string, Sigma> = {
-  bun: { geo: 0.014, caseMed: 0.045, caseP75: 0.06, from: "store A/A, built in" },
-  node: { geo: 0.018, caseMed: 0.048, caseP75: 0.064, from: "store A/A, built in" },
-  chrome: { geo: 0.008, caseMed: 0.03, caseP75: 0.041, from: "store A/A, built in" },
-  "chrome-maglev": { geo: 0.012, caseMed: 0.027, caseP75: 0.049, from: "store A/A, built in" },
-  chromium: { geo: 0.011, caseMed: 0.032, caseP75: 0.048, from: "older harness A/A, built in" },
+  bun: { geo: 0.014, caseMed: 0.037, caseP75: 0.049, from: "store A/A, built in" },
+  node: { geo: 0.016, caseMed: 0.034, caseP75: 0.059, from: "store A/A, built in" },
+  chrome: { geo: 0.008, caseMed: 0.019, caseP75: 0.037, from: "store A/A, built in" },
+  "chrome-maglev": { geo: 0.012, caseMed: 0.016, caseP75: 0.024, from: "store A/A, built in" },
+  chromium: { geo: 0.011, caseMed: 0.021, caseP75: 0.031, from: "store A/A, built in" },
 };
 
 export interface Loaded {
@@ -217,7 +221,7 @@ const aaPairs = (run: RunRecord, engine: string, base: string, aa: string): Pair
     const left = columns[base];
     const right = columns[aa];
     if (kase.startsWith("mem") || kase.startsWith("cold") || !left || !right) return [];
-    const compared = paired(left.rounds, right.rounds);
+    const compared = paired(left.rounds, right.rounds, perRoundOf(run));
     return compared === undefined ? [] : [compared];
   });
 
@@ -251,7 +255,7 @@ export const sigmaOf = (runs: Loaded[], engine: string, cases: string): Sigma | 
           geo: noise.geo,
           caseMed: noise.caseMed,
           caseP75: noise.caseP75,
-          from: `${short(file)}${name === engine ? "" : ` via ${name}`}${same ? "" : `, cases /${run.cases}/`}`,
+          from: `${short(file)}${name === engine ? "" : ` via ${name}`}${same ? "" : `, cases /${run.cases}/`}${perRoundOf(run) === "min" ? ", per-round min" : ""}`,
         };
       }
     }
@@ -354,7 +358,7 @@ const sigmaValue = (sigma: Sigma, target: Target): number => {
 const sigmaText = (engine: string, sigma: Sigma | undefined): string =>
   sigma === undefined
     ? `${engine} ?`
-    : `${engine} geo ${(sigma.geo * 100).toFixed(1)}% case ${(sigma.caseMed * 100).toFixed(1)}/${(sigma.caseP75 * 100).toFixed(1)}% (${sigma.from})`;
+    : `${engine} geo ${(sigma.geo * 100).toFixed(1)}% case robust ${(sigma.caseMed * 100).toFixed(1)}/${(sigma.caseP75 * 100).toFixed(1)}% (${sigma.from})`;
 
 /**
  * From how many rounds `*` catches the target with 80% power on every arm of `sigmas` (each with
@@ -541,7 +545,7 @@ export const planText = (input: PlanInput, target: Target, budgetS: number): str
         : `≈ ${minutes.toFixed(1)} min: ${rounds <= fit ? "fits" : "over"} (${budget})`;
   }
   out.push(
-    `rounds for ${what} at 80% power (t interval / MWU): ${per} -> ${unknown.length > 0 ? `at least ${rounds}` : rounds} rounds${rounds > most ? " (the next count where * peaks)" : ""} ${time}`,
+    `rounds for ${what} at 80% power (${target.kind === "geo" ? "t interval / MWU" : "normal model at the robust σ; the report's ± reads an SD"}): ${per} -> ${unknown.length > 0 ? `at least ${rounds}` : rounds} rounds${rounds > most ? " (the next count where * peaks)" : ""} ${time}`,
     ...reachLines({
       input,
       target,

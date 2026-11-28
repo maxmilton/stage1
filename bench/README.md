@@ -100,6 +100,9 @@ show; `--seed=<seed>` repeats a run's orders when the columns, `--cases` and eng
 (every order comes from one stream drawn round by round, engine by engine and group by group, so an
 engine dropped by its checks shifts every later order). Every bundle first calls the suite's prelude (below);
 `--no-prelude` leaves it out, which reproduces the older harnesses' bundles byte for byte.
+`--per-round=min` makes each process's fastest timed sample its per-round value instead of its
+median, recorded in the run: opt-in and no default, the cloud kit's included, though it helps
+most on cloud machines ("Reading a report").
 
 | mode      | samples           | rounds                                  | A/A column | quiet check            | verdicts |
 | --------- | ----------------- | --------------------------------------- | ---------- | ---------------------- | -------- |
@@ -375,6 +378,34 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
   engine's `pooled median vs per-round estimate apart (N): …` line lists them with both
   estimates (display only: no rule reads it). In one hold beside 16 busy threads, chrome-maglev
   read4's pooled 1.087 sat below all of its per-round ratios (1.25–2.06).
+- The per-round value: a process's median timed sample, or with `run --per-round=min` its
+  fastest, which the record keeps (`perRound`; `report`, `plan` and `compare` read each record's
+  own, and a record without it, every older one, is median). It feeds the paired ratios, their ±,
+  the side counts, the geomeans' per-round values and the σ (so `!` weighs the pooled median
+  against the min's per-round estimate); the pooled-median point estimate, the A/A band, `~` and
+  the first sample stay as they are, and the header says `per-round value: …`.
+  It helps where a slowdown covers part of a process, as in the cloud: resampling the records of
+  2026-11-27/28, the geomean's 80% reach shrank to about ×0.75 in Claude Code cloud sessions,
+  ×0.77 in chat sessions and ×0.86 in Codex tasks, and per case to ×0.89–0.95, while on this
+  desktop it was neutral (×0.95–1.02). Its risk is a case whose samples have two modes within a process:
+  the min reads the fast one only. In the cloud chrome create16's per-round estimates on the min
+  and on the median lay 21–25% apart in all five Claude Code sessions (on this desktop at most
+  5%), and across cases at least 4% apart the min added 5 `*` and removed 7. So under the min a
+  case's `*` also needs its two per-round estimates within 3% (on either side), the engine's
+  `held back by the min guard (N): …` line lists the cases that lost theirs, with both estimates,
+  and the column's geomean reads such a case on the median. On those records the min alone gave
+  22 klass `*` that the median did not: the guard held back the 6 over 3% apart and kept 16 (at
+  most 2.8% apart). It also held back 47 of the 564 klass `*` the median gave (40 in the cloud;
+  bun read_poly's 2.11 in 20 of 20 rounds, 3.8% apart, among them): the guarded min marks fewer
+  cases than the median. On geomeans it took back the one `*` the min alone gave (chrome in one
+  of the five Claude Code sessions, from create16), so they marked as the median's did. Even
+  without the guard the two choices mark some cases differently (47 of 936 klass verdicts in the
+  cloud and desktop records, 28 of them under a 4% gap), and a change that only adds tail time
+  (GC pauses, deopts) can move the median and not the min. The resolving-power line (below)
+  leaves the guard out, which in the cloud held back 17% of the median's klass marks, and under
+  the min its per-case reach read about 1 point optimistic. Choose it before the run, never after
+  reading its results; it is no default, also not in the cloud kit, until klass verdicts across
+  sessions support it.
 - Unclean cells are left out of every statistic: the pooled medians and means, the paired ratios,
   the first sample, bimodal detection, the A/A band, and also `compare` and `plan`'s σ. A (round,
   engine, group) cell is unclean when a counted process of it saw more than the run's `cleanMax`
@@ -406,7 +437,19 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
   Y%``: the smallest change `*` catches 80% of the time at this run's own A/A σ (unclean cells left
   out), over the geomean's rounds (those with a clean case) and the median case's clean rounds
   (stats.ts `detectable`, the `rulePower` model `plan` uses), with how many cases have fewer than
-  6 clean rounds (no `*` there). Below 6 rounds with a clean case it says ``no `*` possible`` (with
+  6 clean rounds (no `*` there). The geomean's σ is the SD of its per-round log ratios; a case's
+  is robust (`case median … robust σ`, in `plan` too): 1.4826 × the median absolute deviation of
+  its per-round log ratios, which one or two slowed processes barely move, as the rule (the sign
+  test, the pooled median) is barely moved by them. With shifts injected into the A/A twins of
+  the records of 2026-11-27/28, a case's SD put the median case's reach at 1.3–3× what `*` caught
+  in cloud sessions (one Claude Code cloud session read 14–15%, where resampling its own rounds
+  gave 3.6–6.0%), the robust σ within about 0.5 points over an environment's records (slightly
+  optimistic), and a single cloud record's line within −2.1 to +1.0 points (0.6 on average) of
+  what injection into that record measured; on this desktop it moved the line by at most 1.2
+  points at 16 CPUs and pinned to one core's two threads, and by up to 5.1 pinned to one thread of
+  each of two cores, where the injected shifts sided with it (caught 80% from 5.0%; the SD said
+  8.0%, the robust σ 4.5%). On geomeans the SD was as accurate.
+  Below 6 rounds with a clean case it says ``no `*` possible`` (with
   or without the twin), and below 6 clean rounds of the median case
   ``case median no `*` possible``: half the cases or more get none, while the geomean's `*` still
   can. A timed run of 6 rounds or more whose judged engine ends with either exits 1 with an error
@@ -952,7 +995,8 @@ every .js file under bench/ outside dot-directories: a bundle kept anywhere else
 so their digest scripts read it, and `report`, `plan` and `compare` read their old records. The
 `.json` and `.txt` are rewritten after every round, so a stopped run keeps its finished rounds.
 `plan --from=<record or dir>` reads records kept elsewhere; with none, it plans with the
-2026-11-26 A/A run's σ (plan.ts `FALLBACK_SIGMA`) and asks for a smoke run for the walls.
+2026-11-26 A/A run's σ (plan.ts `FALLBACK_SIGMA`, robust per case) and asks for a smoke run for
+the walls.
 
 `compare <new> <old>` checks whether a run reproduces an older one, per pair of engines
 (`--engines=new:old,…`; default the engines both ran): another machine (the CPU model or the

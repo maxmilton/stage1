@@ -1,8 +1,9 @@
 // The cloud kit's shell functions (cloud/lib.sh) that run.sh and facts.sh rely on: the fallback
-// engine set run.sh reads from the tool's own refusal, the tarball's secret filter, node's bin/node
-// from npm (against a local registry), Chrome for Testing's zip (a local server), the newest local
-// Chrome, a launch of Chrome and run.sh's pick of the headless shell where it aborts (fake
-// executables), and facts.sh's write probe.
+// engine set run.sh reads from the tool's own refusal, the engines without the chrome arms, a
+// command line as text, the CPU model, the tarball's secret filter, node's bin/node from npm
+// (against a local registry), Chrome for Testing's zip (a local server), the newest local Chrome,
+// a launch of Chrome and run.sh's pick of the headless shell where it aborts (fake executables),
+// and facts.sh's write probe; and run.sh's options, through its --dry-run.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -14,9 +15,11 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { SUITES } from "../suites/store/groups.ts";
 import type { RunRecord } from "./record.ts";
 import { refusalText, shortStopText } from "./run.ts";
 
@@ -576,14 +579,404 @@ describe("writable", () => {
   });
 });
 
+describe("no_chrome", () => {
+  test("leaves the chrome arms out", () => {
+    expect.assertions(1);
+    expect(bash('no_chrome "$1"', ["bun,chrome,node,chrome-maglev,chrome-turbolev"], {})).toBe(
+      "bun,node\n",
+    );
+  });
+  test("gives bun and node when none is left", () => {
+    expect.assertions(1);
+    expect(bash('no_chrome "$1"', ["chrome,chrome-maglev"], {})).toBe("bun,node\n");
+  });
+  test("keeps an engine whose name only starts like one", () => {
+    expect.assertions(1);
+    expect(bash('no_chrome "$1"', ["chromeless,chrome"], {})).toBe("chromeless\n");
+  });
+});
+
+describe("words", () => {
+  test("quotes a word bash would read otherwise, so it reads back as the same words", () => {
+    expect.assertions(1);
+    const words = ["bun", "--cases=^(?!mem)", "it's two", "--engines=bun,node"];
+    expect(bash(String.raw`eval "set -- $(words "$@")"; printf "%s\n" "$@"`, words, {})).toBe(
+      `${words.join("\n")}\n`,
+    );
+  });
+  test("leaves plain words bare", () => {
+    expect.assertions(1);
+    expect(bash('words "$@"', ["bun", "--rounds=999", "'x'"], {})).toBe(
+      String.raw`bun --rounds=999 ''\''x'\'''`,
+    );
+  });
+});
+
+describe("cpu_model", () => {
+  test("names the first model name of /proc/cpuinfo", () => {
+    expect.assertions(1);
+    const first = /^model name\s*: (?<model>.*)$/mu.exec(readFileSync("/proc/cpuinfo", "utf8"));
+    expect(bash("cpu_model", [], {})).toBe(first?.groups?.["model"] ?? "?");
+  });
+});
+
+/** run.sh --dry-run with `args`: its exit code, stdout and stderr's first line. */
+const dryRun = (...args: string[]): { code: number; out: string; error: string } => {
+  const done = Bun.spawnSync(["bash", RUN, "--dry-run", ...args], {
+    env: { PATH: Bun.env["PATH"] ?? "/usr/bin:/bin", HOME: tmpdir() },
+  });
+  return {
+    code: done.exitCode,
+    out: done.stdout.toString(),
+    error: done.stderr.toString().split("\n", 1)[0],
+  };
+};
+/**
+ * The words of the dry run's command line that `marker` (e.g. "--mode=confirm") is in, read by
+ * bash.
+ */
+const command = (out: string, marker: string): string[] => {
+  const line = out.split("\n").find((each) => each.includes(marker)) ?? "";
+  const text = line.slice(line.indexOf("bun "));
+  return bash(String.raw`eval "set -- $1"; printf "%s\n" "$@"`, [text.split(";")[0]], {})
+    .split("\n")
+    .slice(0, -1);
+};
+/** A command line's value of option `name` (--name=value). */
+const valueOf = (words: string[], name: string): string | undefined =>
+  words.find((word) => word.startsWith(`--${name}=`))?.slice(name.length + 3);
+/** Option `name`'s value on the dry run's command line that `marker` is in. */
+const optionIn = (out: string, marker: string, name: string): string | undefined =>
+  valueOf(command(out, marker), name);
+/** The validation's timed runs as listed: [run, engines, cases, name] in their order. */
+const arms = (out: string): (string | undefined)[][] =>
+  out
+    .split("\n")
+    .filter((line) => / {4}[ab], the (?:control|profile): .* --mode=confirm /u.test(line))
+    .map((line) => {
+      const words = command(line, "--mode=confirm");
+      return [
+        line.trim()[0],
+        valueOf(words, "engines"),
+        valueOf(words, "cases"),
+        valueOf(words, "name"),
+      ];
+    });
+
 describe("run.sh --dry-run", () => {
   // Regression: a variable that only a later step sets stopped the listing (set -u)
   test("lists every step and exits 0", () => {
     expect.assertions(2);
-    const out = Bun.spawnSync(["bash", RUN, "--dry-run"], {
-      env: { PATH: Bun.env["PATH"] ?? "/usr/bin:/bin", HOME: tmpdir() },
+    const { code, out } = dryRun();
+    expect(code).toBe(0);
+    expect(out).toContain("\n11. pack bench/records/");
+  });
+  test("runs the four engines without mem by default: smoke, plan and the timed run", () => {
+    expect.assertions(1);
+    const { out } = dryRun();
+    expect(
+      ["--mode=smoke", " plan store", "--mode=confirm"].map((marker) => {
+        const words = command(out, marker);
+        return [valueOf(words, "engines"), valueOf(words, "cases")];
+      }),
+    ).toEqual(Array.from({ length: 3 }, () => ["bun,node,chrome,chrome-maglev", "^(?!mem)"]));
+  });
+  // As the tool reads --cases (run.ts `selection`): every case but the mem group's
+  test("leaves out the mem group's cases and no other by default", () => {
+    expect.assertions(1);
+    const { out } = dryRun();
+    const cases = new RegExp(optionIn(out, "--mode=confirm", "cases") ?? "", "u");
+    const all: string[] = Object.values(SUITES).flatMap(({ cases: names }) => names);
+    expect(all.filter((kase) => !cases.test(kase))).toEqual([...SUITES.mem.cases]);
+  });
+  test("lets the budget, not --rounds, stop the timed run", () => {
+    expect.assertions(1);
+    const { out } = dryRun();
+    expect(optionIn(out, "--mode=confirm", "rounds")).toBe("999");
+  });
+  test("passes --engines and --cases to the engine checks, smoke, plan and timed run", () => {
+    expect.assertions(2);
+    const { out } = dryRun("--engines=chrome,chrome-maglev", "--cases=^read");
+    expect(command(out, " engines ").slice(3)).toEqual(["chrome", "chrome-maglev"]);
+    expect(
+      ["--mode=smoke", " plan store", "--mode=confirm"].map((marker) => {
+        const words = command(out, marker);
+        return [valueOf(words, "engines"), valueOf(words, "cases")];
+      }),
+    ).toEqual(Array.from({ length: 3 }, () => ["chrome,chrome-maglev", "^read"]));
+  });
+  test("refuses engines that are no comma-separated names, and an empty regex", () => {
+    expect.assertions(2);
+    expect(dryRun("--engines=bun node").code).toBe(2);
+    expect(dryRun("--cases=").code).toBe(2);
+  });
+});
+
+describe("run.sh --dry-run --validate", () => {
+  test("runs the control, then the profile, as <name>-a and <name>-b", () => {
+    expect.assertions(1);
+    expect(arms(dryRun("--validate", "--name=v").out)).toEqual([
+      ["a", "bun,node,chrome,chrome-maglev", ".", "v-a"],
+      ["b", "chrome,chrome-maglev", "^(?!mem)", "v-b"],
+    ]);
+  });
+  test("runs the profile first with ba", () => {
+    expect.assertions(1);
+    expect(arms(dryRun("--validate=ba", "--name=v").out).map(([run]) => run)).toEqual(["b", "a"]);
+  });
+  test("gives each timed run the whole budget", () => {
+    expect.assertions(1);
+    const { out } = dryRun("--validate", "--minutes=4");
+    expect(
+      out
+        .split("\n")
+        .filter((line) => line.includes("--mode=confirm"))
+        .map((line) => optionIn(line, "--mode=confirm", "budget")),
+    ).toEqual(["4m", "4m"]);
+  });
+  test("smoke-runs and plans the control's engines and cases, and plans the profile", () => {
+    expect.assertions(2);
+    const { out } = dryRun("--validate");
+    const smoke = command(out, "--mode=smoke");
+    expect([valueOf(smoke, "engines"), valueOf(smoke, "cases")]).toEqual([
+      "bun,node,chrome,chrome-maglev",
+      ".",
+    ]);
+    expect(
+      out
+        .split("\n")
+        .filter((line) => line.includes(" plan store "))
+        .map((line) => optionIn(line, " plan store ", "engines")),
+    ).toEqual(["bun,node,chrome,chrome-maglev", "chrome,chrome-maglev"]);
+  });
+  test("lists both records among what it packs", () => {
+    expect.assertions(1);
+    expect(dryRun("--validate", "--name=v").out).toContain("store/v-{a,b,smoke,smoke2}.*");
+  });
+  // A renamed option or value would leave a session's prompt with a usage error
+  test("takes the session prompts' run.sh options, and the other order the README sends", () => {
+    expect.assertions(2);
+    const options = ["prompt.txt", "prompt-validate.txt"].map((file) => {
+      const prompt = readFileSync(`${import.meta.dir}/../cloud/${file}`, "utf8");
+      return /`bash bench\/cloud\/run\.sh (?<args>[^`]*)`/u.exec(prompt)?.groups?.["args"] ?? "";
     });
-    expect(out.exitCode).toBe(0);
-    expect(out.stdout.toString()).toContain("\n11. pack bench/records/");
+    // The README's sed sends the other order only where the prompt names this one
+    expect(options[1]).toContain("--validate=ab");
+    const sent = options[1].replace("--validate=ab", "--validate=ba");
+    expect(
+      [...options, sent].map((args) => dryRun(...args.replaceAll("NAME", "n").split(" ")).code),
+    ).toEqual([0, 0, 0]);
+  });
+  test("refuses another order, and --engines or --cases beside it", () => {
+    expect.assertions(1);
+    expect(
+      [["--validate=abc"], ["--validate", "--engines=bun"], ["--validate", "--cases=."]].map(
+        (args) => dryRun(...args).error,
+      ),
+    ).toEqual([
+      "run.sh: --validate: ab or ba, the order of the control (a) and the profile (b)",
+      "run.sh: --validate sets each timed run's engines and cases: not with --engines or --cases",
+      "run.sh: --validate sets each timed run's engines and cases: not with --engines or --cases",
+    ]);
+  });
+});
+
+/** A file's text; "" where there is none. */
+const textOf = (path: string): string => (existsSync(path) ? readFileSync(path, "utf8") : "");
+
+/** What run.sh did in a checkout with the tool faked (`fakeRun`). */
+interface Faked {
+  code: number;
+  /** stderr's first line. */
+  error: string;
+  /** The tool's command lines, each from its command on (bench/tool/bench.ts left out). */
+  calls: string[][];
+  log: string;
+  /** The tarball's file names. */
+  packed: string[];
+  /** curl's command lines (every download). */
+  curls: string;
+}
+
+// The runtimes and the tool, faked: `bun` answers run.sh's version, install and Playwright-pin
+// calls (any other -e runs the real bun), and as bench/tool/bench.ts logs its words, writes the
+// record a `run` names and exits 1 where they match FAKE_FAIL, printing FAKE_OUT
+const FAKES = {
+  bun: [
+    "#!/usr/bin/env bash",
+    "case $1 in",
+    "  --version) echo 1.0.0; exit 0 ;;",
+    "  --revision) echo 1.0.0-fake; exit 0 ;;",
+    "  install) exit 0 ;;",
+    '  -e) [[ $2 == *browsers.json* ]] && { echo "1000 140.0.0.0 /nonexistent"; exit 0; }; exec "$REAL_BUN" "$@" ;;',
+    "esac",
+    "shift",
+    String.raw`(IFS=$'\x1f'; printf '%s\n' "$*") >>"$FAKE_CALLS"`,
+    'for a; do [[ $a == --name=* ]] && name=$(sed s/^--name=// <<<"$a"); done',
+    'if [ "$1" = run ]; then mkdir -p bench/records/store && : >"bench/records/store/$name.json" && : >"bench/records/store/$name.txt"; fi',
+    'if [ -n "$FAKE_FAIL" ] && [[ "$*" =~ $FAKE_FAIL ]]; then [ -z "$FAKE_OUT" ] || cat "$FAKE_OUT"; exit 1; fi',
+    "",
+  ].join("\n"),
+  node: "#!/usr/bin/env bash\necho v20.0.0\n",
+  "systemd-run": "#!/usr/bin/env bash\n",
+  curl: '#!/usr/bin/env bash\necho "$*" >>"$FAKE_CURLS"; exit 7\n',
+};
+
+/**
+ * run.sh with `args` in a checkout of its own (bench/cloud the kit's files) whose runtimes and tool
+ * are faked (`FAKES`), under `env` and after `before` (given the checkout).
+ */
+const fakeRun = (
+  args: string[],
+  env: Record<string, string> = {},
+  before?: (root: string) => void,
+): Faked => {
+  const root = mkdtempSync(`${tmpdir()}/cloud-run-`);
+  try {
+    for (const dir of ["bin", "home", ".github", "bench/cloud", "bench/tool"])
+      mkdirSync(`${root}/${dir}`, { recursive: true });
+    for (const [name, script] of Object.entries(FAKES)) {
+      writeFileSync(`${root}/bin/${name}`, script);
+      chmodSync(`${root}/bin/${name}`, 0o755);
+    }
+    writeFileSync(`${root}/.bun-version`, "1.0.0\n");
+    writeFileSync(`${root}/.github/.node-version`, "20.0.0\n");
+    writeFileSync(`${root}/bench/tool/bench.ts`, "");
+    for (const file of ["run.sh", "lib.sh"])
+      symlinkSync(`${import.meta.dir}/../cloud/${file}`, `${root}/bench/cloud/${file}`);
+    before?.(root);
+    const done = Bun.spawnSync(["bash", `${root}/bench/cloud/run.sh`, ...args], {
+      cwd: root,
+      env: {
+        PATH: `${root}/bin:/usr/bin:/bin`,
+        HOME: `${root}/home`,
+        PLAYWRIGHT_BROWSERS_PATH: `${root}/browsers`,
+        REAL_BUN: process.execPath,
+        FAKE_CALLS: `${root}/calls.txt`,
+        FAKE_CURLS: `${root}/curls.txt`,
+        ...env,
+      },
+    });
+    const name = valueOf(args, "name") ?? "";
+    const tgz = `${root}/bench/records/${name}.tgz`;
+    return {
+      code: done.exitCode,
+      error: done.stderr.toString().split("\n", 1)[0],
+      calls: textOf(`${root}/calls.txt`)
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => line.split("\u001F")),
+      log: textOf(`${root}/bench/records/${name}/runner.log`),
+      packed: existsSync(tgz)
+        ? Bun.spawnSync(["tar", "-tzf", tgz])
+            .stdout.toString()
+            .split("\n")
+            .filter((line) => line !== "")
+        : [],
+      curls: textOf(`${root}/curls.txt`),
+    };
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+/** The timed runs among the tool's command lines: [name, engines, cases, budget] in their order. */
+const timedRuns = (calls: string[][]): (string | undefined)[][] =>
+  calls
+    .filter((words) => words.includes("--mode=confirm"))
+    .map((words) => ["name", "engines", "cases", "budget"].map((name) => valueOf(words, name)));
+/** A Chrome that run.sh never launches (CHROMIUM set: no download, no launch check). */
+const OWN = { CHROMIUM: "/nonexistent/chrome" };
+
+describe("run.sh --validate, the tool faked", () => {
+  test("runs the profile, then the control with ba, each on the whole budget", () => {
+    expect.assertions(1);
+    expect(timedRuns(fakeRun(["--validate=ba", "--name=v", "--minutes=4"], OWN).calls)).toEqual([
+      ["v-b", "chrome,chrome-maglev", "^(?!mem)", "4m"],
+      ["v-a", "bun,node,chrome,chrome-maglev", ".", "4m"],
+    ]);
+  });
+  test("plans the control's engines and cases, then the profile's", () => {
+    expect.assertions(1);
+    const { calls } = fakeRun(["--validate", "--name=v"], OWN);
+    expect(
+      calls
+        .filter(([verb]) => verb === "plan")
+        .map((words) => [valueOf(words, "engines"), valueOf(words, "cases")]),
+    ).toEqual([
+      ["bun,node,chrome,chrome-maglev", "."],
+      ["chrome,chrome-maglev", "^(?!mem)"],
+    ]);
+  });
+  test("exits 0 when both timed runs finish", () => {
+    expect.assertions(1);
+    expect(fakeRun(["--validate", "--name=v"], OWN).code).toBe(0);
+  });
+  test("exits 1 when either timed run fails", () => {
+    expect.assertions(1);
+    expect(fakeRun(["--validate", "--name=v"], { ...OWN, FAKE_FAIL: "--name=v-a( |$)" }).code).toBe(
+      1,
+    );
+  });
+  test("packs both records", () => {
+    expect.assertions(1);
+    expect(
+      fakeRun(["--validate", "--name=v"], OWN)
+        .packed.filter((file) => /^store\/v-[ab]\./u.test(file))
+        .toSorted(),
+    ).toEqual(["store/v-a.json", "store/v-a.txt", "store/v-b.json", "store/v-b.txt"]);
+  });
+  test("leaves the chrome arms out of the profile too when the smoke run fails with them", () => {
+    expect.assertions(1);
+    const { calls } = fakeRun(["--validate", "--name=v"], {
+      ...OWN,
+      FAKE_FAIL: "--mode=smoke .*chrome",
+    });
+    expect(timedRuns(calls).map(([, engines]) => engines)).toEqual(["bun,node", "bun,node"]);
+  });
+  test("refuses a name whose profile record exists", () => {
+    expect.assertions(1);
+    const { code } = fakeRun(["--validate", "--name=v", "--dry-run"], {}, (root) => {
+      mkdirSync(`${root}/bench/records/store`, { recursive: true });
+      writeFileSync(`${root}/bench/records/store/v-b.json`, "{}");
+    });
+    expect(code).toBe(2);
+  });
+});
+
+describe("run.sh, the tool faked", () => {
+  test("fetches no Chromium without a chrome arm", () => {
+    expect.assertions(2);
+    const { code, curls } = fakeRun(["--name=n", "--engines=bun,node"]);
+    expect(code).toBe(0);
+    expect(curls).toBe("");
+  });
+  test("runs a refused timed run's fallback on the same cases", () => {
+    expect.assertions(1);
+    const dir = mkdtempSync(`${tmpdir()}/cloud-refusal-`);
+    try {
+      writeFileSync(`${dir}/refusal.txt`, refusal());
+      const { calls } = fakeRun(["--name=n"], {
+        ...OWN,
+        FAKE_FAIL: "--mode=confirm .*--budget=20m",
+        FAKE_OUT: `${dir}/refusal.txt`,
+      });
+      expect(timedRuns(calls)[1]?.slice(0, 3)).toEqual(["n-fallback", "bun,node", "^(?!mem)"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+  test("logs each step's command line so that bash reads it back as the same words", () => {
+    expect.assertions(1);
+    const { calls, log } = fakeRun(["--name=n"], OWN);
+    const line = log.split("\n").find((each) => each.includes(" confirm: bun ")) ?? "";
+    const logged = line.slice(line.indexOf("bun "));
+    // bun and bench/tool/bench.ts first: the fake logs the words after them
+    const read = bash(String.raw`eval "set -- $1"; printf "%s\n" "$@"`, [logged], {}).split("\n");
+    const confirm = calls.find((words) => words.includes("--mode=confirm"));
+    expect<string[] | undefined>(read.slice(2, -1)).toEqual(confirm);
+  });
+  test("refuses a --cases regex the tool cannot compile", () => {
+    expect.assertions(1);
+    expect(fakeRun(["--name=n", "--cases=("], OWN).code).toBe(2);
   });
 });

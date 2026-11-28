@@ -6,6 +6,7 @@
 //       [--no-prelude]   (bundles without the suite's app-state prelude)
 //       [--perf]   (hosts' clock, energy per round)
 //       [--capped]   (a frequency cap or boost off, declared)
+//       [--per-round=median|min]   (a process's per-round value, recorded: README "Reading a report")
 //   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:1%|case:3%[@p75]]
 //       [--budget=20m] [--from=<record or dir>…] [--no-aa]   (plans the A/A twin `run` adds)
 //   bun bench/tool/bench.ts report <run.json> [--base=<column>] [--pick=create:create4,…] [--cases]
@@ -65,7 +66,7 @@ import type { Mode, RunRecord } from "./record.ts";
 import { analyse, checkLine, render } from "./report.ts";
 import { run } from "./run.ts";
 import { size } from "./size.ts";
-import { MIN_ROUNDS } from "./stats.ts";
+import { MIN_ROUNDS, type PerRound } from "./stats.ts";
 import { loadSuite, type Suite, variantOf } from "./suite.ts";
 import { subreaper } from "./tree.ts";
 
@@ -96,6 +97,7 @@ const KNOWN: Record<string, string[]> = {
     "no-prelude",
     "perf",
     "capped",
+    "per-round",
   ],
   plan: ["engines", "cases", "target", "budget", "from", "no-aa"],
   report: ["base", "pick", "cases"],
@@ -298,13 +300,14 @@ const seedOption = (name: string): number => {
   return seed;
 };
 
-/** run's mode, budget, minifier, rounds and seed, checked. */
+/** run's mode, budget, minifier, rounds, seed and per-round value, checked. */
 const runSettings = (): {
   mode: Mode;
   budgetS: number;
   minify: Minify;
   rounds: number;
   seed: number;
+  perRound: PerRound;
 } => {
   const mode = option("mode");
   if (mode !== "smoke" && mode !== "screen" && mode !== "confirm")
@@ -322,7 +325,16 @@ const runSettings = (): {
   if (!Number.isInteger(rounds) || rounds < 1) fail("--rounds: a positive integer");
   if (mode !== "smoke" && rounds < MIN_ROUNDS)
     fail(`--rounds: at least ${MIN_ROUNDS} in a timed run, the fewest for any \`*\``);
-  return { mode, budgetS, minify: minify as Minify, rounds, seed: seedOption("seed") };
+  const perRound = option("per-round") ?? "median";
+  if (perRound !== "median" && perRound !== "min") fail("--per-round: median or min");
+  return {
+    mode,
+    budgetS,
+    minify: minify as Minify,
+    rounds,
+    seed: seedOption("seed"),
+    perRound: perRound as PerRound,
+  };
 };
 
 const runCommand = (
@@ -332,7 +344,7 @@ const runCommand = (
   root: string,
 ): Promise<number> => {
   const weight = option("weight");
-  const { mode, budgetS, minify, rounds, seed } = runSettings();
+  const { mode, budgetS, minify, rounds, seed, perRound } = runSettings();
   const listed = given.length > 0 ? [...given] : [...suite.defaults.columns];
   const [base] = listed;
   if (variantOf(base) !== base) fail(`The base column ${base} has a ~tag`);
@@ -356,6 +368,7 @@ const runCommand = (
     root,
     schedStart,
     seed,
+    perRound,
     prelude: !flag("no-prelude"),
     ...scopeOptions(),
     ...(weight !== undefined && { weight }),
