@@ -616,15 +616,29 @@ const machineLines = (run: RunRecord): string[] => {
     if (!shown.has(meta.treatment ?? "")) shown.set(meta.treatment ?? "", slices(meta));
   return [
     `machine per round: governor ${first.governor}, EPP ${first.epp}, boost ${first.boost}, max ${first.maxKHz} kHz (cap ratio ${first.capRatio ?? "?"})${changes.length === 0 ? ", unchanged" : `; CHANGED ${changes.join("; ")}`}${memory.length === 0 ? "" : `; ${memory.join(", ")}`}`,
-    `slices at round ends (weight, cpu.idle, CPUs): ${[...shown].map(([arm, text]) => (arm === "" ? text : `${arm}: ${text}`)).join(" | ")}`,
+    // None read (no user manager, as in a cloud container): no line
+    ...([...shown.values()].every((text) => text === "")
+      ? []
+      : [
+          `slices at round ends (weight, cpu.idle, CPUs): ${[...shown].map(([arm, text]) => (arm === "" ? text : `${arm}: ${text}`)).join(" | ")}`,
+        ]),
   ];
 };
 
+/** Tree accounting's line: what it lacks and its reads (none for a run in its systemd scope). */
+const accountingLines = ({ accounting, treeReads: reads }: RunRecord): string[] =>
+  accounting === "tree"
+    ? [
+        `accounting: the run's process tree (BENCH_ACCOUNTING=tree: no systemd scope, so no memory cap and no CPU pressure)${reads === undefined ? "" : `; ${reads.reads} reads, ${reads.retried} read again, ${reads.inconsistent} still inconsistent after ${reads.tries} tries, ${reads.backwards} went backwards`}`,
+      ]
+    : [];
+
 /**
- * The run's noise lines: preflight warnings, leftovers cleared, burst redos, the gate, an older
- * record's yield treatments, --weight, the machine per round, and --perf's reach.
+ * The run's noise lines: tree accounting's, preflight warnings, leftovers cleared, burst redos, the
+ * gate, an older record's yield treatments, --weight, the machine per round, and --perf's reach.
  */
 export const noiseLines = (run: RunRecord): string[] => [
+  ...accountingLines(run),
   ...preflightLines(run),
   ...redoLines(run),
   ...gateLines(run),

@@ -5,8 +5,11 @@
 //   (so its CPU use can be told from everyone else's) in the bench's own top-level slice, and the
 //   orchestrator is named bench-bun (no ananicy-cpp rule matches it). A SIGINT or SIGTERM to the
 //   CLI reaches the run as a SIGTERM. Every locked command first stops the other scopes in that
-//   slice, a killed command's leftovers (`stopOtherScopes`); a run can set the slice's CPU weight
-//   (`setSliceWeight`, --weight).
+//   slice, a killed command's leftovers (`stopLeftovers`); a run can set the slice's CPU weight
+//   (`setSliceWeight`, --weight). Tree accounting (config.ts BENCH_ACCOUNTING=tree: no scope can be
+//   made) drops systemd-run: the run's CPU is its process tree's (tree.ts), its processes are its
+//   descendants, and a killed command's leftovers are the processes carrying the lock's marker and
+//   their descendants.
 // - `bins`: the bench-bun, bench-node and bench-podman symlinks (and bench-firefox, `link`) every
 //   host, check launch and container client starts through.
 // - `idleCheck`: two rules (no benchmark-like process outside this run; at most a threshold of
@@ -40,8 +43,9 @@ import {
 import { cpus } from "node:os";
 import { dirname } from "node:path";
 import { sha } from "./bundle.ts";
-import { BENCH_SLICE, BIN, BUSY_MAX, LOCK, LOCK_VAR, MEMORY_MAX, TOOL } from "./config.ts";
+import { BENCH_SLICE, BIN, BUSY_MAX, BY_TREE, LOCK, LOCK_VAR, MEMORY_MAX, TOOL } from "./config.ts";
 import { cpuListText, managerDir, sliceState, statField } from "./machine.ts";
+import { treeUs } from "./tree.ts";
 
 /**
  * BIN/<hash of the executable's path>/bench-<name> -> the real executable `found`, made when
@@ -103,40 +107,53 @@ export interface Scope {
 }
 
 /**
- * Runs `bench.ts <args>` again under the lock in its own scope in BENCH_SLICE; resolves to its exit
- * code. `flock -F` execs systemd-run, which execs `timeout`: the child is the run's `timeout`,
- * which puts itself in a process group of its own, so a terminal's Ctrl-C reaches only this CLI
- * (and a waiting flock). The first SIGINT or SIGTERM is passed on as a SIGTERM, which `timeout`
- * hands to the run: it stops and resets itself while this CLI waits; a second one leaves at once.
+ * The locked command line: `flock -F LOCK`, then (systemd accounting) `systemd-run --user --scope`
+ * in BENCH_SLICE with the memory cap and --pin's AllowedCPUs, then `timeout` and `bun bench.ts
+ * <args>`. Tree accounting has no scope, so no cap or pin (bench.ts refuses --mem and --pin).
+ */
+export const lockArgv = (tree: boolean, scope: Scope, bun: string, args: string[]): string[] => [
+  "flock",
+  "-F",
+  LOCK,
+  ...(tree
+    ? []
+    : [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "-q",
+        `--slice=${BENCH_SLICE}`,
+        ...[
+          `MemoryMax=${scope.mem ?? MEMORY_MAX}`,
+          "MemorySwapMax=0",
+          ...(scope.pin === undefined ? [] : [`AllowedCPUs=${scope.pin}`]),
+        ].flatMap((property) => ["-p", property]),
+        "--",
+      ]),
+  "timeout",
+  "-k",
+  "10",
+  String(Math.ceil(scope.limitS)),
+  bun,
+  `${TOOL}/bench.ts`,
+  ...args,
+];
+
+/**
+ * Runs `bench.ts <args>` again under the lock (`lockArgv`); resolves to its exit code. `flock -F`
+ * execs systemd-run (none in tree accounting), which execs `timeout`: the child is the run's
+ * `timeout`, which puts itself in a process group of its own, so a terminal's Ctrl-C reaches only
+ * this CLI (and a waiting flock). The first SIGINT or SIGTERM is passed on as a SIGTERM, which
+ * `timeout` hands to the run: it stops and resets itself while this CLI waits; a second one leaves
+ * at once.
  */
 export const underLock = async (args: string[], scope: Scope): Promise<number> => {
+  // First: its links make LOCK's directory, without which the probe fails as if the lock were held
+  const { bun } = bins();
   const busy = Bun.spawnSync(["flock", "-n", LOCK, "true"]).exitCode !== 0;
   // oxlint-disable-next-line no-console -- the one message while it waits
   if (busy) console.error(`waiting for ${LOCK} (another benchmark holds it) …`);
-  const properties = [
-    `MemoryMax=${scope.mem ?? MEMORY_MAX}`,
-    "MemorySwapMax=0",
-    ...(scope.pin === undefined ? [] : [`AllowedCPUs=${scope.pin}`]),
-  ].flatMap((property) => ["-p", property]);
-  const argv = [
-    "flock",
-    "-F",
-    LOCK,
-    "systemd-run",
-    "--user",
-    "--scope",
-    "-q",
-    `--slice=${BENCH_SLICE}`,
-    ...properties,
-    "--",
-    "timeout",
-    "-k",
-    "10",
-    String(Math.ceil(scope.limitS)),
-    bins().bun,
-    `${TOOL}/bench.ts`,
-    ...args,
-  ];
+  const argv = lockArgv(BY_TREE, scope, bun, args);
   const child = Bun.spawn(argv, {
     stdio: ["inherit", "inherit", "inherit"],
     env: { ...process.env, [LOCK_VAR]: LOCK },
@@ -173,11 +190,11 @@ const readText = (path: string): string | undefined => {
 };
 
 /**
- * Under the lock: stops every other scope in the bench slice (only a lock holder starts one there,
- * so they are killed commands' leftovers, whose processes would read as another benchmark); what
- * it stopped.
+ * Under the lock (systemd accounting's `stopLeftovers`): stops every other scope in the bench slice
+ * (only a lock holder starts one there, so they are killed commands' leftovers, whose processes
+ * would read as another benchmark); what it stopped.
  */
-export const stopOtherScopes = (manager = managerDir()): string[] => {
+const stopOtherScopes = (manager = managerDir()): string[] => {
   const dir = `${manager}/${BENCH_SLICE}`;
   const own = (readText("/proc/self/cgroup") ?? "").split("/").at(-1);
   let scopes: string[];
@@ -227,6 +244,8 @@ export interface Proc {
   pid: number;
   ppid: number;
   comm: string;
+  /** R, S, D, Z (a zombie: exited, not reaped yet), … */
+  state: string;
   nice: number;
   policy: number;
 }
@@ -241,6 +260,7 @@ const readStat = (path: string, id: number): Proc | undefined => {
       pid: id,
       ppid: Number(fields[1]),
       comm: stat.slice(stat.indexOf("(") + 1, close),
+      state: fields[0],
       nice: Number(fields[16]),
       policy: Number(fields[38]),
     };
@@ -312,16 +332,20 @@ const cgroupOf = (pid: number | "self"): string | undefined => {
     return undefined;
   }
 };
+/** This run's scope's cgroup dir; none in tree accounting (every process can read `0::/` there). */
 const cgroupDir = (): string | undefined => {
+  if (BY_TREE) return undefined;
   const path = readFileSync("/proc/self/cgroup", "utf8").trim().split("::").at(1);
   return path === undefined ? undefined : `/sys/fs/cgroup${path}`;
 };
 /**
  * The processes in this run's scope: its own, its containers' (podman --cgroups=disabled keeps
  * conmon and the container's processes there, though their parent is systemd --user), and those
- * its processes left behind (Chromium's crash handler, daemonized out of its tree).
+ * its processes left behind (Chromium's crash handler, daemonized out of its tree). Tree
+ * accounting: its descendants (it adopts their orphans: tree.ts `subreaper`).
  */
 const scopePids = (): Set<number> => {
+  if (BY_TREE) return descendantsOf(allProcs(), [process.pid]);
   const dir = cgroupDir();
   try {
     return new Set(
@@ -363,9 +387,11 @@ export const armTree = (
 
 /**
  * This run's processes among `procs` and whose each is: an arm's (its roots' armTree), or the
- * run's own ("": `self` and its other descendants). Not every process in its scope: the crash
- * handler a Chromium arm left there runs SCHED_IDLE under ananicy-cpp's rule for it, and it only
- * waits for a crash.
+ * run's own ("": `self` and its other descendants). Not every process in its scope or tree: the
+ * crash handler a Chromium arm left there (tree accounting adopts it) runs SCHED_IDLE under
+ * ananicy-cpp's rule for it, and it only waits for a crash; a zombie (in either accounting; in
+ * tree accounting each adopted orphan that exited) runs nothing. Neither has children to leave out
+ * with it.
  */
 export const ownersOf = (
   procs: readonly Proc[],
@@ -374,11 +400,14 @@ export const ownersOf = (
   scope: ReadonlySet<number>,
   arms: Readonly<Record<string, readonly number[]>>,
 ): Map<number, string> => {
+  const running = procs.filter(
+    ({ comm, state }) => state !== "Z" && !comm.startsWith("chrome_crashpad"),
+  );
   const owners = new Map<number, string>();
   for (const [arm, roots] of Object.entries(arms))
-    for (const pid of armTree(procs, self, stop, scope, roots))
+    for (const pid of armTree(running, self, stop, scope, roots))
       if (!owners.has(pid)) owners.set(pid, arm);
-  for (const pid of descendantsOf(procs, [self])) if (!owners.has(pid)) owners.set(pid, "");
+  for (const pid of descendantsOf(running, [self])) if (!owners.has(pid)) owners.set(pid, "");
   return owners;
 };
 
@@ -512,7 +541,63 @@ export const foreignBenches = (): string[] => {
     procs,
     new Set([...ancestors, ...descendants]),
     cmdline,
-    (pid) => cgroupOf(pid) === mine,
+    // Tree accounting: the run is its descendants, skipped already
+    (pid) => !BY_TREE && cgroupOf(pid) === mine,
+  );
+};
+
+/** The lock's marker in a process's environment (`\0`-framed, as `environOf` gives it). */
+const MARKER = `\0${LOCK_VAR}=${LOCK}\0`;
+/** A process's environment at its exec, `\0` before each entry and after the last ("" unread). */
+const environOf = (pid: number): string => {
+  try {
+    return `\0${readFileSync(`/proc/${pid}/environ`, "utf8")}`;
+  } catch {
+    return "";
+  }
+};
+
+/**
+ * Tree accounting's leftovers among `procs`: those whose environment (`environOf`) holds the
+ * lock's marker (every process a locked command starts inherits it: `underLock`, config.ts
+ * HOST_ENV) and their descendants (a Chromium zygote's children can lose it: its setproctitle
+ * reuses the environment's memory; likely), less `skip` (this command's ancestors and descendants),
+ * zombies, and a queued peer's waiting flock (it has no child yet). Under the lock no other holder
+ * runs, so they are what a killed command left (its processes, reparented out of its tree).
+ */
+export const leftoversIn = (
+  procs: readonly Proc[],
+  skip: ReadonlySet<number>,
+  environ: (pid: number) => string,
+): Proc[] => {
+  const parents = new Set(procs.map(({ ppid }) => ppid));
+  const spared = ({ pid, comm, state }: Proc): boolean =>
+    skip.has(pid) || state === "Z" || (comm === "flock" && !parents.has(pid));
+  const marked = procs.filter((proc) => !spared(proc) && environ(proc.pid).includes(MARKER));
+  const left = descendantsOf(
+    procs,
+    marked.map(({ pid }) => pid),
+  );
+  return procs.filter((proc) => left.has(proc.pid) && !spared(proc));
+};
+
+/**
+ * Under the lock: a killed command's leftovers stopped (systemd accounting: the other scopes in
+ * the bench slice; tree accounting: `leftoversIn`, SIGKILLed), what it stopped.
+ */
+export const stopLeftovers = (): string[] => {
+  if (!BY_TREE) return stopOtherScopes();
+  const procs = allProcs();
+  const { ancestors, descendants } = family(procs);
+  return leftoversIn(procs, new Set([...ancestors, ...descendants]), environOf).map(
+    ({ pid, comm }) => {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        return `${pid} ${comm}, a killed command's leftover, gone before its SIGKILL`;
+      }
+      return `killed ${pid} ${comm}, a killed command's leftover (it or an ancestor carried ${LOCK_VAR})`;
+    },
   );
 };
 
@@ -608,7 +693,7 @@ export interface SchedCount {
   idle: number;
   /**
    * How many sit outside this process's cgroup: their CPU counts as others' load, and a
-   * container's would read as another run's browser.
+   * container's would read as another run's browser (tree accounting: none, by construction).
    */
   outsideScope: number;
 }
@@ -628,14 +713,19 @@ export const schedOf = (
   arms: Readonly<Record<string, readonly number[]>> = {},
 ): SchedCount & { arms: Record<string, SchedCount> } => {
   const procs = allProcs();
-  const mine = cgroupOf("self");
+  // Tree accounting: every process of the run is in its tree, so none is outside
+  const mine = BY_TREE ? "" : cgroupOf("self");
+  const groupOf = (pid: number): string | undefined => {
+    if (!BY_TREE) return cgroupOf(pid);
+    return readProc(pid) === undefined ? undefined : "";
+  };
   const owners = ownersOf(procs, process.pid, ancestorsOf(), scopePids(), arms);
   const all = counted();
   const byArm = new Map<string, ReturnType<typeof counted>>();
   // A process gone since the listing (a closed page's content process) is neither in nor out
   const live = procs.flatMap((proc) => {
     const owner = owners.get(proc.pid);
-    const group = owner === undefined ? undefined : cgroupOf(proc.pid);
+    const group = owner === undefined ? undefined : groupOf(proc.pid);
     return owner === undefined || group === undefined ? [] : [{ proc, owner, group }];
   });
   for (const { proc, owner, group } of live) {
@@ -697,9 +787,9 @@ export interface Counters {
   steal: number;
   /** How many CPUs were counted (watchCpus; absent: all). */
   threads?: number;
-  /** The scope's CPU time, µs (cpu.stat usage_usec). */
+  /** The scope's CPU time, µs (cpu.stat usage_usec; tree accounting: tree.ts `treeUs`). */
   scopeUs: number;
-  /** The scope's CPU pressure "some" total, µs. */
+  /** The scope's CPU pressure "some" total, µs (NaN in tree accounting). */
   pressureUs: number;
 }
 
@@ -747,15 +837,40 @@ export const watchCpus = (run?: readonly number[]): void => {
   watched = run === undefined ? undefined : { set: new Set(run), text: cpuListText(run) };
 };
 
+/** The machine's ticks (`cpuTicks`) and when they were read. */
+export type MachineTicks = Pick<Counters, "at" | "busy" | "total" | "steal">;
+const machineTicks = (): MachineTicks => ({
+  ...cpuTicks(readFileSync("/proc/stat", "utf8"), watched?.set),
+  at: performance.now(),
+});
+
+/**
+ * Tree accounting's reading: own CPU from `tree` (tree.ts `treeUs`), with `machine` read between
+ * the tree's two halves (each try reads it again; the last try's stands).
+ */
+export const treeCounters = (
+  tree: (between: () => void) => number,
+  machine: () => MachineTicks,
+): MachineTicks & { scopeUs: number } => {
+  // Replaced on every try: treeRead calls `between` on each
+  let ticks: MachineTicks = { at: Number.NaN, busy: 0, total: 0, steal: 0 };
+  const scopeUs = tree(() => {
+    ticks = machine();
+  });
+  return { ...ticks, scopeUs };
+};
+
 const counters = (scope: string | undefined): Counters => {
-  const { busy, total, steal } = cpuTicks(readFileSync("/proc/stat", "utf8"), watched?.set);
+  const read = BY_TREE
+    ? treeCounters(treeUs, machineTicks)
+    : {
+        ...machineTicks(),
+        scopeUs:
+          scope === undefined ? 0 : readNumber(`${scope}/cpu.stat`, /usage_usec (?<value>\d+)/u),
+      };
   return {
-    at: performance.now(),
-    busy,
-    total,
-    steal,
+    ...read,
     ...(watched !== undefined && { threads: watched.set.size }),
-    scopeUs: scope === undefined ? 0 : readNumber(`${scope}/cpu.stat`, /usage_usec (?<value>\d+)/u),
     pressureUs:
       scope === undefined
         ? Number.NaN

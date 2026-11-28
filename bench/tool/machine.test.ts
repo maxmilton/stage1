@@ -241,6 +241,12 @@ describe("preflight", () => {
     const freq = freqState([policy("policy0", { maxKHz: "4000000" })], "1");
     expect(warnings({ freq, capped: true })).toEqual([]);
   });
+  test("warns that tree accounting runs without a memory cap", () => {
+    expect.assertions(1);
+    expect(warnings({ tree: true })).toEqual([
+      'tree accounting (BENCH_ACCOUNTING=tree): no memory cap, so a run that grows takes the machine\'s memory and swap (README "Tree accounting")',
+    ]);
+  });
   test("warns about memory pressure above 0.1% avg10", () => {
     expect.assertions(1);
     expect(warnings({ memPsi10: 0.5 })).toEqual(["memory pressure avg10 0.5%"]);

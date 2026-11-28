@@ -33,6 +33,7 @@ import { type Browser, firefox, type Page, webkit } from "@playwright/test";
 import {
   BROWSER_PATH,
   BROWSER_START_S,
+  BY_TREE,
   HOST_ENV,
   IMAGE_FLAVOR,
   PLAYWRIGHT_IMAGE,
@@ -472,6 +473,8 @@ const podmanSync = (argv: string[]): { stdout: string; error?: string } => {
 };
 
 const tryImage = (client: string): Attempt => {
+  // conmon, rootless podman's processes and the container's own were never checked in the tree
+  if (BY_TREE) return { reason: "BENCH_ACCOUNTING=tree runs no container arm" };
   const { podman } = bins();
   if (podman === undefined) return { reason: "podman not on PATH" };
   const listed = podmanSync([podman, "--cgroup-manager=cgroupfs", "images", "--format", "json"]);
@@ -570,9 +573,12 @@ export const staleContainers = (listed: string, alive: (owner: string) => boolea
 /**
  * Removes owner-labelled containers whose owner process is gone (a run killed before its containers
  * stopped: their browsers would read as another run's and keep every run "not idle"): their ids,
- * or why podman could not list or remove them.
+ * or why podman could not list or remove them. None in tree accounting, which runs no container:
+ * a rootless podman started there would leave its pause process carrying the lock's marker, for
+ * the next command to kill as a leftover (lock.ts `leftoversIn`).
  */
 export const sweepContainers = (): { removed: string[]; error?: string } => {
+  if (BY_TREE) return { removed: [] };
   const { podman } = bins();
   if (podman === undefined) return { removed: [] };
   const podmanArgs = [podman, "--cgroup-manager=cgroupfs"];

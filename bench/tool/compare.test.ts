@@ -2,7 +2,7 @@
 //   cd bench && flock ~/.cache/stage1-bench.lock bun test tool
 
 import { describe, expect, test } from "bun:test";
-import { agree, buildLine, compare, machineLine, setupLine } from "./compare.ts";
+import { accountingLine, agree, buildLine, compare, machineLine, setupLine } from "./compare.ts";
 import type { Check } from "./engines.ts";
 import type { Cell, ProcRecord, RoundMeta, RunRecord } from "./record.ts";
 import type { Paired } from "./stats.ts";
@@ -266,6 +266,29 @@ const pinned = (run: RunRecord, cpus: string): RunRecord => ({
   },
 });
 const BUN: [string, string][] = [["bun", "bun"]];
+
+describe("accountingLine", () => {
+  test("flags records whose runs read their own CPU differently", () => {
+    expect.assertions(1);
+    const tree: RunRecord = { ...record({}), accounting: "tree" };
+    const systemd: RunRecord = { ...record({}), accounting: "systemd" };
+    expect(accountingLine(tree, systemd)[0]).toMatch(
+      /^setup differs: CPU accounting tree \(new\) vs systemd \(old\): /u,
+    );
+  });
+  test("names the scope as the new record's and the tree as the old's", () => {
+    expect.assertions(1);
+    const tree: RunRecord = { ...record({}), accounting: "tree" };
+    const systemd: RunRecord = { ...record({}), accounting: "systemd" };
+    expect(accountingLine(systemd, tree)[0]).toContain(
+      "read from the run's systemd scope in the new record, its process tree in the old",
+    );
+  });
+  test("reads a record without accounting as a systemd scope's", () => {
+    expect.assertions(1);
+    expect(accountingLine({ ...record({}), accounting: "systemd" }, record({}))).toEqual([]);
+  });
+});
 
 describe("setupLine", () => {
   test("flags CPU counts every engine saw differently, with what that moved", () => {

@@ -7,6 +7,9 @@
 # ~/.cache/stage1-bench and Playwright's browser cache (and the installers' temporary files);
 # pushes nothing; prints no environment values. As root with systemd as PID 1 and no user manager,
 # starts user@0.service (stopped at exit, with the runtime directory's unit when that was down).
+# Where `systemd-run --user --scope` still fails (a container without a user manager), the tool runs
+# with BENCH_ACCOUNTING=tree: the run's CPU read from its process tree, without a memory cap
+# (bench/README.md "Tree accounting").
 #
 # Usage: bench/cloud/run.sh [--minutes=N] [--name=NAME] [--seed=N] [--dry-run]
 #   --minutes  the timed run's budget, 1-20 (default 20), filled with as many rounds as fit (the
@@ -23,7 +26,8 @@
 #      case: no `*` possible; or a median case under 6: none on half its cases or more); its .txt
 #      record and the log say which
 #   2  usage
-#   3  the tool cannot run here: a missing tool, no systemd user scope, or bun/node off the pins
+#   3  the tool cannot run here: a missing tool, bun/node off the pins, or (without a systemd
+#      user scope) no subreaper or no other process's CPU clock for tree accounting
 #   4  setup failed: bun install (10 min at most), Playwright's pin unreadable, or the smoke run
 #      (when it fails with the chrome arms, it runs once more with bun and node only)
 #   Every exit after the start (1, 3, 4 included, and a SIGTERM's) writes the tarball; the log's
@@ -80,13 +84,15 @@ cmd_confirm() { echo bun "$T" run store signals klass --mode=confirm "--engines=
 if [ "$DRY" = 1 ]; then
   cat <<EOF
 run.sh --dry-run: name $NAME, timed budget $MINUTES min, from $ROOT
- 1. tools: git flock systemd-run systemctl timeout curl tar sha256sum sha512sum base64
+ 1. tools: git flock timeout curl tar sha256sum sha512sum base64
  2. scope: systemd-run --user --scope -q true; when it fails as root with systemd as PID 1:
     systemctl start user@0.service (stopped again at the end, with user-runtime-dir@0.service when
-    that was down), XDG_RUNTIME_DIR=/run/user/0, retry
+    that was down), XDG_RUNTIME_DIR=/run/user/0, retry; when it still fails, BENCH_ACCOUNTING=tree
+    for every step below (the tool reads the run's CPU from its process tree, without a memory cap)
  3. pins: bun $(cat .bun-version) (.bun-version), node v$(cat .github/.node-version) (.github/.node-version); one off its pin
     is installed into $RT (registry.npmjs.org, nodejs.org; checked against
-    the published sha512/sha256), put first on PATH, and both are checked again
+    the published sha512/sha256), put first on PATH, and both are checked again; tree accounting:
+    the pinned bun checks its subreaper and another process's CPU clock (bench/tool/tree.ts)
  4. packages, under the shared lock: bun install --frozen-lockfile (the root, then bench/), its
     package cache in $BUN_CACHE
  5. Chromium at Playwright's pin in $PWDIR: present (or CHROMIUM set), else
@@ -148,15 +154,15 @@ log "run.sh: name $NAME, timed budget $MINUTES min, commit $(git rev-parse --sho
 
 # ── 1. tools ──
 missing=""
-for t in git flock systemd-run systemctl timeout curl tar sha256sum sha512sum base64; do has "$t" || missing+=" $t"; done
+for t in git flock timeout curl tar sha256sum sha512sum base64; do has "$t" || missing+=" $t"; done
 [ -z "$missing" ] || die 3 "missing tools:$missing"
 
-# ── 2. the tool's scope: systemd-run --user --scope (lock.ts underLock) ──
-scope_ok() { timeout 20 systemd-run --user --scope -q true >/dev/null 2>&1; }
+# ── 2. the tool's scope: systemd-run --user --scope (lock.ts underLock), else tree accounting ──
+scope_ok() { has systemd-run && timeout 20 systemd-run --user --scope -q true >/dev/null 2>&1; }
 uid=$(id -u)
 if ! scope_ok; then
   if [ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$uid" ]; then export XDG_RUNTIME_DIR=/run/user/$uid; fi
-  if ! scope_ok && [ "$uid" = 0 ] && [ "$(cat /proc/1/comm)" = systemd ]; then
+  if ! scope_ok && [ "$uid" = 0 ] && [ "$(cat /proc/1/comm)" = systemd ] && has systemctl; then
     log "no user manager for root: systemctl start user@0.service"
     systemctl is-active -q user-runtime-dir@0.service || RUNTIME_DIR_DOWN=1
     systemctl start user@0.service && STARTED_MANAGER=1
@@ -164,9 +170,13 @@ if ! scope_ok; then
   fi
   [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] \
     && export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
-  scope_ok || die 3 "systemd-run --user --scope fails: the tool cannot take its scope here (facts.sh shows why)"
 fi
-log "scope: systemd-run --user --scope works"
+if scope_ok; then
+  log "scope: systemd-run --user --scope works; BENCH_ACCOUNTING=${BENCH_ACCOUNTING:-systemd}"
+else
+  export BENCH_ACCOUNTING=tree
+  log "no systemd user scope (facts.sh shows why): BENCH_ACCOUNTING=tree, the run's CPU read from its process tree, without a memory cap (bench/README.md \"Tree accounting\")"
+fi
 
 # ── 3. runtimes at the repo's pins ──
 PIN_BUN=$(cat .bun-version) PIN_NODE=v$(cat .github/.node-version)
@@ -218,6 +228,21 @@ hash -r
 [ "$(bun_v)" = "$PIN_BUN" ] && [ "$(node_v)" = "$PIN_NODE" ] \
   || die 3 "runtimes off the pins: bun $(bun_v) (pin $PIN_BUN), node $(node_v) (pin $PIN_NODE)"
 log "bun $(bun --revision) ($(command -v bun)), node $(node --version) ($(command -v node))"
+# tree accounting's own path (tree.ts through bun:ffi), before any install: a subreaper, and another
+# process's CPU clock (pid 1's)
+if [ "${BENCH_ACCOUNTING:-}" = tree ]; then
+  # shellcheck disable=SC2016 # JavaScript
+  tree_err=$(cd / && TREE_TS=$ROOT/bench/tool/tree.ts timeout 60 bun -e '
+    try {
+      const { clockUs, subreaper } = await import(process.env.TREE_TS);
+      subreaper();
+      if (clockUs(1) === undefined) throw new Error("the CPU clock of pid 1 is unreadable");
+    } catch (error) {
+      console.log(error?.message ?? String(error));
+      process.exit(1);
+    }' 2>&1) || die 3 "tree accounting cannot run here: $(tail -n1 <<<"$tree_err")"
+  log "tree accounting: subreaper and another process's CPU clock work"
+fi
 
 # ── 4. packages: the root's, then bench's (README "Commands") ──
 export BUN_INSTALL_CACHE_DIR=$BUN_CACHE

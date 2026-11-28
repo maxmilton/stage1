@@ -381,7 +381,9 @@ export interface PreflightInput {
   scopeCpus: number;
   online: number;
   pin?: string;
-  /** Scopes a killed command left in the bench slice, stopped at this start. */
+  /** Tree accounting (config.ts BENCH_ACCOUNTING=tree): no scope, so no memory cap. */
+  tree?: boolean;
+  /** A killed command's leftovers, stopped at this start (lock.ts `stopLeftovers`). */
   stopped?: readonly string[];
 }
 
@@ -474,6 +476,11 @@ export const preflight = (input: PreflightInput): Preflight[] => {
       ? `the run may use ${input.scopeCpus} of ${input.online} CPUs${input.pin === undefined ? " (a restricted parent slice or CPU affinity)" : ` (--pin=${input.pin})`}: the engines see ${input.scopeCpus}, so their JIT and GC thread pools shrink`
       : `the run may use all ${input.online} CPUs`,
   );
+  if (input.tree)
+    add(
+      true,
+      'tree accounting (BENCH_ACCOUNTING=tree): no memory cap, so a run that grows takes the machine\'s memory and swap (README "Tree accounting")',
+    );
   for (const text of input.stopped ?? []) add(true, text);
   return lines.toSorted(
     (left, right) => Number(right.level === "warn") - Number(left.level === "warn"),

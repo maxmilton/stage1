@@ -511,7 +511,7 @@ describe("benchLikeIn", () => {
   };
   const found = (procs: { pid: number; ppid: number; comm: string }[]): string[] =>
     benchLikeIn(
-      procs.map((entry) => ({ ...entry, nice: 0, policy: 0 })),
+      procs.map((entry) => ({ ...entry, state: "S", nice: 0, policy: 0 })),
       new Set(),
       (pid) => ARGS[pid] ?? "",
       () => false,
@@ -531,8 +531,8 @@ describe("benchLikeIn", () => {
     expect.assertions(1);
     const queued = `flock -w 1200 ${LOCK} bash -c cmp /x/.cache/ms-playwright/chromium-1/chrome /y`;
     const procs = [
-      { pid: 12, ppid: 1, comm: "bash", nice: 0, policy: 0 },
-      { pid: 13, ppid: 12, comm: "flock", nice: 0, policy: 0 },
+      { pid: 12, ppid: 1, comm: "bash", state: "S", nice: 0, policy: 0 },
+      { pid: 13, ppid: 12, comm: "flock", state: "S", nice: 0, policy: 0 },
     ];
     expect(
       benchLikeIn(
@@ -562,12 +562,12 @@ describe("benchLikeIn (containers)", () => {
     41: "/usr/bin/conmon --api-version 1 -c 9a1b -u 9a1b -n eager_lovelace",
   };
   const PROCS = [
-    { pid: 30, ppid: 1, comm: "bench-podman", nice: 0, policy: 0 },
-    { pid: 31, ppid: 1, comm: "conmon", nice: 0, policy: 0 },
-    { pid: 32, ppid: 31, comm: "node-MainThread", nice: 0, policy: 0 },
-    { pid: 33, ppid: 32, comm: "MiniBrowser", nice: 0, policy: 0 },
-    { pid: 40, ppid: 1, comm: "podman", nice: 0, policy: 0 },
-    { pid: 41, ppid: 1, comm: "conmon", nice: 0, policy: 0 },
+    { pid: 30, ppid: 1, comm: "bench-podman", state: "S", nice: 0, policy: 0 },
+    { pid: 31, ppid: 1, comm: "conmon", state: "S", nice: 0, policy: 0 },
+    { pid: 32, ppid: 31, comm: "node-MainThread", state: "S", nice: 0, policy: 0 },
+    { pid: 33, ppid: 32, comm: "MiniBrowser", state: "S", nice: 0, policy: 0 },
+    { pid: 40, ppid: 1, comm: "podman", state: "S", nice: 0, policy: 0 },
+    { pid: 41, ppid: 1, comm: "conmon", state: "S", nice: 0, policy: 0 },
   ];
   const found = (pids: number[], inScope: (pid: number) => boolean): string[] =>
     benchLikeIn(
@@ -617,6 +617,7 @@ const RUN: Proc[] = [
   pid: Number(pid),
   ppid: Number(ppid),
   comm: String(comm),
+  state: "S",
   nice: 0,
   policy: 0,
 }));
@@ -655,6 +656,24 @@ describe("ownersOf", () => {
   test("gives the run's other descendants to the run itself", () => {
     expect.assertions(1);
     expect(ownersOf(RUN, SELF, ANCESTORS, SCOPE, ARMS).get(13)).toBe("");
+  });
+  // Regression: tree accounting adopts the crash handler (SCHED_IDLE), which failed a smoke run
+  test("leaves out a crash handler the run adopted", () => {
+    expect.assertions(1);
+    const adopted = {
+      pid: 23,
+      ppid: SELF,
+      comm: "chrome_crashpad",
+      state: "S",
+      nice: 0,
+      policy: 5,
+    };
+    expect(ownersOf([...RUN, adopted], SELF, ANCESTORS, SCOPE, ARMS).has(23)).toBe(false);
+  });
+  test("leaves out a zombie of the run's", () => {
+    expect.assertions(1);
+    const zombie = { pid: 24, ppid: SELF, comm: "chrome", state: "Z", nice: 0, policy: 0 };
+    expect(ownersOf([...RUN, zombie], SELF, ANCESTORS, SCOPE, ARMS).has(24)).toBe(false);
   });
 });
 
@@ -2068,6 +2087,14 @@ describe("noiseLines", () => {
       "burst redos (on, after the gate): 1 (round 2 bun read); 1 did not count (a redo process failed: the first pass stands): round 2 bun read",
     );
   });
+  test("say a run read in its process tree had no memory cap, with its reads", () => {
+    expect.assertions(1);
+    // 2, not today's TREE_TRIES: the line gives the record's own
+    const reads = { tries: 2, reads: 900, retried: 40, inconsistent: 0, backwards: 0 };
+    expect(noiseLines(noiseRecord({ accounting: "tree", treeReads: reads }))).toContain(
+      "accounting: the run's process tree (BENCH_ACCOUNTING=tree: no systemd scope, so no memory cap and no CPU pressure); 900 reads, 40 read again, 0 still inconsistent after 2 tries, 0 went backwards",
+    );
+  });
   test("give the bench slice's --weight", () => {
     expect.assertions(1);
     expect(noiseLines(noiseRecord({ weight: "200" }))).toContain(
@@ -2161,6 +2188,19 @@ describe("noiseLines", () => {
     expect(noiseLines(run).find((line) => line.startsWith("machine"))).toContain(
       "CHANGED round 2: boost 1 / 1 -> 0 / 0",
     );
+  });
+  test("give the slices at round ends only when the run read one", () => {
+    expect.assertions(1);
+    const lines = [{ "app.slice": { weight: "100" } }, {}].map((slices) => {
+      const machine = { governor: "performance", epp: "-", boost: "-", maxKHz: "-", slices };
+      return noiseLines(noiseRecord({ roundsMeta: [meta(0, { machine })] })).filter((line) =>
+        line.startsWith("slices at round ends"),
+      );
+    });
+    expect(lines).toEqual([
+      ["slices at round ends (weight, cpu.idle, CPUs): app.slice w100 i? ?"],
+      [],
+    ]);
   });
 });
 

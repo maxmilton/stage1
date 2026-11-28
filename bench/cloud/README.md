@@ -5,15 +5,19 @@ runner, a small VM. Such a machine is small (a cloud session's VM is about 4 vCP
 disk), its neighbours are invisible, and its time is limited, so a run there needs the checks of
 bench/README.md "Small machines" and one more step: getting the records back.
 
-- `facts.sh`: what the machine offers the tool, read without root in 1–2 min: OS,
-  virtualization, CPUs and SMT, the clocksource, the CPUs a process may use, cgroups and the
-  controllers the user manager delegates, whether `systemd-run --user --scope` works (the tool
-  needs it), PSI, memory, disk, bun and node against the repo's pins, the hosts the install needs,
-  Playwright's Chromium, and 60 s of load from others in the tool's 100-ms windows (the share over
-  its loud and clean thresholds for this CPU count), with steal. It prints a report and
-  writes `facts.txt` and `facts.json` to bench/records/ (`--out=DIR` elsewhere). It prints no
-  environment values (a fixed list of variables by name only) and changes nothing.
-- `run.sh`: the runner. From the checkout it sits in: tools, the scope, bun and node at the pins
+- `facts.sh`: what the machine offers the tool, read without root in 1–2 min: OS, virtualization,
+  CPUs and SMT, the clocksource, the CPUs a process may use, cgroups and the controllers the user
+  manager delegates, whether `systemd-run --user --scope` works, and else whether tree accounting
+  can (a subreaper, another process's CPU clock, through python3 and through the tool's own tree.ts
+  with the bun on PATH: bench/README.md "Tree accounting"), PSI, memory, swap and `/dev/shm`, disk,
+  bun and node against the repo's pins, the hosts the install needs, Playwright's Chromium and
+  whether its browsers directory is writable, and 60 s of load from others in the tool's 100-ms
+  windows (the share over its loud and clean thresholds for this CPU count), with steal. It prints a
+  report and writes `facts.txt` and `facts.json` to bench/records/ (`--out=DIR` elsewhere). It
+  prints no environment values (a fixed list of variables by name only) and changes nothing.
+- `run.sh`: the runner. From the checkout it sits in: tools, the scope (where `systemd-run --user
+  --scope` fails, `BENCH_ACCOUNTING=tree` for every step: the run's CPU from its process tree, no
+  memory cap; checked with the pinned bun, else exit 3), bun and node at the pins
   (`.bun-version`, `.github/.node-version`), `bun install` (the root, then bench/), Chromium at
   Playwright's pin, then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
   `run store signals klass --mode=confirm`, with its A/A twin, filling `--minutes` (default 20,
@@ -166,10 +170,17 @@ and size, not equal marks.
 
 ## Unverified on a cloud VM
 
-What `facts.sh` is there to settle on the first session: whether a systemd user manager runs or can
-be started (no scope, no run: exit 3), whether cpuset and memory are delegated, the CPUs and SMT
-siblings a session gets and whether they differ between sessions, the clocksource, steal and the
-load from others at rest (the agent's own included: over the clean threshold, 0.25 cores on 4
-vCPUs, it would stop every run `busy`), whether `bun install` works behind the session's proxy
-(the docs name bun as a package manager with proxy problems), and whether `unzip` is installed.
-Whether the VM pauses while a background command runs is left to `run.sh`'s clock line.
+The first session (2026-11-27) settled some of it: no systemd user manager, no D-Bus and a tmpfs at
+`/sys/fs/cgroup` without controllers (the kit stopped there at once; `run.sh` now runs tree
+accounting instead), 4 vCPUs (Xeon at 2.1 GHz, one thread per core), the tsc clocksource, steal
+0.02% and 0.012 cores of load from others at rest, `unzip` present, `cdn.playwright.dev` blocked.
+Still for `facts.sh` and `run.sh` to settle: whether tree accounting's subreaper (`prctl`) and other
+processes' CPU clocks work on that kernel (a refused `prctl` stops every locked command; unreadable
+clocks would leave every cell unclean, `treeReads.inconsistent` close to `reads`; `run.sh` stops at
+exit 3 on either), whether `PLAYWRIGHT_BROWSERS_PATH` (set there, holding only another Chromium
+revision) is writable for the Chrome for Testing download, the size of `/dev/shm` (Chromium ran with
+podman's 64 MB in a local mirror), whether the CPUs and SMT siblings differ between sessions, the
+agent's own load while it waits (over the clean threshold, 0.25 cores on 4 vCPUs, it would stop
+every run `busy`), and whether `bun install` works behind the session's proxy (the docs name bun as
+a package manager with proxy problems). Whether the VM pauses while a background command runs is
+left to `run.sh`'s clock line.

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # What this machine offers bench/tool (bench/README.md "Small machines"), read without root in
 # 1-2 min: OS, virtualization, CPUs, the clocksource, cgroups and the user manager's controllers,
-# whether the tool can take its scope (systemd-run --user --scope), PSI, memory, disk, runtimes
-# against the repo's pins, the hosts the install needs, Playwright's Chromium, and 60 s of load
-# from others in the tool's own 100-ms windows (with steal). Prints a short report; writes it to facts.txt and as
-# flat JSON to facts.json. Changes nothing else (two transient scopes run `true`). Prints no
-# environment values: a fixed list of variables by name only.
+# whether the tool can take its scope (systemd-run --user --scope), else what its tree accounting
+# needs (a subreaper, another process's CPU clock), PSI, memory and /dev/shm, disk, runtimes
+# against the repo's pins, the hosts the install needs, Playwright's Chromium and whether its
+# browsers directory is writable, and 60 s of load from others in the tool's own 100-ms windows
+# (with steal). Prints a short report; writes it to facts.txt and as flat JSON to facts.json.
+# Changes nothing else (two transient scopes run `true`; a python3 and a bun make themselves
+# subreapers). Prints no environment values: a fixed list of variables by name only.
 # Usage: bench/cloud/facts.sh [--out=DIR]   (default: bench/records/ of its checkout, else .)
 set -uo pipefail
 export LC_ALL=C
@@ -142,6 +144,49 @@ if [ "$scope" != ok ] && [ "$uid" = 0 ] && [ "$pid1" = systemd ]; then
   put scope_hint "root with systemd as PID 1: run.sh starts user@0.service"
   say "  root with systemd as PID 1: run.sh starts user@0.service and retries"
 fi
+# without a scope, run.sh sets BENCH_ACCOUNTING=tree: the run becomes its descendants' subreaper
+# (prctl) and reads each one's CPU clock (here pid 1's: another process's), as tree.ts does; python3
+# says why one fails (errno)
+tree_try() {
+  local out
+  has python3 || { printf 'unchecked (no python3); unchecked'; return; }
+  out=$(python3 -I -c 'import ctypes, os, time
+libc = ctypes.CDLL(None, use_errno=True)
+one, zero = ctypes.c_ulong(1), ctypes.c_ulong(0)
+sub = "ok" if libc.prctl(36, one, zero, zero, zero) == 0 else "fails: " + os.strerror(ctypes.get_errno())
+try:
+    time.clock_gettime(-8 * 1 - 6)  # MAKE_PROCESS_CPUCLOCK(1, CPUCLOCK_SCHED)
+    clock = "ok"
+except OSError as error:
+    clock = "fails: " + str(error.strerror)
+print(sub + "; " + clock)' 2>&1 | tail -n1 | cut -c1-160)
+  # a traceback's last line is its error: no field of its own
+  case $out in
+    *"; "*) printf '%s' "$out" ;;
+    *) printf 'unchecked (python3: %s); unchecked' "$out" ;;
+  esac
+}
+# the same through the tool's own path: tree.ts (bun:ffi, libc.so.6) with the bun on PATH
+tree_bun() {
+  has bun && [ -n "$ROOT" ] || { printf 'unchecked (no bun, or no checkout)'; return; }
+  # shellcheck disable=SC2016 # JavaScript
+  (cd / && TREE_TS=$ROOT/bench/tool/tree.ts timeout 60 bun -e '
+    try {
+      const { clockUs, subreaper } = await import(process.env.TREE_TS);
+      subreaper();
+      console.log(clockUs(1) === undefined ? "fails: the CPU clock of pid 1 is unreadable" : "ok");
+    } catch (error) {
+      console.log(`fails: ${error?.message ?? error}`);
+    }' 2>&1) | tail -n1 | cut -c1-160
+}
+tree=$(tree_try)
+tree_ts=$(tree_bun)
+zombies=$(cat /proc/[0-9]*/status 2>/dev/null | grep -c '^State:[[:space:]]*Z')
+put tree_subreaper "${tree%%; *}"
+put tree_cpu_clock "${tree#*; }"
+put tree_ts "$tree_ts"
+num zombies "$zombies"
+say "tree accounting (without a scope): subreaper ${tree%%; *}; another process's CPU clock ${tree#*; }; both through tree.ts (bun $(bun --version 2>/dev/null || printf none)) $tree_ts; zombies now $zombies"
 
 psi=$(sed -n 's/^some avg10=\([0-9.]*\) .*/\1/p' /proc/pressure/cpu 2>/dev/null)
 put psi_cpu_some_avg10 "${psi:-unavailable}"
@@ -152,10 +197,12 @@ say "PSI: cpu some avg10 ${psi:-unavailable}; in this cgroup: $(yn test -r "/sys
 mem() { sed -n "s/^$1:[[:space:]]*\([0-9]*\) kB/\1/p" /proc/meminfo; }
 mtot=$(($(mem MemTotal) / 1024)) mav=$(($(mem MemAvailable) / 1024)) swp=$(($(mem SwapTotal) / 1024))
 memmax=$(first "/sys/fs/cgroup$cg/memory.max")
+shm=$(df -Pk /dev/shm 2>/dev/null | awk 'NR == 2 { printf "%d", $2 / 1024 }')
 num mem_total_mb "$mtot"
 num mem_available_mb "$mav"
 num swap_mb "$swp"
 put cgroup_memory_max "$memmax"
+put dev_shm_mb "${shm:--}"
 disk() {
   local d=$1
   while [ ! -e "$d" ]; do d=$(dirname "$d"); done
@@ -165,7 +212,7 @@ cache=${XDG_CACHE_HOME:-$HOME/.cache}
 here=${ROOT:-$PWD}
 put disk_free_gb_checkout "$(disk "$here")"
 put disk_free_gb_cache "$(disk "$cache")"
-say "memory: ${mtot} MB, ${mav} MB available, swap ${swp} MB, cgroup memory.max $memmax; disk free: $(disk "$here") GB at the checkout, $(disk "$cache") GB at the cache"
+say "memory: ${mtot} MB, ${mav} MB available, swap ${swp} MB, cgroup memory.max $memmax, /dev/shm ${shm:--} MB; disk free: $(disk "$here") GB at the checkout, $(disk "$cache") GB at the cache"
 
 # ── runtimes and tools ──
 pin_bun=$(first "${ROOT:-/nonexistent}/.bun-version")
@@ -184,7 +231,7 @@ case $(uname -m) in x86_64) node_arch=x64 ;; aarch64) node_arch=arm64 ;; *) node
 rt_bun=$( [ "$("$cached/bun-$pin_bun/bin/bun" --version 2>/dev/null)" = "$pin_bun" ] && printf yes || printf no)
 rt_node=$( [ "$("$cached/node-$pin_node-linux-$node_arch/bin/node" --version 2>/dev/null)" = "$pin_node" ] && printf yes || printf no)
 missing=""
-for t in git flock systemd-run timeout curl tar unzip python3 sha256sum sha512sum base64; do has "$t" || missing+=" $t"; done
+for t in git flock timeout curl tar unzip python3 sha256sum sha512sum base64; do has "$t" || missing+=" $t"; done
 put tools_missing "${missing# }"
 put runtimes_cached "bun $rt_bun, node $rt_node"
 chrome_v=$(timeout 10 /usr/bin/google-chrome --version 2>/dev/null || printf none)
@@ -240,8 +287,15 @@ else
   present=${present% }
   pw="Playwright ${pw_pin:-?} not installed here (no browsers.json); chromium dirs present: ${present:-none}"
 fi
+writable() {
+  local d=$1
+  while [ ! -e "$d" ]; do d=$(dirname "$d"); done
+  if [ -w "$d" ]; then printf yes; else printf no; fi
+}
+pw_w=$(writable "$pwdir")
 put playwright_chromium "$pw"
-say "$pw"
+put browsers_dir_writable "$pw_w"
+say "$pw; browsers directory${PLAYWRIGHT_BROWSERS_PATH:+ (PLAYWRIGHT_BROWSERS_PATH)} writable: $pw_w"
 
 # ── 60 s of 100-ms windows: cores busy outside this script (as lock.ts reads them), and steal ──
 # read -t on a pipe nobody writes sleeps without a fork; this shell's own ticks are subtracted

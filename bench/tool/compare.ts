@@ -7,7 +7,7 @@
 //   differs between the records: a ratio can move with the engine, not the code;
 // - setup: the CPU counts the engines saw (procs[].cpus) or the CPUs the runs may use (--pin) when
 //   they differ, with what that moved in measured runs on one machine (`setupLine`; README "Small
-//   machines");
+//   machines"), and the CPU accounting when it differs (`accountingLine`);
 // - cells: the (case, column) cells only one record has, n/a rows that differ, and `ops` that
 //   differ (smoke against smoke: sizes ÷ 20);
 // - ratios: per column but the base and per timed case both ran (a column with none says so),
@@ -144,6 +144,20 @@ export const setupLine = (
 };
 
 /**
+ * The line flagging records whose runs told their own CPU from others' differently (config.ts
+ * BENCH_ACCOUNTING; a record without `accounting` is "systemd"): which cells were left out
+ * (unclean) was read another way.
+ */
+export const accountingLine = (newer: RunRecord, older: RunRecord): string[] => {
+  const [now, then] = [newer, older].map(({ accounting }) => accounting ?? "systemd");
+  return now === then
+    ? []
+    : [
+        `setup differs: CPU accounting ${now} (new) vs ${then} (old): the unclean cells left out were read from the run's ${now === "tree" ? "process tree in the new record, its systemd scope in the old" : "systemd scope in the new record, its process tree in the old"}, which agreed within 0.11 cores per process where both were read (README "Tree accounting")`,
+      ];
+};
+
+/**
  * The line flagging another machine (the CPU model or the virtualization, env.ts `env`: when both
  * records state it) or frequency settings that differ between the records' first rounds.
  */
@@ -214,6 +228,7 @@ export const compare = (
     `agreement: mean per-round log ratios within their combined 95% half-widths; each run's own noise only (README "Records")`,
     ...machineLine(newer, older),
     ...setupLine(newer, older, engines),
+    ...accountingLine(newer, older),
   ];
   for (const pair of engines) {
     const [engine, olderEngine] = pair;

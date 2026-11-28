@@ -1,6 +1,6 @@
 // The runner (the suite-specific parts live in suites/<name>/suite.ts): it runs only under the lock
 // (bench.ts re-executes itself there). Steps: a timed run whose records' measured walls fit no 6
-// rounds is refused → the other scopes in the bench slice stopped, --weight set → idle check →
+// rounds is refused → a killed command's leftovers stopped, --weight set → idle check →
 // bundles (one per column and group, the suite's prelude first; Bun, then the second pass) → engine
 // checks (checks.ts version gate, cached per engine, version and flags hash; page engines' timed
 // browsers and their Smi-safe gate, Firefox and WebKit arms' gate pages) → rounds. A round runs
@@ -63,9 +63,11 @@ import type { Page } from "@playwright/test";
 import { brotli, bunBundle, minifierVersions, type Minify, secondPass, sha } from "./bundle.ts";
 import { playwrightVersion, verify } from "./checks.ts";
 import {
+  ACCOUNTING,
   BENCH_SLICE,
   BUSY_CELLS,
   busyMaxFor,
+  BY_TREE,
   cleanMaxFor,
   HOST_CWD,
   HOST_ENV,
@@ -110,7 +112,7 @@ import {
   schedOf,
   setSliceWeight,
   sliceWeight,
-  stopOtherScopes,
+  stopLeftovers,
   waitQuiet,
   watchCpus,
   weightOf,
@@ -144,6 +146,7 @@ import type { Cell, Mode, ProcRecord, RoundMeta, RunRecord, Stop } from "./recor
 import { analyse, cleanMaxOf, isOver, noStarText, pageText, render } from "./report.ts";
 import { capOf, isGood, MIN_ROUNDS, nextGood, shuffled, uniform } from "./stats.ts";
 import { entryOf, type Loaded, type Suite, variantOf } from "./suite.ts";
+import { treeStats } from "./tree.ts";
 
 export interface RunOptions {
   suite: Suite;
@@ -1038,8 +1041,10 @@ const selection = (suite: Suite, cases: string, loaded: Map<string, Loaded>) => 
   };
 };
 
-/** The run's commits, code hashes, tools and machine (`newRecord`'s `host`). */
-const hostFacts = (options: RunOptions): Pick<RunRecord, "git" | "code" | "tools" | "env"> => ({
+/** The run's commits, code hashes, tools, machine and accounting (`newRecord`'s `host`). */
+const hostFacts = (
+  options: RunOptions,
+): Pick<RunRecord, "git" | "code" | "tools" | "env" | "accounting"> => ({
   git: { root: git(options.root), tool: git(TREE) },
   code: { tool: codeHash([TOOL]), suite: codeHash([`${INFRA}/suites/${options.suite.name}`]) },
   tools: {
@@ -1049,6 +1054,7 @@ const hostFacts = (options: RunOptions): Pick<RunRecord, "git" | "code" | "tools
     ...minifierVersions(),
   },
   env: env(),
+  accounting: ACCOUNTING as "systemd" | "tree",
 });
 
 /** The run record before any timing (`host`: `hostFacts`). */
@@ -1061,7 +1067,7 @@ export const newRecord = (
   }: {
     started: number;
     busyMax: number;
-    host: Pick<RunRecord, "git" | "code" | "tools" | "env">;
+    host: Pick<RunRecord, "git" | "code" | "tools" | "env" | "accounting">;
   },
 ): RunRecord => ({
   schema: 1,
@@ -1227,6 +1233,7 @@ const startPreflight = (
     scopeCpus: (runCpusOf(online) ?? online).length,
     online: online.length,
     ...(options.pin !== undefined && { pin: options.pin }),
+    ...(BY_TREE && { tree: true }),
     stopped: record.stopped ?? [],
   });
   record.preflight = lines;
@@ -1498,6 +1505,7 @@ export const run = async (options: RunOptions): Promise<number> => {
       // A round a stop cut is no round: its samples go (its processes stay, past `rounds`)
       truncateRounds(record.results, record.rounds);
       record.envEnd = envEnd();
+      if (BY_TREE) record.treeReads = treeStats();
       sampler.stop();
       // The record first: closing a hung browser can outlast `timeout`'s grace before its SIGKILL
       await write(true);
@@ -1529,7 +1537,7 @@ export const run = async (options: RunOptions): Promise<number> => {
    */
   const startUp = async (): Promise<number | undefined> => {
     sweep(log);
-    for (const line of stopOtherScopes()) {
+    for (const line of stopLeftovers()) {
       (record.stopped ??= []).push(line);
       log(line);
     }

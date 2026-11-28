@@ -45,6 +45,15 @@ export const SCRATCH = `${INFRA}/.scratch`;
 export const LOCK = `${homedir()}/.cache/stage1-bench.lock`;
 /** Set to LOCK in everything the locked command starts (lock.ts `held`). */
 export const LOCK_VAR = "STAGE1_BENCH_LOCK";
+/**
+ * BENCH_ACCOUNTING=systemd|tree: how a locked command tells its own CPU from others' (README "Tree
+ * accounting"). "systemd" (the default): its own scope (lock.ts `underLock`), whose cgroup counts
+ * it. "tree": no scope (where `systemd-run --user --scope` fails: a container without a user
+ * manager; cloud/run.sh sets it then), its process tree (tree.ts), without a memory cap, --mem,
+ * --pin, --weight or container arms. bench.ts refuses any other value.
+ */
+export const ACCOUNTING = process.env["BENCH_ACCOUNTING"] ?? "systemd";
+export const BY_TREE = ACCOUNTING === "tree";
 
 /**
  * The whole environment of every host process, browser and check launch: an allowlist, so no
@@ -197,7 +206,7 @@ export const KILL_AFTER_S = 60;
  * round for.
  */
 export const RUSH_GRACE_S = KILL_AFTER_S / 2;
-/** The scope's memory cap for timed runs. */
+/** The scope's memory cap for timed runs (none in tree accounting). */
 export const MEMORY_MAX = "6G";
 /** Smi-safe gate: the TF tier ~4.3 ms, Maglev ~7, baseline ~40+. */
 export const GATE_MS = 10;

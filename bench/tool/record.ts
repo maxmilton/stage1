@@ -5,6 +5,7 @@
 import type { Check } from "./engines.ts";
 import type { Idle, RoundLoad } from "./lock.ts";
 import type { MachineState, Preflight } from "./machine.ts";
+import type { TreeStats } from "./tree.ts";
 
 export type Mode = "smoke" | "screen" | "confirm";
 /** Older versions' records only: a yield treatment (dropped controls). */
@@ -177,7 +178,10 @@ export interface RunRecord {
   preflight?: Preflight[];
   /** Older versions' records: yield settings a killed run left, cleared at the start. */
   cleared?: string[];
-  /** Scopes a killed command left in the bench slice, stopped at this run's start. */
+  /**
+   * A killed command's leftovers, stopped at this run's start: the scopes it left in the bench
+   * slice (tree accounting: its processes, by the lock's marker; lock.ts `stopLeftovers`).
+   */
   stopped?: string[];
   /** Burst redos (`RedoMode`; older records: true or false). */
   redo?: RedoMode | boolean;
@@ -206,6 +210,13 @@ export interface RunRecord {
   gatesSinceCleanS?: number;
   /** --weight: the bench slice's CPUWeight while the run held the lock. */
   weight?: string;
+  /**
+   * How the run told its own CPU from others' (config.ts BENCH_ACCOUNTING; older records: none,
+   * "systemd"): its systemd scope's cgroup, or its process tree (tree.ts).
+   */
+  accounting?: "systemd" | "tree";
+  /** Tree accounting: its tree reads (tree.ts `treeStats`), written at the end. */
+  treeReads?: TreeStats;
   /**
    * Older versions' records: the yield controls (--yield's kind or --blocks' arms), the plan, the
    * settings each treatment made, and the problems applying them.

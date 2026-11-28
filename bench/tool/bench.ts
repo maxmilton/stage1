@@ -30,8 +30,10 @@ import { MINIFY, type Minify } from "./bundle.ts";
 import { verify } from "./checks.ts";
 import { compare } from "./compare.ts";
 import {
+  ACCOUNTING,
   BUDGET_S,
   BUSY_MAX,
+  BY_TREE,
   IDLE_WAIT_S,
   KILL_AFTER_S,
   MAX_BUDGET_S,
@@ -54,7 +56,7 @@ import {
   idleCheck,
   resetSched,
   schedOf,
-  stopOtherScopes,
+  stopLeftovers,
   underLock,
   waitQuiet,
 } from "./lock.ts";
@@ -65,6 +67,7 @@ import { run } from "./run.ts";
 import { size } from "./size.ts";
 import { MIN_ROUNDS } from "./stats.ts";
 import { loadSuite, type Suite, variantOf } from "./suite.ts";
+import { subreaper } from "./tree.ts";
 
 const USAGE = readFileSync(import.meta.path, "utf8")
   .split("\n")
@@ -127,11 +130,26 @@ for (const arg of args)
 const option = (name: string): string | undefined =>
   args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const flag = (name: string): boolean => args.includes(`--${name}`);
+if (ACCOUNTING !== "systemd" && ACCOUNTING !== "tree")
+  fail(`BENCH_ACCOUNTING=${ACCOUNTING}: systemd (the default) or tree`);
+// Tree accounting has no scope to cap, pin or weigh
+const scoped = ["mem", "pin", "weight"].filter((name) => option(name) !== undefined);
+if (BY_TREE && scoped.length > 0)
+  fail(
+    `${scoped.map((name) => `--${name}`).join(", ")}: BENCH_ACCOUNTING=tree has no systemd scope (README "Tree accounting")`,
+  );
+// Under the lock, first: tree accounting's run adopts its descendants' orphans (tree.ts)
+if (held() && BY_TREE)
+  try {
+    subreaper();
+  } catch (error) {
+    console.error(`${(error as Error).message} (README "Tree accounting")`);
+    process.exit(1);
+  }
 /** Under the lock: this process's scheduling reset (resetSched), "nice/policy before -> after". */
 const schedStart = held() ? resetSched() : "";
-// Under the lock, the other scopes in the bench slice are killed commands' leftovers (a run stops
-// them itself, into its record)
-if (held() && command !== "run") for (const line of stopOtherScopes()) console.error(line);
+// Under the lock, a killed command's leftovers go first (a run stops them itself, into its record)
+if (held() && command !== "run") for (const line of stopLeftovers()) console.error(line);
 const positional = args.filter((arg) => !arg.startsWith("--"));
 
 const seconds = (text: string): number => {

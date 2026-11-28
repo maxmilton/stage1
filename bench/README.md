@@ -16,8 +16,10 @@ harness's bundles.
 2. **Timed runs need a quiet machine.** `run` checks before every round: no other benchmark-like
    process (bench hosts, `bun test`, `playwright test`, Playwright's browsers on the host or in a
    Playwright image, another run's container server `bench-pw`), then 3 windows of 100 ms in a
-   row with at most the run's `cleanMax` cores busy outside it (half its `busyMax`: 0.5 cores on 8
-   or more CPUs, 0.125 on 2: "Machine noise"; a VM's steal counts as busy). Other containers do
+   row with at most the run's `cleanMax` cores busy outside it (the machine's busy CPU less the
+   run's own, which its systemd scope counts, or its process tree where no scope can be made: "Tree
+   accounting"; half its `busyMax`: 0.5 cores on 8 or more CPUs, 0.125 on 2: "Machine noise"; a
+   VM's steal counts as busy). Other containers do
    not count: podman and conmon alone would block every run while any container runs. screen and
    confirm wait up to 5 min for quiet (less when the budget leaves less, but at least 1 s), then
    stop (`busy`, or `budget`). A cell counts only when each of its processes saw at most
@@ -205,7 +207,8 @@ Each host reports its policy at exit, and the run's processes are checked every 
 descendants and each page arm's processes (a container's conmon and everything under it), each
 SCHED_IDLE one filed under its arm. Not every process in the scope: Chromium's crash handler leaves
 its browser's tree, stays in the scope, and runs SCHED_IDLE under ananicy-cpp's rule for it, while
-it only waits for a crash.
+it only waits for a crash. Tree accounting adopts it into the run's tree, so it is left out by
+name; a zombie (in either accounting) is left out too.
 
 ### Firefox and WebKit
 
@@ -757,6 +760,56 @@ the slice; the record keeps `weight`), read back in its cgroup (`stop: "weight"`
 show) and reset at the run's end, on SIGINT and SIGTERM, and when the run throws; a run without
 it resets a weight a killed run left. `--pin=<cpus>` sets the scope's `AllowedCPUs`.
 
+**Tree accounting** (`BENCH_ACCOUNTING=tree`; `cloud/run.sh` sets it when `systemd-run --user
+--scope` fails, as in a cloud session's container: no user manager, no D-Bus, a tmpfs at
+`/sys/fs/cgroup`). Without a scope there is no cgroup that counts the run alone, so the run counts
+its process tree (tool/tree.ts, glibc's libc.so.6 through bun:ffi):
+
+- Its own CPU: the orchestrator's and its reaped children's (`getrusage`), plus each live or
+  zombie descendant's CPU clock (`clock_gettime` on the process's CPU clock: exact, exited threads
+  included, no permission needed) and its reaped children's time (/proc stat `cutime + cstime`,
+  10-ms ticks, so each reading is up to 10 ms low per process with reaped children). "Busy outside
+  the run" is still the machine's busy CPU (/proc/stat) less that, so steal, interrupts and other
+  processes count as before. A reading lists /proc and reads every stat, then /proc/stat, then the
+  clocks, so the machine's counters sit between the tree's halves. A process reaped mid-read moves
+  its time into its parent's, which the read can then miss: while any listed process vanished, it
+  reads again (3 tries at most; one born since the previous read counts too: retrying only for
+  processes read before missed 0.6–1.2 cores on 5 of 1441 container pages). Before anything else
+  the command makes itself its descendants' subreaper (`prctl`; refused, the command stops, exit 1;
+  `cloud/run.sh` checks it first, exit 3): their orphans, Chromium's zygotes at a browser's close
+  with every renderer's CPU, and its crash handler, stay in the tree, as zombies once they exit (Bun
+  never reaps them). Without it own CPU fell by 69% of a Chromium workload.
+- Agreement with a cgroup over the same readings (2026-11-28; tree minus cgroup, cores; store
+  signals klass with bun, node, chrome and chrome-maglev, a smoke and a 6-round screen each): on
+  16 CPUs in each mode (the scope's cgroup, less the ancestors in it), per process p95 0.028, p99
+  0.042, max 0.055 (smokes 0.107), per-second samples max 0.057, quiet windows max 0.003; in a
+  Playwright-image container on 4 CPUs (its cgroup, less the run's ancestors), per process p95
+  0.024, p99 0.034, max 0.055 (smoke 0.073), per-second samples max 0.049, quiet windows max
+  0.015. No reading differed by more than the 4-CPU clean threshold, 0.25. A second try took 19–23%
+  of the reads among the desktop's ~410 processes, 1–6% among the container's ~45; none stayed
+  inconsistent. A one-core burst of 8 s outside the run in that container read 0.80 and 0.99 cores
+  busy on the two processes it hit, and the gate and the redo ran as in a scope.
+- What it lacks: no memory cap (`MemoryMax`, `MemorySwapMax=0`: a run that grows takes the
+  machine's memory and swap; the preflight warns), no CPU pressure, no bench slice. `--mem`,
+  `--pin` and `--weight` are refused (exit 2), and Firefox and WebKit run on the host build only
+  (a container's conmon and podman's processes were never checked in the tree). A process in the
+  run that ignores SIGCHLD loses its exited children's CPU: own CPU falls, its window reads busy and
+  the cell unclean, on the safe side, and `treeReads.backwards` counts such falls over 50 ms (0 in
+  every run above). A process born and reaped within one reading (a few ms) is missed
+  there and counted in the next. Each reading scans /proc: about 2.6 ms at 410 processes.
+- The run's processes are its descendants, so none sits outside its scope. A killed command's
+  leftovers are the processes whose environment holds the lock's marker (`STAGE1_BENCH_LOCK`,
+  which every process a locked command starts inherits) and their descendants (a Chromium zygote's
+  children can lose it, likely), less this command's ancestors and descendants, zombies and a
+  queued peer's waiting flock: each locked command SIGKILLs them first (a run records them in
+  `stopped`, preflight warnings). A process started by hand with the hosts' environment is killed
+  too, and so would be a rootless podman's pause process started under the lock, so the start's
+  container sweep is skipped (no container arm runs).
+- The record keeps `accounting` (`systemd` or `tree`; older records: none, i.e. systemd) and, at the
+  end, `treeReads` (the tries a read may take, reads, read again, still inconsistent after them,
+  backwards); the report prints an `accounting:` line, and `compare` flags two records read with
+  different accounting.
+
 An earlier opt-in yield control (the other user slices at `CPUWeight=idle` while a run held the
 lock) and its block experiments were dropped: they removed no noise on a quiet machine or under
 bursts, and under steady load the A/B ratios themselves are biased ("Small machines").
@@ -769,7 +822,8 @@ available memory (under 10% warns), the start's idle reading (over the clean thr
 warns: cells that read so are left out, and a load that lasts stops a timed run) and its steal (over
 2% of the run's CPUs warns: a VM's host runs others on them), any user or system timer due before
 the budget ends (`systemctl list-timers`; timers it cannot read are an info line, not "none"), the
-CPUs the run may use, and the scopes of killed commands it stopped.
+CPUs the run may use, the leftovers of killed commands it stopped (scopes; tree accounting: their
+processes), and that tree accounting caps no memory.
 Warnings print first; ok and info lines go to the record. Not checked: the power source, thermal
 trip points (often bogus), CPU pressure (the run's own load is in it), and I/O pressure (a terminal's
 io_uring waits can read as constant I/O pressure).
@@ -798,10 +852,10 @@ would remove the layout randomness the A/A twin relies on: the band would narrow
 a variant's own layout luck, and V8 randomizes its own heap addresses anyway; the record keeps
 `aslr`.
 
-**Small machines** (a small VM, `--pin`, a restricted slice). Allowed, with what transfer means
-there (store suite, signals against klass, the default engines: quiet holds pinned to 2 CPUs on
-one core and on two against one at 16, 2026-11-27; three runs at 16 CPUs and three pinned to 2,
-one seed, up to 6 h apart, 2026-11-28):
+**Small machines** (a small VM, a container, `--pin`, a restricted slice). Allowed, with what
+transfer means there (store suite, signals against klass, the default engines: quiet holds pinned
+to 2 CPUs on one core and on two against one at 16, 2026-11-27; three runs at 16 CPUs and three
+pinned to 2, one seed, up to 6 h apart, 2026-11-28):
 
 - Geomean verdicts transfer within ~1–2%: between any two runs across the setups no geomean moved
   more than ~1.2%, and in the holds every geomean `*` matched and no case's `*` changed side.
@@ -832,6 +886,9 @@ one seed, up to 6 h apart, 2026-11-28):
   On a 4-vCPU VM the clean threshold is 0.25 cores; the agent's own use of those vCPUs while it
   waits, and steal, are not measured there, and a steady share over that would stop every run `busy`
   (unverified). The preflight warns when the start's idle reading is over the clean threshold.
+- In a container without a systemd user manager (a cloud session's) no scope can be made, so the
+  run uses tree accounting ("Tree accounting"): it reads the run's own CPU about as closely as a
+  cgroup does, but caps no memory and refuses `--pin` and `--weight`.
 - On a VM, steal counts as busy, but the gate reads its windows while the run is idle, when the
   run's own demand draws no steal: a host contended only while the run computes can pass the gate
   at once, leaving it to the cells' own readings (likely, not measured).
@@ -882,15 +939,16 @@ read both headers (`report`) first.
 
 ## Config and code
 
-- `tool/config.ts` is the one config: lock, symlink and check-cache dirs, the terser/swc entry files
-  and options, budgets, idle, loud and clean thresholds, the busy stop, default gate limit.
+- `tool/config.ts` is the one config: lock, symlink and check-cache dirs, the CPU accounting
+  (`BENCH_ACCOUNTING`), the terser/swc entry files and options, budgets, idle, loud and clean
+  thresholds, the busy stop, default gate limit.
 - `tool/`:
   - `bench.ts` CLI;
   - `run.ts` runner;
   - `engines.ts` arms and what their checks must show;
   - `checks.ts` the version gate (check suite and cache);
   - `lock.ts` lock, idle and quiet checks, load, scheduling, the bench slice, the `bench-*`
-    symlinks;
+    symlinks, a killed command's leftovers; `tree.ts` tree accounting's CPU reads and subreaper;
   - `stats.ts`, `report.ts`, `plan.ts`, `size.ts`, `bundle.ts`, `env.ts`;
   - `machine.ts` what the machine did (covariates, per-round state, preflight rules);
   - `diag.ts` the diag command, `diagparse.ts` what it reads (V8's log and traces, JSC's reports,
@@ -937,7 +995,8 @@ read both headers (`report`) first.
 - **Hosts.** Every host process, browser, container client and check launch gets one fixed
   environment (config.ts `HOST_ENV`; a container's browser gets it less PATH and HOME, which the
   image sets): PATH and HOME passed on, `LANG=C.UTF-8`, `TZ=UTC`, the tool's own
-  `STAGE1_BENCH_LOCK` and `DBUS_SESSION_BUS_ADDRESS=disabled:`. bun and node hosts also run in
+  `STAGE1_BENCH_LOCK` (in tree accounting also the marker that finds a killed command's leftovers)
+  and `DBUS_SESSION_BUS_ADDRESS=disabled:`. bun and node hosts also run in
   cwd `/`. Nothing else from the session reaches an engine: no NODE_OPTIONS, no BUN_*, no session
   ids. Two inputs still come from the session or the user: PATH is the session's (the same in
   every run so far; a session with another PATH changes the hosts' environment and its size, which
