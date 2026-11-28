@@ -57,13 +57,19 @@ export interface ChromeLaunch {
   keep?: boolean;
 }
 
-/** How many of the browser's last stderr lines a failed launch's text keeps (`launchText`). */
+/** How many of the browser's stderr lines a failed launch's text keeps (`launchText`). */
 export const STDERR_LINES = 10;
+
+/** A crash dump's lines in a browser's stderr: stack frames, register rows, its end marker. */
+const DUMP =
+  /^\s*(?:#\d+ 0x[0-9a-f]+\b|(?:[a-z0-9]{2,3}: [0-9a-f]{16}\s*)+$|\[end of stack trace\])/u;
 
 /**
  * An error's first line, and, when it carries Playwright's browser log (a launch that failed: the
  * browser exited or closed its pipe; the log's last 150 lines, stdout's included), the browser's
- * last STDERR_LINES stderr lines in it, its exit and the launch argv, on one line (" | ").
+ * stderr lines in it without a crash dump's (the cause, such as a FATAL line, comes before the
+ * dump), at most STDERR_LINES: the first ones and the last 3; then its exit and the launch argv,
+ * on one line (" | ").
  */
 export const launchText = (error: unknown): string => {
   const [first = "", ...rest] = String(error).split("\n");
@@ -73,9 +79,15 @@ export const launchText = (error: unknown): string => {
   const exit = pick(/^\[pid=\d+\] <(?<text>process did exit: .*)>$/u);
   const argv = pick(/^<launching> (?<text>.*)$/u);
   if (stderr.length + exit.length + argv.length === 0) return first;
+  const told = stderr.filter((line) => !DUMP.test(line));
+  const kept =
+    told.length > STDERR_LINES
+      ? [...told.slice(0, STDERR_LINES - 3), "…", ...told.slice(-3)]
+      : told;
+  const dump = stderr.length - told.length;
   return [
     first,
-    `stderr (last ${Math.min(stderr.length, STDERR_LINES)} of ${stderr.length} in Playwright's log): ${stderr.slice(-STDERR_LINES).join(" | ") || "-"}`,
+    `stderr (${Math.min(told.length, STDERR_LINES)} of ${stderr.length} lines in Playwright's log${dump > 0 ? `, ${dump} of a crash dump left out` : ""}): ${kept.join(" | ") || "-"}`,
     ...exit,
     ...argv.map((text) => `argv: ${text}`),
   ].join(" | ");

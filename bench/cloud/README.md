@@ -107,8 +107,9 @@ every Claude Code image seen so far carries (their `/usr/bin/google-chrome` was 
 158.0.8127.36, the latter unchecked; the Codex image had no Chrome): every check of chrome and
 chrome-maglev passed (2026-11-28, a local mirror).
 
-A Chromium launch that fails (the check suite, a timed browser) puts the browser's last stderr
-lines, its exit and the launch argv on the problem's line in `engines.txt`, the smoke's log and the
+A Chromium launch that fails (the check suite, a timed browser) puts the browser's stderr lines
+(without a crash dump's stack frames and registers, so a FATAL line that names the cause stays), its
+exit and the launch argv on the problem's line in `engines.txt`, the smoke's log and the
 record. Before that a Codex task's Chrome 159 (uid 1000 in a Kata VM, /sys hidden) died at launch
 with only Playwright's first line kept (`Protocol error (Browser.getVersion): Internal server
 error, session closed. Failed to launch browser.`, what any exit before Playwright's first call

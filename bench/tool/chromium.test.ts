@@ -35,10 +35,25 @@ describe("launchText", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test("keeps the browser's last stderr lines", () => {
+  test("keeps the browser's first stderr lines and its last 3", () => {
     expect.assertions(1);
     expect(text).toContain(
-      "stderr (last 10 of 12 in Playwright's log): line 3 | line 4 | line 5 | line 6 | line 7 | line 8 | line 9 | line 10 | line 11 | line 12",
+      "stderr (10 of 12 lines in Playwright's log): line 1 | line 2 | line 3 | line 4 | line 5 | line 6 | line 7 | … | line 10 | line 11 | line 12",
+    );
+  });
+  test("keeps a crash's cause and leaves its dump out", () => {
+    expect.assertions(1);
+    const log = [
+      "browserType.launch: Target page, context or browser has been closed",
+      "[pid=7][err] [7:7:1128/074744:FATAL:base/files/file_util.cc:42] Check failed: x",
+      "[pid=7][err] #0 0x56296c3d181b (/chrome+0x61aa81a)",
+      "[pid=7][err] #1 0x7fbb28745ca8 (/usr/lib/x86_64-linux-gnu/libc.so.6+0x29ca7)",
+      "[pid=7][err]   r8: 000022fc0009876d  r9: 0000000000000001 r10: 000022fc0009876d r11: 0000000000000246",
+      "[pid=7][err] [end of stack trace]",
+      "[pid=7] <process did exit: exitCode=null, signal=SIGABRT>",
+    ].join("\n");
+    expect(launchText(new Error(log))).toBe(
+      "Error: browserType.launch: Target page, context or browser has been closed | stderr (1 of 5 lines in Playwright's log, 4 of a crash dump left out): [7:7:1128/074744:FATAL:base/files/file_util.cc:42] Check failed: x | process did exit: exitCode=null, signal=SIGABRT",
     );
   });
   test("keeps the browser's exit", () => {

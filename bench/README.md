@@ -191,8 +191,9 @@ and pass the Smi-safe gate at the arm's limit, and its renderers' flag dumps are
 round; a Firefox or WebKit arm's runs its gate page again. A browser that exits or disconnects (a
 page fails and the browser is gone within 2 s) drops its arm with one problem line. A Chromium
 launch that fails (the check suite's, a timed browser's) puts on its problem line, from
-Playwright's browser log (its last 150 lines), the browser's last 10 stderr lines there, its exit
-and the launch argv, which the log and the record keep (hosts/chromium.ts `launchText`). Every
+Playwright's browser log (its last 150 lines), the browser's stderr lines there without a crash
+dump's stack frames and registers (the cause, such as a FATAL line, comes before the dump), at most
+10 (the first ones and the last 3), its exit and the launch argv, which the log and the record keep (hosts/chromium.ts `launchText`). Every
 record carries each engine's check summary (`checks.<engine>.suite`), and `.flags.txt` holds the
 dumps. `engines --recheck` ignores the cache. The cache directory can be deleted at any time.
 
