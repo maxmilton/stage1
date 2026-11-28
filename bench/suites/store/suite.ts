@@ -1,7 +1,7 @@
 // The store suite (the earlier store harness, ported as the tool's first client): how fast app
 // state reads, writes and tracks in each form stage1 offers. Columns are variants/*.ts
 // (variants.ts; any not starting with `_` or `.`): `signals` (a record of signals, get/set),
-// `klass` (a hand-written class, the README recipe) and `reactive` (src/composables.ts). That
+// `klass` (a hand-written class, the README recipe) and `reactive` (the removed reactive()). That
 // harness's groups and cases, unchanged. Every src/ import resolves into this tree, or into
 // --root. Every bundle first calls prelude.ts (the app-state prelude); --no-prelude leaves it out,
 // as that harness's bundles were.

@@ -6,12 +6,12 @@
 // (test/fixtures/reader-error.ts). Run in both modes: `bun test` and `NODE_ENV=production bun
 // test`.
 
-import { beforeAll, describe, expect, spyOn, test } from "bun:test";
-import { dispose, effect, get, set, type Signal, signal, sub } from "stage1";
+import { beforeAll, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
+import { type Computed, dispose, effect, get, set, type Signal, signal, sub } from "stage1";
 import { Profile, type User } from "../../examples/once.ts";
+import { Pager } from "../../examples/pager.ts";
 import { type User as Author, type Post, Posts } from "../../examples/posts.ts";
 import { Profile as KeyedProfile } from "../../examples/profile.ts";
-import { Pager } from "../../examples/reactive.ts";
 import { type Hit, Search } from "../../examples/search.ts";
 import { type Todo, Todos } from "../../examples/todos.ts";
 import { Validate } from "../../examples/validate.ts";
@@ -1165,7 +1165,7 @@ describe("examples/validate.ts: Validate", () => {
   });
 });
 
-describe("examples/reactive.ts: Pager", () => {
+describe("examples/pager.ts: Pager", () => {
   /** Runs `fn` in an effect; disposed at the end of the block (`using`). */
   const follow = (fn: () => void): Disposable => {
     const fx = effect(fn);
@@ -1182,6 +1182,35 @@ describe("examples/reactive.ts: Pager", () => {
     p.total = total;
     return p;
   };
+
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(Pager).constructorParameters.toEqualTypeOf<[limit?: number | undefined]>();
+    expectTypeOf<Pick<Pager, "offset" | "limit" | "total" | "page" | "pages">>().toEqualTypeOf<{
+      offset: number;
+      limit: number;
+      total: number;
+      readonly page: number;
+      readonly pages: number;
+    }>();
+    expectTypeOf<
+      Pick<Pager, "$offset" | "$limit" | "$total" | "$page" | "$pages">
+    >().toEqualTypeOf<{
+      readonly $offset: Signal<number>;
+      readonly $limit: Signal<number>;
+      readonly $total: Signal<number>;
+      readonly $page: Computed<number>;
+      readonly $pages: Computed<number>;
+    }>();
+  });
+
+  test("a write to the page throws", () => {
+    expect.assertions(1);
+    const p = pager(10, 25);
+    expect(() => {
+      (p as { page: number }).page = 1;
+    }).toThrow(TypeError);
+  });
 
   test("starts on the first page", () => {
     expect.assertions(1);

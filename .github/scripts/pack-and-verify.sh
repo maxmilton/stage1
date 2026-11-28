@@ -54,7 +54,6 @@ jq -e '
   index("dist/standalone.mjs.map") != null and
   index("dist/types.d.ts") != null and
   index("dist/types.d.ts.map") != null and
-  index("src/composables.ts") != null and
   index("src/dev.ts") != null and
   index("src/events.ts") != null and
   index("src/index.ts") != null and
@@ -83,8 +82,8 @@ jq -e '
   index("src/legacy/reconcile/reuse-lite.ts") != null
 ' "$PACK_JSON" \
   || fail "Required package files missing"
-jq -e '.[keys[0]].entryCount == 62' "$PACK_JSON" \
-  || fail "Expected 62 packed files"
+jq -e '.[keys[0]].entryCount == 63' "$PACK_JSON" \
+  || fail "Expected 63 packed files"
 filename="$(jq -er '.[keys[0]].filename' "$PACK_JSON")" \
   || fail "Package filename missing"
 mv -- "$filename" publish.tgz \

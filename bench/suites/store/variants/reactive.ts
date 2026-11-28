@@ -1,20 +1,41 @@
-// The library's experimental reactive() (src/composables.ts): the app writes a class whose public
-// `$key` fields hold the signals, constructed by its own code; reactive(C) puts a get/set accessor
-// pair per `$key` field on its prototype, so `s.key` reads (tracked) and writes the signal. Each
-// key is declared as reactive()'s types require (`declare` emits nothing). No library code of its
-// own: the variant measures the library's.
-// Adapter and recipe code as an app writes it: short names (s, v, i, k), implicitly public class
+// reactive(), removed from the library (src/composables.ts until then): the app writes a class whose
+// public `$key` fields hold the signals, constructed by its own code; reactive(C) makes one
+// instance to find them and puts a get/set accessor pair per `$key` field on its prototype, so
+// `s.key` reads (tracked) and writes the signal. Kept as the reference column the removal was
+// measured against: its production path, frozen here (the dev checks are gone with it), with one
+// accessor pair shared by every key, as the library's was. Each key is declared (`declare` emits
+// nothing).
+// Adapter and recipe code as an app writes it: short names (s, v, i, k, f), implicitly public class
 // members, one class per shape, zero-argument constructors (reactive() needs them), S16's class
 // generated from text
 // oxlint-disable id-length max-classes-per-file no-new-func typescript/explicit-member-accessibility
 // oxlint-disable typescript/explicit-module-boundary-types typescript/no-implied-eval typescript/no-unsafe-call
 // oxlint-disable unicorn/no-object-as-default-parameter
-import { reactive } from "stage1/src/composables.ts";
-import { type Signal, signal } from "stage1/src/signal.ts";
+import { get, set, type Signal, signal } from "stage1/src/signal.ts";
 import type { S16, S4 } from "./_transparent.ts";
 
-// What ships (size.ts counts the text above the adapter): the library's reactive()
-export { reactive } from "stage1/src/composables.ts";
+type Fields = Record<string, Signal<unknown>>;
+
+// What ships (size.ts counts the text above the adapter): reactive() as the library had it
+export const reactive = <T extends new () => object>(C: T): T => {
+  for (const f of Object.keys(new C())) {
+    if (f[0] === "$") {
+      const k = f.slice(1);
+      Object.defineProperties(
+        C.prototype as object,
+        Object.getOwnPropertyDescriptors({
+          get [k]() {
+            return get((this as Fields)[f]);
+          },
+          set [k](v: unknown) {
+            set((this as Fields)[f], v);
+          },
+        }),
+      );
+    }
+  }
+  return C;
+};
 
 // ── adapter ──
 export { readA, sum16, sum4, write4 } from "./_transparent.ts";

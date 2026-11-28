@@ -4,11 +4,11 @@ One file per column, `variants/<name>.ts`; every file not starting with `_` or `
 Each benchmarks the library as an app would use it, importing it as `stage1/src/…` (the root
 tree's, or `--root`'s: tool/bundle.ts `rootPlugin`):
 
-| column     | form                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------- |
-| `signals`  | a record of signals, read with `get()` and written with `set()` (the base)                        |
-| `klass`    | a hand-written class: a `$key` signal field plus a prototype get/set pair per key (README recipe) |
-| `reactive` | the library's `reactive()` (src/composables.ts) on classes with `$key` signal fields              |
+| column     | form                                                                                                |
+| ---------- | --------------------------------------------------------------------------------------------------- |
+| `signals`  | a record of signals, read with `get()` and written with `set()` (the base)                          |
+| `klass`    | a hand-written class: a `$key` signal field plus a prototype get/set pair per key (README recipe)   |
+| `reactive` | `reactive()`, removed from the library, frozen in the variant, on classes with `$key` signal fields |
 
 Research variants (store(), model(), proxies, …) are not here: kept in a directory of their own,
 they run through `BENCH_VARIANTS=<that dir>` (and `--root=<the tree they were written against>`
@@ -43,7 +43,7 @@ Rules:
   `set(s.b, v)` for `signals` and `s.b` / `s.b = v` for the other forms (`form-*.ts`).
 - Size (`bench.ts size store`): the text above the `// ── adapter ──` line is what would ship, so it
   exports the design's library: the creation export named after the form (`store` for store and
-  legacy, `model` for model) plus any signal-access exports (`reactive` re-exports the library's).
+  legacy, `model` for model) plus any signal-access exports (`reactive` its own frozen copy).
   class and signals forms export nothing else. The app entries (app4, app32) write the form's own
   syntax: for the class form that is a hand-written class, so `reactive`'s app sizes are `klass`'s
   and its library shows in `lib+sig` only.

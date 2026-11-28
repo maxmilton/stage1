@@ -121,7 +121,8 @@ largest count where `*` peaks up to twice as many (17 for 9), as the budget allo
 - `signals`: a record of signals, `get`/`set` (the base);
 - `klass`: a hand-written class, a `$key` signal field plus a prototype get/set pair per key (the
   README recipe);
-- `reactive`: src/composables.ts's `reactive()` on such classes.
+- `reactive`: `reactive()` on such classes, removed from the library and frozen in the variant
+  (its production path): the reference the removal was measured against.
 
 `bun $T run store` runs all three (timed modes add the `signals~aa` twin). Research variants kept
 outside this repo run with
@@ -447,7 +448,7 @@ few seconds per engine.
 
 ```sh
 bun $T diag store reactive --case=track4 --engine=node            # V8 default: tier,deopt,inline,ic
-bun $T diag store reactive --case=track4 --engine=node --what=optcode --fn=composables.ts:131
+bun $T diag store reactive --case=track4 --engine=node --what=optcode --fn=reactive.ts:27
 V=<variants dir>   # research variants kept outside this repo
 BENCH_VARIANTS=$V bun $T diag store small-model --case=read4 --engine=chrome-turbolev --what=inline
 BENCH_VARIANTS=$V bun $T diag store fast-model --case=read4_after --engine=bun   # bun default: jsc
@@ -500,9 +501,9 @@ Reading it:
 
 Examples: three findings, reproduced on 2026-11-19, each against a column without the effect.
 (b) and (c) use research variants kept outside this repo: small-model, whose getters are methods,
-and fast-model, whose getters are accessors. In (a), `reactive` was still a variant file holding
-the same accessor code src/composables.ts now has, so the output names `variants/reactive.ts:27`
-where today's suite names `src/composables.ts`.
+and fast-model, whose getters are accessors. In (a), `reactive` was a variant file holding the
+accessor code src/composables.ts later had, as it is again since the library's was removed, so the
+output names `variants/reactive.ts:27`, as today's suite does.
 
 - **(a) node reactive track4** (14.8 ns/op; klass 9.4). The shared getter's keyed load is megamorphic.
   TurboFan drops the getter for its budget, because its own optimized code adds 217 (here in sum16,

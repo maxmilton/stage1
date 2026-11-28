@@ -1,8 +1,8 @@
 // A pager's view model whose state reads and writes as plain properties: reading one in an effect
 // follows it, writing one runs what follows it, and `pager.$key` is the key's signal or computed
-// (for sub). `page` and `pages` are computed fields: read only. reactive(Pager) gives each `$key`
-// field a `key` accessor pair on Pager.prototype (README "State patterns"). The methods read through
-// the accessors: call them from event handlers (in an effect, their reads would subscribe it).
+// (for sub). Each key is a native accessor pair over its `$key` field (README "State patterns");
+// `page` and `pages` have only a getter, over a computed: read only. The methods read through the
+// accessors: call them from event handlers (in an effect, their reads would subscribe it).
 //
 //   const pager = new Pager(20);
 //   pager.total = items.length;
@@ -13,30 +13,57 @@
 //   sub(pager.$offset, (offset) => {
 //     history.replaceState(null, "", `?offset=${offset}`);
 //   });
-import { batch, computed, reactive, type Signal, signal } from "stage1";
+import { batch, type Computed, computed, get, set, type Signal, signal } from "stage1";
 
 export class Pager {
-  // The keys' types: `declare` emits no field (a field would hide the accessor)
-  /** The first item shown, from 0. */
-  declare public offset: number;
-  /** How many items a page shows. */
-  declare public limit: number;
-  /** How many items there are. */
-  declare public total: number;
-  /** The page shown, from 0. */
-  declare public readonly page: number;
-  /** How many pages the items fill (at least 1). */
-  declare public readonly pages: number;
   public readonly $offset = signal(0);
   public readonly $limit: Signal<number>;
   public readonly $total = signal(0);
   // Computeds read lazily: after the constructor has set $limit
-  public readonly $page = computed(() => Math.floor(this.offset / this.limit));
-  public readonly $pages = computed(() => Math.max(1, Math.ceil(this.total / this.limit)));
+  public readonly $page: Computed<number> = computed(() => Math.floor(this.offset / this.limit));
+  public readonly $pages: Computed<number> = computed(() =>
+    Math.max(1, Math.ceil(this.total / this.limit)),
+  );
 
-  // reactive() makes one instance with no arguments: every parameter needs a default
   public constructor(limit = 10) {
     this.$limit = signal(limit);
+  }
+
+  /** The first item shown, from 0. */
+  public get offset(): number {
+    return get(this.$offset);
+  }
+
+  public set offset(value: number) {
+    set(this.$offset, value);
+  }
+
+  /** How many items a page shows. */
+  public get limit(): number {
+    return get(this.$limit);
+  }
+
+  public set limit(value: number) {
+    set(this.$limit, value);
+  }
+
+  /** How many items there are. */
+  public get total(): number {
+    return get(this.$total);
+  }
+
+  public set total(value: number) {
+    set(this.$total, value);
+  }
+
+  /** The page shown, from 0. */
+  public get page(): number {
+    return get(this.$page);
+  }
+
+  /** How many pages the items fill (at least 1). */
+  public get pages(): number {
+    return get(this.$pages);
   }
 
   /** Shows `page`, clamped to the pages there are. */
@@ -61,4 +88,3 @@ export class Pager {
     });
   }
 }
-reactive(Pager);

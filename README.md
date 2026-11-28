@@ -21,7 +21,7 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `task` (experimental), `reactive` (experimental) | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `task` (experimental) | apps with computeds, effects and owners |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
@@ -168,55 +168,84 @@ Setting a placeholder first (`set(s, undefined); set(s, x)`) is not a notificati
 
 State lives in signals; what differs is how code reaches them:
 
-- **Signals, alone or in records** (every tier): module-level signals, or a record of them per object, `const pager = { offset: signal(0), limit: signal(10) }`, read with `get(pager.offset)` and written with `set(pager.offset, 20)`. The fastest form at every V8 tier and on JSC.
-- **A class with accessors** (every tier): a public `$key` signal field and a `get`/`set` pair per key, so that `pager.offset` is `get(pager.$offset)` and `pager.offset = 20` is `set(pager.$offset, 20)`. Never `return set(…)` from a setter: on JSC that tail call makes optimized writes recompile (writes 2–4× slower). A class of four keys costs about 40 B (brotli) more than a record of signals.
-- **`reactive(C)`** (`stage1`; experimental: it may change or be removed in any release) writes those accessors for you: about 100 B (brotli) once, then about 4 B more per class than records of signals.
+- **Signals, alone or in records** (every tier): module-level signals, or a record of them per object, `const pager = { offset: signal(0), limit: signal(10) }`, read with `get(pager.offset)` and written with `set(pager.offset, 20)`. The fastest and smallest form at every V8 tier and on JSC.
+- **A class with accessors** (every tier): a `$key` signal field and a native `get`/`set` pair per key, so that `pager.offset` is `get(pager.$offset)` and `pager.offset = 20` is `set(pager.$offset, 20)`. A class of four keys costs about 70–80 B (brotli, after terser or swc) more than a record of signals.
 
 ```ts
-import { batch, computed, effect, reactive, signal, sub } from "stage1";
+import { batch, computed, effect, get, set, type Signal, signal, sub } from "stage1";
 
 class Pager {
-  declare offset: number; // a key's type: `declare` emits no field
-  declare limit: number;
-  declare readonly page: number; // a computed's key: read only
   readonly $offset = signal(0);
-  readonly $limit = signal(10);
-  readonly $page = computed(() => Math.floor(this.offset / this.limit));
+  readonly $limit: Signal<number>;
+  readonly $total = signal(0);
+  readonly $pages = computed(() => Math.max(1, Math.ceil(this.total / this.limit)));
+
+  constructor(limit: number) {
+    this.$limit = signal(limit);
+  }
+
+  get offset(): number {
+    return get(this.$offset);
+  }
+  set offset(value: number) {
+    set(this.$offset, Math.max(0, value)); // a setter can clamp, check, or batch
+  }
+
+  get limit(): number {
+    return get(this.$limit);
+  }
+  set limit(value: number) {
+    batch(() => {
+      set(this.$limit, value);
+      set(this.$offset, 0);
+    });
+  }
+
+  get total(): number {
+    return get(this.$total);
+  }
+  set total(value: number) {
+    set(this.$total, value);
+  }
+
+  get page(): number {
+    return Math.floor(this.offset / this.limit); // derived on each read
+  }
+  get pages(): number {
+    return get(this.$pages); // derived once per change, by a computed
+  }
+
   next(): void {
     this.offset += this.limit;
   }
 }
-reactive(Pager); // once per class, at module level
 
-const pager = new Pager();
+const pager = new Pager(20);
 effect(() => {
-  show(pager.offset, pager.limit, pager.page); // tracked: get(pager.$offset), …
+  show(pager.page, pager.pages); // tracked: get(pager.$offset), get(pager.$limit), get(pager.$pages)
 });
-pager.next(); // set(pager.$offset, get(pager.$offset) + get(pager.$limit))
-batch(() => {
-  pager.offset = 0;
-  pager.limit = 20;
-}); // one run, after both writes
+pager.next(); // set(pager.$offset, Math.max(0, get(pager.$offset) + 20))
 sub(pager.$limit, (limit) => {
   save("limit", limit);
 });
 ```
 
-`reactive(C)` makes one instance, `new C()`, and gives each `$key` field it owns that holds a signal or a computed an accessor pair `key` on `C.prototype`. It returns `C` itself, so statics, `instanceof`, `#private` and instances made before are kept, and an instance costs what its constructor does.
-
-- **The constructor runs once more, at the call, with no arguments**: every parameter needs a default (the types require one), and its side effects happen once more (a counter sees one more instance). Make effects, subs, scopes and tasks (a `task` makes an effect) in a method the app calls, not in the constructor (development builds throw). That instance has no accessors yet, so `this.key = v` in the constructor, or in what it calls, gives it an own `key` that nothing reads (development builds then make one more instance, after installing the accessors, to tell it from a field). A subclass with `$` fields of its own is passed to `reactive` too.
-- **`declare key: V;`** types each key: a field (`key!: V`, `key = …`) is an own property that hides the accessor (development builds throw). The types reject a missing or mismatched declaration (one narrower than the value type included) and a `$` field, method, or getter that is neither a signal nor a computed.
-- **A computed field** reads as `get` does. Declare its key `declare readonly key: V;`: writing it is an error (development builds throw). Like any computed, it belongs to the owner the instance is made under.
-- **`pager.$key` is the key's exact signal** (a computed field's computed), for `sub`, `trigger`, `.v` (a signal's untracked read), and `get` and `set` on hot paths; `sub(pager.$items, rows)` wires a list.
-- **A key that is already a member** (a method, an accessor, `toString`, a base class's) is overwritten on `C.prototype`; development builds throw.
-- **The accessors are enumerable**: `for…in` lists the keys after the `$` fields. `Object.keys`, spread, `JSON.stringify` and `structuredClone` see the `$` fields (the last two throw once a key has a reader, and `structuredClone` at once for a computed field).
+- **`pager.$key` is the key's exact signal** (or computed), for `sub`, `trigger`, `.v` (a signal's untracked read), and `get` and `set` on hot paths; `sub(pager.$items, rows)` wires a list.
+- **Derived keys**: a getter over other keys (`page`) costs nothing to keep and runs on each read; in an effect its reads subscribe the effect, which then runs again when an input changes even if the result is the same. A computed (`pages`) runs once per change and stops there when its value is the same; like any computed, it belongs to the owner the instance is made under.
+- **Read only**: a key with no setter is `readonly` in the class's type, and writing it throws a `TypeError` (class and module code is strict).
+- **The constructor is yours**: required parameters, `#private` members, subclasses (`super` and overrides work as for any accessor) and other fields and methods need nothing more.
+- **The accessors are on the prototype and not enumerable**: `Object.keys`, spread, `for…in`, `JSON.stringify` and `structuredClone` see only the `$` fields (on `stage1`, the last two throw once a signal has a reader, and `structuredClone` at once for a computed).
 - **Shallow**: `pager.items.push(item)` notifies nothing (see "Mutable data").
 - **Several keys: batch.** Outside a batch each write runs what it reaches before the next one.
 - **A read is the value now**: `const { offset } = pager` is a snapshot that later writes do not change; pass `pager` or `pager.$offset` to code that should follow it. In an effect, `pager.offset++` is a tracked read and a write: its own write does not run the effect again, but every later write does, and it counts up again. `pager.offset = pager.$offset.v + 1` writes without following.
+- **Never `return set(…)` from a setter**: on JSC that tail call makes optimized writes recompile (writes 2–4× slower).
+- **`stage1/lite`**: the same class with the lite tier's `signal`, `get`, `set` and `batch`, and no computed. Nothing tracks a getter's reads there: follow a key with `sub(pager.$key, fn)`.
 
-The cost, against explicit `get` and `set` in optimized code (V8's TurboFan and Turbolev, JSC): hand-written accessors are within about 10–15%. `reactive`'s share one accessor pair among every key, so code that reads many keys (16 in one loop, or 4 after other classes' keys ran) reads about 1.6–2.1× slower on TurboFan and 2.5–2.8× on JSC, where it also writes 2.4× slower (geomeans over the benchmark: TurboFan 1.08, Turbolev 1.00, JSC 1.46). Code that stays in V8's mid tier (Maglev; much real-world code never leaves it) pays about 1.4× (reads about 2×) for any property form, hand-written included. On hot paths, use `get` and `set` on `pager.$key`.
+The cost, against a record of signals with `get` and `set` (bench's store suite, `klass` against `signals`: record `cloud-20261128-1011`, a 2-vCPU cloud VM, Bun 1.4.5, Node 26, Chrome 159): TurboFan runs accessors about as fast over the suite (geomeans: node 1.02, chrome 1.00), JSC 1.10× (2× where one read site sees four classes), and V8's Maglev tier, where much real-world code stays, 1.34× (reads 1.7–2.3×, writes about 1.4×). On hot paths, use `get` and `set` on `pager.$key`.
 
-Example (tested, not exported): [`examples/reactive.ts`](examples/reactive.ts), a pager's view model. The header of [`src/composables.ts`](src/composables.ts) has the rest (what development builds check).
+stage1 does not write the accessors for you. A helper that installs them at run time from field names (the removed `reactive()`, or a binder given the names) shares one getter and one setter among every key, so each access site in them sees every key. Against written-out accessors (record `research-bind-20261128-1037`, the same machine) both forms ran 1.18–1.21× on JSC and 1.09–1.11× on node over the suite, reading up to 2.2× slower, and tied over the suite on Chrome's TurboFan (its read16 1.35×) and Maglev, to save only the accessors' text per key for about 90–110 B (brotli, after terser or swc) of their own. A build step, such as a compiler, can write the accessors.
+
+Example (tested, not exported): [`examples/pager.ts`](examples/pager.ts), a pager's view model.
 
 ### Async data (`stage1`)
 
@@ -291,6 +320,7 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
 | `stage1/lite`: a write in a sub's callback called the subs it reached at once (nested) | delivered after the callback returns, as `stage1`'s `sub` (see "The lite tiers"); `stage1/ultralite` keeps the nested timing for one-sub signals |
 | `stage1/lite`: type `Sub` (what `sub` returns) | `Effect`, as `stage1`'s `sub` names it |
 | `stage1/browser`, `dist/browser.js`, `dist/browser.mjs` | `stage1/standalone`, `dist/standalone.js`, `dist/standalone.mjs`: same exports, renamed for what it does (templates compile at runtime) |
+| `reactive(C)`, with `declare key: V` per `$key` field | a `get`/`set` pair per key in the class (see "State patterns"); a computed's key: a getter alone. The constructor runs only when the app calls it, so it may take required arguments and make effects; the accessors are no longer enumerable |
 
 ## TODO
 
