@@ -585,9 +585,9 @@ Minimum browser version required:
 - Safari 8
 - Opera 15
 
-If using the standalone mode or synthetic click events:
+If using the standalone mode, synthetic click events, or `list`/`mark`:
 
-<!-- Note: The limiting factor is use of Symbol. -->
+<!-- Note: The limiting factor is use of Symbol (and Map, for list/mark). -->
 
 - Chrome 38
 - Edge 13
@@ -604,6 +604,9 @@ Some optional features require a higher browser version:
   - NOTE: Moved to `stage2` package
 - `using` with `examples/disposable` needs `Symbol.dispose`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/dispose#browser_compatibility)
   - Where it is missing, a bundler's `using` falls back to `Symbol.for("Symbol.dispose")`: run `Symbol.dispose ??= Symbol.for("Symbol.dispose")` before that init code
+- `scheduledEffect` and `scheduledSub` default to `queueMicrotask` (Chrome 71, Firefox 69, Safari 12.1); [requirements](https://developer.mozilla.org/en-US/docs/Web/API/Window/queueMicrotask#browser_compatibility)
+  - On older engines, pass a scheduler, e.g. `(run) => Promise.resolve().then(run)` (an error it throws then surfaces as an unhandled rejection)
+- `listen`'s options object needs Chrome 49, Firefox 49, Safari 10; older engines read any object as `capture: true` (its cleanup still matches); [requirements](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#browser_compatibility)
 - `store` uses `Proxy`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy/Proxy#browser_compatibility)
   - Also uses [logical nullish assignment](<(https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Logical_nullish_assignment#browser_compatibility)>) and [optional chaining operator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Optional_chaining#browser_compatibility), however, build tools can transform these for old browser targets
 
