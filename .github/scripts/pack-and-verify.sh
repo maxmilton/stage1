@@ -7,84 +7,103 @@ fail() {
   exit "$status"
 }
 
-PACK_JSON="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/pack.json"
+pack_dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/stage1-pack.XXXXXX")" \
+  || fail "Could not create package verification directory"
+trap 'rm -rf -- "${pack_dir:?}"' EXIT
+pack_json="$pack_dir/pack.json"
 
 echo "::group::npm pack output (pack.json)"
 # TODO: Use bun pm pack when it supports --json; https://github.com/oven-sh/bun/issues/38191
-npm pack --ignore-scripts --json | tee "$PACK_JSON" \
+npm pack --ignore-scripts --json | tee "$pack_json" \
   || fail "Package creation failed"
 echo "::endgroup::"
 
-jq -e '.[keys[0]].name == "stage1"' "$PACK_JSON" \
-  || fail "Unexpected package name"
-jq -e '
-  .[keys[0]].files | map(.path) |
-  index("LICENSE") != null and
-  index("README.md") != null and
-  index("package.json") != null and
-  index("dist/macro.d.ts") != null and
-  index("dist/macro.d.ts.map") != null and
-  index("dist/macro.js") != null and
-  index("dist/macro.js.map") != null and
-  index("dist/legacy/index.d.ts") != null and
-  index("dist/legacy/index.d.ts.map") != null and
-  index("dist/legacy/index.js") != null and
-  index("dist/legacy/index.js.map") != null and
-  index("dist/legacy/reconcile/keyed.d.ts") != null and
-  index("dist/legacy/reconcile/keyed.d.ts.map") != null and
-  index("dist/legacy/reconcile/keyed.js") != null and
-  index("dist/legacy/reconcile/keyed.js.map") != null and
-  index("dist/legacy/reconcile/non-keyed.d.ts") != null and
-  index("dist/legacy/reconcile/non-keyed.d.ts.map") != null and
-  index("dist/legacy/reconcile/non-keyed.js") != null and
-  index("dist/legacy/reconcile/non-keyed.js.map") != null and
-  index("dist/legacy/reconcile/reuse-nodes.d.ts") != null and
-  index("dist/legacy/reconcile/reuse-nodes.d.ts.map") != null and
-  index("dist/legacy/reconcile/reuse-nodes.js") != null and
-  index("dist/legacy/reconcile/reuse-nodes.js.map") != null and
-  index("dist/legacy/reconcile/reuse-lite.d.ts") != null and
-  index("dist/legacy/reconcile/reuse-lite.d.ts.map") != null and
-  index("dist/legacy/reconcile/reuse-lite.js") != null and
-  index("dist/legacy/reconcile/reuse-lite.js.map") != null and
-  index("dist/standalone.d.ts") != null and
-  index("dist/standalone.d.ts.map") != null and
-  index("dist/standalone.js") != null and
-  index("dist/standalone.js.map") != null and
-  index("dist/standalone.mjs") != null and
-  index("dist/standalone.mjs.map") != null and
-  index("dist/types.d.ts") != null and
-  index("dist/types.d.ts.map") != null and
-  index("src/composables/task.ts") != null and
-  index("src/dev.ts") != null and
-  index("src/events.ts") != null and
-  index("src/index.ts") != null and
-  index("src/runtime.ts") != null and
-  index("src/signal.ts") != null and
-  index("src/reconcile.ts") != null and
-  index("src/utils.ts") != null and
-  index("src/types.ts") != null and
-  index("src/macro.ts") != null and
-  index("src/lite/index.ts") != null and
-  index("src/lite/signal.ts") != null and
-  index("src/ultralite/index.ts") != null and
-  index("src/ultralite/signal.ts") != null and
-  index("src/standalone/index.ts") != null and
-  index("src/standalone/runtime.ts") != null and
-  index("src/legacy/index.ts") != null and
-  index("src/legacy/runtime.ts") != null and
-  index("src/legacy/events.ts") != null and
-  index("src/legacy/store.ts") != null and
-  index("src/legacy/types.ts") != null and
-  index("src/legacy/utils.ts") != null and
-  index("src/legacy/reconcile/keyed.ts") != null and
-  index("src/legacy/reconcile/non-keyed.ts") != null and
-  index("src/legacy/reconcile/reuse-nodes.ts") != null and
-  index("src/legacy/reconcile/reuse-lite.ts") != null
-' "$PACK_JSON" \
-  || fail "Required package files missing"
-jq -e '.[keys[0]].entryCount == 63' "$PACK_JSON" \
-  || fail "Expected 63 packed files"
-filename="$(jq -er '.[keys[0]].filename' "$PACK_JSON")" \
+name="$(jq -c '.[keys[0]].name' "$pack_json")" \
+  || fail "Could not read package name"
+[[ "$name" == '"stage1"' ]] \
+  || fail "Unexpected package name (expected \"stage1\", got $name)"
+
+LC_ALL=C sort > "$pack_dir/expected-files" <<'EOF'
+LICENSE
+README.md
+dist/legacy/index.d.ts
+dist/legacy/index.d.ts.map
+dist/legacy/index.js
+dist/legacy/index.js.map
+dist/legacy/reconcile/keyed.d.ts
+dist/legacy/reconcile/keyed.d.ts.map
+dist/legacy/reconcile/keyed.js
+dist/legacy/reconcile/keyed.js.map
+dist/legacy/reconcile/non-keyed.d.ts
+dist/legacy/reconcile/non-keyed.d.ts.map
+dist/legacy/reconcile/non-keyed.js
+dist/legacy/reconcile/non-keyed.js.map
+dist/legacy/reconcile/reuse-lite.d.ts
+dist/legacy/reconcile/reuse-lite.d.ts.map
+dist/legacy/reconcile/reuse-lite.js
+dist/legacy/reconcile/reuse-lite.js.map
+dist/legacy/reconcile/reuse-nodes.d.ts
+dist/legacy/reconcile/reuse-nodes.d.ts.map
+dist/legacy/reconcile/reuse-nodes.js
+dist/legacy/reconcile/reuse-nodes.js.map
+dist/macro.d.ts
+dist/macro.d.ts.map
+dist/macro.js
+dist/macro.js.map
+dist/standalone.d.ts
+dist/standalone.d.ts.map
+dist/standalone.js
+dist/standalone.js.map
+dist/standalone.mjs
+dist/standalone.mjs.map
+dist/types.d.ts
+dist/types.d.ts.map
+package.json
+src/composables/lease-scope.ts
+src/composables/lease.ts
+src/composables/task.ts
+src/dev.ts
+src/events.ts
+src/index.ts
+src/legacy/events.ts
+src/legacy/index.ts
+src/legacy/reconcile/keyed.ts
+src/legacy/reconcile/non-keyed.ts
+src/legacy/reconcile/reuse-lite.ts
+src/legacy/reconcile/reuse-nodes.ts
+src/legacy/runtime.ts
+src/legacy/store.ts
+src/legacy/types.ts
+src/legacy/utils.ts
+src/lite/index.ts
+src/lite/signal.ts
+src/macro.ts
+src/macro/paths.ts
+src/macro/structure.ts
+src/reconcile.ts
+src/runtime.ts
+src/signal.ts
+src/standalone/index.ts
+src/standalone/runtime.ts
+src/types.ts
+src/ultralite/index.ts
+src/ultralite/signal.ts
+src/utils.ts
+EOF
+
+jq -r '.[keys[0]].files[].path' "$pack_json" | LC_ALL=C sort > "$pack_dir/actual-files" \
+  || fail "Could not read packed file paths"
+expected_count="$(wc -l < "$pack_dir/expected-files")"
+actual_count="$(jq -c '.[keys[0]].entryCount' "$pack_json")" \
+  || fail "Could not read packed entry count"
+
+diff -u --label "Expected package files" --label "Actual package files" \
+  "$pack_dir/expected-files" "$pack_dir/actual-files" \
+  || fail "Package file list differs (expected $expected_count entries, got $actual_count)"
+[[ "$actual_count" == "$expected_count" ]] \
+  || fail "Unexpected package entry count (expected $expected_count, got $actual_count)"
+
+filename="$(jq -er '.[keys[0]].filename' "$pack_json")" \
   || fail "Package filename missing"
 mv -- "$filename" publish.tgz \
-  || fail "Could not rename package"
+  || fail "Could not rename $filename to publish.tgz"
