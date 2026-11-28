@@ -71,6 +71,7 @@ set(selected, 2); // row 2 gets "danger"
 - The sub is the handle: dispose it, or its owner, to stop following the signal. The rows stay in the DOM, and a mark stays attached to its list.
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
 - The lite tiers have no owners: a sub lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update`, `drop`, or a mark callback the reconcile calls) reconciles again after it when a `stage1` or `stage1/lite` sub runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
+- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` a signal with no sub to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
 
 ### Owners (`stage1`)
 
@@ -234,6 +235,7 @@ sub(pager.$limit, (limit) => {
 - **Derived keys**: a getter over other keys (`page`) costs nothing to keep and runs on each read; in an effect its reads subscribe the effect, which then runs again when an input changes even if the result is the same. A computed (`pages`) runs once per change and stops there when its value is the same; like any computed, it belongs to the owner the instance is made under.
 - **Read only**: a key with no setter is `readonly` in the class's type, and writing it throws a `TypeError` (class and module code is strict).
 - **The constructor is yours**: required parameters, `#private` members, subclasses (`super` and overrides work as for any accessor) and other fields and methods need nothing more.
+- **Development builds throw** when a `$key` field holds what its accessor's `get` or `set` does not take: a plain value or another tier's signal, or (`stage1`) a computed behind a setter.
 - **The accessors are on the prototype and not enumerable**: `Object.keys`, spread, `for…in`, `JSON.stringify` and `structuredClone` see only the `$` fields (on `stage1`, the last two throw once a signal has a reader, and `structuredClone` at once for a computed).
 - **Shallow**: `pager.items.push(item)` notifies nothing (see "Mutable data").
 - **Several keys: batch.** Outside a batch each write runs what it reaches before the next one.

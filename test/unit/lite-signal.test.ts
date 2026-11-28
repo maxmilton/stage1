@@ -11,10 +11,12 @@
 
 import { heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";
+import type * as Lite from "../../src/lite/signal.ts";
 import {
   batch,
   dispose,
   type Effect,
+  get,
   set,
   type Signal,
   signal,
@@ -22,6 +24,8 @@ import {
   trigger,
 } from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
+import * as full from "../../src/signal.ts";
+import * as ultralite from "../../src/ultralite/signal.ts";
 import { noop as utilsNoop } from "../../src/utils.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
@@ -1347,6 +1351,106 @@ describe("lite signals", () => {
         set(source, 1);
       });
       expect((error as Error).message).toBe("delivery");
+    });
+  });
+
+  describe.if(DEV)("dev checks", () => {
+    test("get of a stage1 signal throws", () => {
+      expect.assertions(1);
+      expect(() => get(full.signal(0) as never)).toThrow(
+        /^stage1: get of an object, not a stage1\/lite signal \(a stage1 signal or computed is not one, nor is a later sub's handle\)$/u,
+      );
+    });
+
+    test("get of a stage1/ultralite signal throws", () => {
+      expect.assertions(1);
+      expect(() => get(ultralite.signal(0) as never)).toThrow(
+        /^stage1: get of an object, not a stage1\/lite signal/u,
+      );
+    });
+
+    test("get of a plain value throws", () => {
+      expect.assertions(1);
+      expect(() => get(5 as never)).toThrow(/^stage1: get of a number, not a stage1\/lite signal/u);
+    });
+
+    test("get of undefined throws", () => {
+      expect.assertions(1);
+      expect(() => get(undefined as never)).toThrow(
+        /^stage1: get of undefined, not a stage1\/lite signal/u,
+      );
+    });
+
+    test("get of a later sub's handle throws", () => {
+      expect.assertions(1);
+      const source = signal(0);
+      sub(source, noop);
+      const later = sub(source, noop);
+      expect(() => get(later as never)).toThrow(/^stage1: get of an object, not a stage1\/lite/u);
+    });
+
+    test("set of a stage1 signal throws", () => {
+      expect.assertions(1);
+      expect(() => {
+        set(full.signal(0) as never, 1);
+      }).toThrow(/^stage1: set of an object, not a stage1\/lite signal/u);
+    });
+
+    test("set of a stage1 signal leaves its value", () => {
+      expect.assertions(1);
+      const source = full.signal(0);
+      thrownBy(() => {
+        set(source as never, 1);
+      });
+      expect(full.get(source)).toBe(0);
+    });
+
+    test("sub of a stage1 signal throws", () => {
+      expect.assertions(1);
+      expect(() => sub(full.signal(0) as never, noop)).toThrow(
+        /^stage1: sub of an object, not a stage1\/lite signal/u,
+      );
+    });
+
+    test("trigger of a stage1 signal throws", () => {
+      expect.assertions(1);
+      expect(() => {
+        trigger(full.signal(0) as never);
+      }).toThrow(/^stage1: trigger of an object, not a stage1\/lite signal/u);
+    });
+
+    test("dispose of a signal that has no sub throws", () => {
+      expect.assertions(1);
+      expect(() => {
+        dispose(signal(0) as never);
+      }).toThrow(/^stage1: dispose of a signal that has no sub$/u);
+    });
+
+    test("dispose of a stage1 effect throws", () => {
+      expect.assertions(1);
+      const fx = full.effect(noop);
+      expect(() => {
+        dispose(fx as never);
+      }).toThrow(
+        /^stage1: dispose of an object, not a stage1\/lite sub's handle \(a stage1 effect, sub, or scope is not one\)$/u,
+      );
+      full.dispose(fx);
+    });
+
+    test("dispose of undefined throws", () => {
+      expect.assertions(1);
+      expect(() => {
+        dispose(undefined as never);
+      }).toThrow(/^stage1: dispose of undefined, not a stage1\/lite sub's handle/u);
+    });
+
+    // A shape check cannot tell copies of the module apart
+    test("Accepted tradeoff: get of a signal of another copy of the tier returns its value", async () => {
+      expect.assertions(1);
+      const other = (await import(
+        `../../src/lite/signal.ts?${crypto.randomUUID()}`
+      )) as typeof Lite;
+      expect(get(other.signal(7))).toBe(7);
     });
   });
 

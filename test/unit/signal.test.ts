@@ -5,6 +5,7 @@
 // mode's own outcome).
 
 import { describe, expect, spyOn, test } from "bun:test";
+import * as lite from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
 import {
   batch,
@@ -26,6 +27,7 @@ import {
   untracked,
   within,
 } from "../../src/signal.ts";
+import type * as Core from "../../src/signal.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -7271,5 +7273,126 @@ describe.if(DEV)("dev checks", () => {
     });
     trigger(source);
     expect(runs).toBe(2);
+  });
+
+  test("get of a lite tier's signal throws", () => {
+    expect.assertions(1);
+    expect(() => get(lite.signal(0) as never)).toThrow(
+      /^stage1: get of an object, not a signal or computed of this stage1 core \(a lite tier's, or another copy's, is not one\)$/u,
+    );
+  });
+
+  test("get of a plain value throws", () => {
+    expect.assertions(1);
+    expect(() => get(5 as never)).toThrow(/^stage1: get of a number, not a signal or computed/u);
+  });
+
+  test("get of undefined throws", () => {
+    expect.assertions(1);
+    expect(() => get(undefined as never)).toThrow(
+      /^stage1: get of undefined, not a signal or computed/u,
+    );
+  });
+
+  test("a sub of a lite tier's signal throws", () => {
+    expect.assertions(1);
+    expect(() => sub(lite.signal(0) as never, () => {})).toThrow(
+      /^stage1: get of an object, not a signal or computed/u,
+    );
+  });
+
+  test("set of a lite tier's signal throws", () => {
+    expect.assertions(1);
+    expect(() => {
+      set(lite.signal(0) as never, 1);
+    }).toThrow(/^stage1: set of an object, not a signal of this stage1 core/u);
+  });
+
+  test("set of a computed throws", () => {
+    expect.assertions(1);
+    const c = computed(() => 1);
+    expect(() => {
+      set(c as never, 2);
+    }).toThrow(/^stage1: set of a computed$/u);
+  });
+
+  test("set of a computed leaves its value", () => {
+    expect.assertions(1);
+    const s = signal(1);
+    const c = computed(() => get(s) * 2);
+    get(c);
+    thrownBy(() => {
+      set(c as never, 5);
+    });
+    expect(get(c)).toBe(2);
+  });
+
+  test("set of an effect throws", () => {
+    expect.assertions(1);
+    const e = effect(() => {});
+    expect(() => {
+      set(e as never, 1);
+    }).toThrow(/^stage1: set of an effect, sub, or scope$/u);
+  });
+
+  test("trigger of a computed throws", () => {
+    expect.assertions(1);
+    const c = computed(() => 1);
+    expect(() => {
+      trigger(c as never);
+    }).toThrow(/^stage1: trigger of a computed$/u);
+  });
+
+  test("trigger of a computed leaves its value", () => {
+    expect.assertions(1);
+    const c = computed(() => 1);
+    get(c);
+    thrownBy(() => {
+      trigger(c as never);
+    });
+    expect(get(c)).toBe(1);
+  });
+
+  test("trigger of a lite tier's signal throws", () => {
+    expect.assertions(1);
+    expect(() => {
+      trigger(lite.signal(0) as never);
+    }).toThrow(/^stage1: trigger of an object, not a signal of this stage1 core/u);
+  });
+
+  test("dispose of a lite tier's signal throws", () => {
+    expect.assertions(1);
+    expect(() => {
+      dispose(lite.signal(0) as never);
+    }).toThrow(
+      /^stage1: dispose of an object, not an effect, sub, scope, or computed of this stage1 core/u,
+    );
+  });
+
+  test("dispose of undefined throws", () => {
+    expect.assertions(1);
+    expect(() => {
+      dispose(undefined as never);
+    }).toThrow(/^stage1: dispose of undefined, not an effect, sub, scope, or computed/u);
+  });
+
+  test("within of a lite tier's signal throws", () => {
+    expect.assertions(1);
+    expect(() => within(lite.signal(0) as never, () => {})).toThrow(
+      /^stage1: within of an object, not an effect, sub, or scope of this stage1 core/u,
+    );
+  });
+
+  test("within of undefined throws", () => {
+    expect.assertions(1);
+    expect(() => within(undefined as never, () => {})).toThrow(
+      /^stage1: within of undefined, not an effect, sub, or scope/u,
+    );
+  });
+
+  test("get of a signal of another copy of the core throws", async () => {
+    expect.assertions(1);
+    const other = (await import(`../../src/signal.ts?${crypto.randomUUID()}`)) as typeof Core;
+    expect(() => get(other.signal(0))).toThrow(/^stage1: get of an object, not a signal/u);
   });
 });

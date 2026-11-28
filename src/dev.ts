@@ -4,7 +4,7 @@
 // still change the names in Bun's minified output (and in swc's, which keeps some of them): Bun
 // picks its names from the characters of all the code it bundles, dead code too.
 //
-// Sections: `report`, which every check reports through; checkers each tier calls
+// Sections: `report`, which every check reports through, and `valueName`; checkers each tier calls
 // with what is private to it (`checkReturn`, `checkCycle`); the row seam, the full core's warning
 // about what a list's create or update makes (`watchRows`, `checkRow`, `unwatched`); the list guard
 // (`checkItems`, `recheckItems`).
@@ -33,6 +33,12 @@ export function report(
   // oxlint-disable-next-line no-console
   else console.warn(text);
 }
+
+/** How a check's message names `value`, a value an operation was given in place of its own kind. */
+export const valueName = (value: unknown): string => {
+  if (value === null || value === undefined) return String(value);
+  return typeof value === "object" ? "an object" : `a ${typeof value}`;
+};
 
 // ── Checkers ─────────────────────────────────────────────────────────────────
 

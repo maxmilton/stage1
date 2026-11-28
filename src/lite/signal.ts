@@ -98,7 +98,7 @@
 // oxlint-disable unicorn/explicit-length-check
 // oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
-import { checkCycle } from "../dev.ts";
+import { checkCycle, report, valueName } from "../dev.ts";
 // A disposed sub's callback: list apps ship it already
 import { noop } from "../utils.ts";
 
@@ -158,7 +158,10 @@ export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
   ({ v: value, s: undefined, g: undefined, c: undefined }) as never;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => s.v) as never;
+export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
+  return s.v;
+}) as never;
 
 /**
  * Stores `value` when it differs (===) from the signal's value. At rest it then calls the signal's
@@ -167,6 +170,7 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => s.v) as n
  * outermost batch ends.
  */
 export const set: <T>(signal: Signal<T>, value: T) => void = ((s: Head, value: unknown): void => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "set");
   if (s.v !== value) {
     s.v = value;
     if (s.g !== undefined) {
@@ -191,6 +195,7 @@ export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: Function,
 ): Head | Node => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "sub");
   // A free slot means no nodes, so `next` is undefined then
   const next = s.s;
   const x: Head | Node =
@@ -225,6 +230,7 @@ export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
 
 /** Stops a sub. Idempotent: a disposed node has no `p`, so disposing again only stores `noop`. */
 export const dispose: (handle: Effect) => void = ((x: Node): void => {
+  if (process.env.NODE_ENV !== "production") checkHandle(x);
   x.g = noop;
   if (x.p !== undefined) {
     const next = (x.p.s = x.s);
@@ -247,6 +253,36 @@ export const batch = <T>(fn: () => T): T => {
     // The end's error replaces the body's (unspecified which wins)
     // Tests the length alone: a batch has nearly always queued (a non-empty queue is dirty: I2)
     if (was === false && queue.length) flush(queue.pop()!);
+  }
+};
+
+/**
+ * Dev builds only: throws unless `s` is a signal of this tier, told by its shape: `signal` makes
+ * every signal with a `c` field, and nothing else has one (a later sub's node, a stage1 node). A
+ * signal of another copy of this module passes (a shape check cannot tell copies apart).
+ */
+const checkSignal = (s: unknown, op: string): void => {
+  if (typeof s !== "object" || s === null || !("c" in s)) {
+    report(
+      "critical",
+      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a later sub's handle)`,
+    );
+  }
+};
+
+/**
+ * Dev builds only, `dispose`: throws unless `x` is a sub's handle: a signal that holds a sub (or
+ * held one: idempotent), or a later sub's node (a `p` field, which a stage1 node, with its `f`,
+ * also has).
+ */
+const checkHandle = (x: unknown): void => {
+  if (typeof x === "object" && x !== null && "c" in x) {
+    if ((x as Head).g === undefined) report("critical", "dispose of a signal that has no sub");
+  } else if (typeof x !== "object" || x === null || !("p" in x) || "f" in x) {
+    report(
+      "critical",
+      `dispose of ${valueName(x)}, not a stage1/lite sub's handle (a stage1 effect, sub, or scope is not one)`,
+    );
   }
 };
 
@@ -310,6 +346,8 @@ const flush = (s: Head): void => {
  * than this function. This is provided for convenience and simplicity.
  */
 export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
+  // Before any write: the records must keep the values their subs were called with
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "trigger");
   const value = s.v;
   // No signal holds `queue`: every record now differs from the value, and `v` from it for `set`. A
   // signal's `v` sits where a node's record does, so one walk from the signal voids both

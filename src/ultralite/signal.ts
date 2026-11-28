@@ -16,8 +16,9 @@
 //
 // A first call that throws leaves the signal with no sub, and `sub` rethrows.
 //
-// The dev check sits behind `process.env.NODE_ENV !== "production"`: a production build (which must
-// define it, e.g. `define: { "process.env.NODE_ENV": '"production"' }` in Bun.build) drops it whole.
+// The dev checks sit behind `process.env.NODE_ENV !== "production"`: a production build (which must
+// define it, e.g. `define: { "process.env.NODE_ENV": '"production"' }` in Bun.build) drops them
+// whole.
 //
 // Invariants:
 // - I1 One sub: `g` is undefined or the callback of the signal's one sub. Dev builds throw when
@@ -42,7 +43,7 @@
 // oxlint-disable id-length node/no-process-env
 // oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
-import { report } from "../dev.ts";
+import { report, valueName } from "../dev.ts";
 
 declare const brand: unique symbol;
 export interface Signal<T> {
@@ -63,6 +64,21 @@ interface Head {
   g: Function | undefined;
 }
 
+/**
+ * Dev builds only: throws unless `s` is a signal of this tier (a sub's handle is its signal), told
+ * by its shape (I2): a `g` field and no `s` field, which a stage1 or stage1/lite signal, node or
+ * handle has. A signal of another copy of this module passes (a shape check cannot tell copies
+ * apart).
+ */
+const checkSignal = (s: unknown, op: string): void => {
+  if (typeof s !== "object" || s === null || !("g" in s) || "s" in s) {
+    report(
+      "critical",
+      `${op} of ${valueName(s)}, not a stage1/ultralite signal (another tier's signal or handle is not one)`,
+    );
+  }
+};
+
 // The exports are typed by annotation, so their bodies take signals with no local alias
 
 /** A writable value, with no sub yet. */
@@ -70,13 +86,17 @@ export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
   ({ v: value, g: undefined }) as never;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => s.v) as never;
+export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
+  return s.v;
+}) as never;
 
 /**
  * Stores `value` when it differs (===) from the signal's value, then calls the signal's sub with it
  * before returning; its error reaches the caller. Inside a callback too: a write there nests.
  */
 export const set: <T>(signal: Signal<T>, value: T) => void = ((s: Head, value: unknown): void => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "set");
   if (s.v !== value) {
     s.v = value;
     if (s.g !== undefined) s.g(value);
@@ -92,8 +112,11 @@ export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: Function,
 ): Head => {
-  if (process.env.NODE_ENV !== "production" && s.g !== undefined) {
-    report("critical", "sub of a signal that already has a sub; dispose that first");
+  if (process.env.NODE_ENV !== "production") {
+    checkSignal(s, "sub");
+    if (s.g !== undefined) {
+      report("critical", "sub of a signal that already has a sub; dispose that first");
+    }
   }
   s.g = fn;
   try {
@@ -106,4 +129,8 @@ export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
 }) as never;
 
 /** Stops the sub the handle's signal holds. Idempotent until the signal gets a new sub. */
-export const dispose: (handle: Effect) => void = ((s: Head): void => (s.g = undefined)) as never;
+// An expression body, the dev check in a sequence: a block body costs production 2 B (Bun keeps
+// its braces once the check is gone)
+export const dispose: (handle: Effect) => void = ((s: Head): void =>
+  // oxlint-disable-next-line no-sequences -- see above
+  (process.env.NODE_ENV !== "production" && checkSignal(s, "dispose"), (s.g = undefined))) as never;

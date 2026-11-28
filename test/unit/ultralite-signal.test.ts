@@ -6,6 +6,9 @@
 
 import { estimateShallowMemoryUsageOf, heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";
+import * as lite from "../../src/lite/signal.ts";
+import * as full from "../../src/signal.ts";
+import type * as Ultralite from "../../src/ultralite/signal.ts";
 import {
   dispose,
   type Effect,
@@ -78,6 +81,100 @@ describe("ultralite signals", () => {
       const source = signal(value);
       expect(get(source)).toBe(value);
       expect(source.v).toBe(value);
+    });
+  });
+
+  describe.if(DEV)("dev checks", () => {
+    test("get of a stage1/lite signal throws", () => {
+      expect.assertions(1);
+      expect(() => get(lite.signal(0) as never)).toThrow(
+        /^stage1: get of an object, not a stage1\/ultralite signal \(another tier's signal or handle is not one\)$/u,
+      );
+    });
+
+    test("get of a stage1 signal throws", () => {
+      expect.assertions(1);
+      expect(() => get(full.signal(0) as never)).toThrow(
+        /^stage1: get of an object, not a stage1\/ultralite signal/u,
+      );
+    });
+
+    test("get of a plain value throws", () => {
+      expect.assertions(1);
+      expect(() => get(5 as never)).toThrow(
+        /^stage1: get of a number, not a stage1\/ultralite signal/u,
+      );
+    });
+
+    test("get of undefined throws", () => {
+      expect.assertions(1);
+      expect(() => get(undefined as never)).toThrow(
+        /^stage1: get of undefined, not a stage1\/ultralite signal/u,
+      );
+    });
+
+    test("set of a stage1/lite signal throws", () => {
+      expect.assertions(1);
+      expect(() => {
+        set(lite.signal(0) as never, 1);
+      }).toThrow(/^stage1: set of an object, not a stage1\/ultralite signal/u);
+    });
+
+    test("set of a stage1/lite signal leaves its value", () => {
+      expect.assertions(1);
+      const source = lite.signal(0);
+      outcome(() => {
+        set(source as never, 1);
+      });
+      expect(lite.get(source)).toBe(0);
+    });
+
+    test("sub of a stage1/lite signal throws", () => {
+      expect.assertions(1);
+      expect(() => sub(lite.signal(0) as never, noop)).toThrow(
+        /^stage1: sub of an object, not a stage1\/ultralite signal/u,
+      );
+    });
+
+    test("dispose of a stage1/lite sub's handle throws", () => {
+      expect.assertions(1);
+      const source = lite.signal(0);
+      const handle = lite.sub(source, noop);
+      expect(() => {
+        dispose(handle as never);
+      }).toThrow(/^stage1: dispose of an object, not a stage1\/ultralite signal/u);
+    });
+
+    test("dispose of a stage1/lite sub's handle leaves that sub", () => {
+      expect.assertions(1);
+      const source = lite.signal(0);
+      const seen: number[] = [];
+      const handle = lite.sub(source, (value) => {
+        seen.push(value);
+      });
+      outcome(() => {
+        dispose(handle as never);
+      });
+      lite.set(source, 1);
+      expect(seen).toEqual([0, 1]);
+    });
+
+    test("dispose of a stage1 effect throws", () => {
+      expect.assertions(1);
+      const fx = full.effect(noop);
+      expect(() => {
+        dispose(fx as never);
+      }).toThrow(/^stage1: dispose of an object, not a stage1\/ultralite signal/u);
+      full.dispose(fx);
+    });
+
+    // A shape check cannot tell copies of the module apart
+    test("Accepted tradeoff: get of a signal of another copy of the tier returns its value", async () => {
+      expect.assertions(1);
+      const other = (await import(
+        `../../src/ultralite/signal.ts?${crypto.randomUUID()}`
+      )) as typeof Ultralite;
+      expect(get(other.signal(7))).toBe(7);
     });
   });
 

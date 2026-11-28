@@ -85,7 +85,7 @@
 // The const enums are plain bit flags and numbers:
 // oxlint-disable oxc/bad-bitwise-operator
 
-import { checkCycle, checkReturn, checkRow, report, unwatched } from "./dev.ts";
+import { checkCycle, checkReturn, checkRow, report, unwatched, valueName } from "./dev.ts";
 
 /**
  * Node kinds and states. Const enums, not consts: once a module has an import
@@ -315,6 +315,7 @@ export const defer = (fn: () => void): void => {
 
 export const get = <T>(node: Signal<T> | Computed<T>): T => {
   const n = node as unknown as Node;
+  if (process.env.NODE_ENV !== "production") checkNode(n, "get", "a signal or computed");
   // Signals and current computeds take one test; dev builds also send disposed and running ones,
   // and runners (a cast reaches them: a tracked read would overwrite their climb target, `o`)
   if (
@@ -472,8 +473,9 @@ const mark = (l: Link): void => {
 
 export const set = <T>(signal: Signal<T>, value: T): void => {
   const s = signal as unknown as Node;
-  if (process.env.NODE_ENV !== "production" && inComputed()) {
-    report("critical", "set inside a computed");
+  if (process.env.NODE_ENV !== "production") {
+    if (inComputed()) report("critical", "set inside a computed");
+    checkSignal(s, "set");
   }
   if (s.v !== value) {
     s.v = value;
@@ -676,6 +678,7 @@ export const dispose = (node: Effect | Scope | Computed<unknown>): void => {
   const n = node as unknown as Node;
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "dispose inside a computed");
+    checkNode(n, "dispose", "an effect, sub, scope, or computed");
     if (!(n.f & (F.C | F.E | F.S))) report("critical", "dispose of a signal");
     if (n.f & F.C && !(n.f & F.D) && n.s !== undefined) {
       report("warn", "dispose of a computed that still has readers; a later get of it throws");
@@ -728,6 +731,7 @@ export { getOwner as owner };
 export const within = <T>(target: Effect | Scope, fn: () => T): T | undefined => {
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "within inside a computed");
+    checkNode(target, "within", "an effect, sub, or scope");
     if (!((target as unknown as Node).f & (F.E | F.S))) {
       report("critical", "within of a signal or computed");
     }
@@ -770,8 +774,9 @@ export const trigger = <T>(signal: Signal<T>): void => {
   const s = signal as unknown as Node;
   // Before any write: a computed boxes this throw, and the signal must keep its value and its
   // readers' links the values they read
-  if (process.env.NODE_ENV !== "production" && inComputed()) {
-    report("critical", "trigger inside a computed");
+  if (process.env.NODE_ENV !== "production") {
+    if (inComputed()) report("critical", "trigger inside a computed");
+    checkSignal(s, "trigger");
   }
   const value = s.v;
   // No node holds `queue`: every reader's next check sees a changed value, and so does `set`
@@ -791,3 +796,26 @@ const inComputed = (): boolean => evaluating !== 0;
 let calling = 0;
 /** Dev builds only: runs in the current flush (an endless write loop throws: `run`). */
 let ran = 0;
+
+/**
+ * Dev builds only: throws unless `n` is a node of this core, which `op` takes as `kind` (its kinds
+ * are checked after). A lite tier's signal, and a node of another copy of this module (a second
+ * install, another realm), are not: their reads and writes would reach neither this core's tracker
+ * nor its queue.
+ */
+const checkNode = (n: unknown, op: string, kind: string): void => {
+  if (!(n instanceof Node)) {
+    report(
+      "critical",
+      `${op} of ${valueName(n)}, not ${kind} of this stage1 core (a lite tier's, or another copy's, is not one)`,
+    );
+  }
+};
+
+/** Dev builds only, `set` and `trigger` (`op`): throws unless `n` is a signal of this core. */
+const checkSignal = (n: Node, op: string): void => {
+  checkNode(n, op, "a signal");
+  if (n.f & (F.C | F.E | F.S)) {
+    report("critical", `${op} of ${n.f & F.C ? "a computed" : "an effect, sub, or scope"}`);
+  }
+};
