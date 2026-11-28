@@ -1,13 +1,26 @@
-// The cloud kit's shell functions (cloud/lib.sh) that run.sh relies on: the fallback engine set it
-// reads from the tool's own refusal, and the tarball's secret filter.
+// The cloud kit's shell functions (cloud/lib.sh) that run.sh and facts.sh rely on: the fallback
+// engine set run.sh reads from the tool's own refusal, the tarball's secret filter, node's bin/node
+// from npm (against a local registry), the newest local Chrome (fake executables), and facts.sh's
+// write probe.
 
-import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import type { RunRecord } from "./record.ts";
 import { refusalText, shortStopText } from "./run.ts";
 
 const LIB = `${import.meta.dir}/../cloud/lib.sh`;
+const RUN = `${import.meta.dir}/../cloud/run.sh`;
 
 /** `script` after sourcing lib.sh, in bash with only PATH and `env` set: its stdout. */
 const bash = (
@@ -109,5 +122,205 @@ describe("secret_files", () => {
     expect(
       named("user:pa55word12", { https_proxy: "http://user:pa55word12@proxy.example:3128" }),
     ).toBe("a\n");
+  });
+});
+
+/** `bash`, without blocking the event loop (the local registry answers from this process). */
+const bashAsync = async (script: string, args: readonly string[]): Promise<string> => {
+  const child = Bun.spawn(["bash", "-c", `. "$0"; ${script}`, LIB, ...args], {
+    env: { PATH: Bun.env["PATH"] ?? "/usr/bin:/bin" },
+    stdout: "pipe",
+  });
+  const out = await new Response(child.stdout).text();
+  await child.exited;
+  return out;
+};
+
+describe("npm_node", () => {
+  const NODE = "#!/bin/sh\necho v26.13.1\n";
+  const sha256 = createHash("sha256").update(NODE).digest("hex");
+  let dir = "";
+  let tgz = new Uint8Array();
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  let registry = "";
+  /** What the registry's metadata names: the tarball's path and integrity (`install` sets them). */
+  let tarball = "";
+  let integrity = "";
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/cloud-test-`);
+    mkdirSync(`${dir}/src/package/bin`, { recursive: true });
+    writeFileSync(`${dir}/src/package/bin/node`, NODE);
+    Bun.spawnSync(["tar", "-czf", `${dir}/node.tgz`, "-C", `${dir}/src`, "package"]);
+    tgz = readFileSync(`${dir}/node.tgz`);
+    server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) => {
+        const { pathname } = new URL(request.url);
+        if (pathname === "/node-linux-x64/26.13.1")
+          return Response.json({
+            dist: { tarball: new URL(tarball, request.url).href, integrity },
+          });
+        return pathname === "/node.tgz" ? new Response(tgz) : new Response("", { status: 404 });
+      },
+    });
+    registry = server.url.origin;
+  });
+  afterAll(async () => {
+    await server?.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  /** npm_node against the local registry into a fresh dir: its stdout, and bin/node if any. */
+  const install = async (
+    want: string,
+    {
+      version = "26.13.1",
+      path = "/node.tgz",
+      served = `sha512-${createHash("sha512").update(tgz).digest("base64")}`,
+    } = {},
+  ): Promise<{ out: string; node?: string; executable?: boolean }> => {
+    tarball = path;
+    integrity = served;
+    const dest = mkdtempSync(`${dir}/rt-`);
+    const out = await bashAsync('npm_node "$@"', [registry, version, "x64", want, dest]);
+    const file = `${dest}/bin/node`;
+    return {
+      out,
+      ...(existsSync(file) && {
+        node: readFileSync(file, "utf8"),
+        executable: Bun.spawnSync(["test", "-x", file]).exitCode === 0,
+      }),
+    };
+  };
+
+  // The fixture's bin/node is packed without the executable bits
+  test("installs bin/node, executable, when the registry's integrity and the pinned sha256 match", async () => {
+    expect.assertions(1);
+    expect(await install(sha256)).toEqual({ out: "", node: NODE, executable: true });
+  });
+  test("refuses a tarball whose sha512 differs from the registry's integrity", async () => {
+    expect.assertions(1);
+    expect(
+      await install(sha256, {
+        served: `sha512-${createHash("sha512").update("other").digest("base64")}`,
+      }),
+    ).toEqual({
+      out: "node-linux-x64@26.13.1: integrity mismatch\n",
+    });
+  });
+  test("refuses a bin/node whose sha256 differs from the pin", async () => {
+    expect.assertions(1);
+    const other = createHash("sha256").update("other").digest("hex");
+    expect(await install(other)).toEqual({
+      out: `node-linux-x64@26.13.1: bin/node sha256 ${sha256}, pinned ${other}\n`,
+    });
+  });
+  // curl 8's message for an HTTP error status (-f)
+  test("says why the registry had no metadata", async () => {
+    expect.assertions(1);
+    expect(await install(sha256, { version: "26.13.0" })).toEqual({
+      out: `node-linux-x64@26.13.0: no metadata from ${registry}: curl: (22) The requested URL returned error: 404\n`,
+    });
+  });
+  test("says why the tarball's download failed", async () => {
+    expect.assertions(1);
+    expect(await install(sha256, { path: "/gone.tgz" })).toEqual({
+      out: `node-linux-x64@26.13.1: download failed: ${registry}/gone.tgz: curl: (22) The requested URL returned error: 404\n`,
+    });
+  });
+  test("refuses without a pinned sha256", async () => {
+    expect.assertions(1);
+    expect(await install("")).toEqual({
+      out: "no pinned sha256 of bin/node for v26.13.1 linux-x64 (cloud/lib.sh node_sha256)\n",
+    });
+  });
+});
+
+describe("node_sha256", () => {
+  test("pins bin/node's sha256 for the repo's node pin", () => {
+    expect.assertions(1);
+    const pin = readFileSync(`${import.meta.dir}/../../.github/.node-version`, "utf8").trim();
+    expect(bash('node_sha256 "$1" x64', [`v${pin}`], {})).toMatch(/^[0-9a-f]{64}\n$/u);
+  });
+});
+
+describe("newest_chrome", () => {
+  let dir = "";
+  /** A fake Chrome at <dir>/<name> whose --version prints `version` (exit 1 when undefined). */
+  const fake = (name: string, version?: string): string => {
+    const path = `${dir}/${name}`;
+    writeFileSync(
+      path,
+      version === undefined
+        ? "#!/bin/sh\nexit 1\n"
+        : `#!/bin/sh\necho "Google Chrome for Testing ${version} "\n`,
+    );
+    chmodSync(path, 0o755);
+    return path;
+  };
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/cloud-test-`);
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("picks the newest version, by version order", () => {
+    expect.assertions(1);
+    const args = [fake("a", "99.0.4844.51"), fake("b", "159.0.8154.6"), fake("c", "153.0.8010.12")];
+    expect(bash('newest_chrome "$@"', args, {})).toBe(`159.0.8154.6 ${dir}/b\n`);
+  });
+  test("keeps the first of equal versions", () => {
+    expect.assertions(1);
+    const args = [fake("d", "153.0.8010.12"), fake("e", "153.0.8010.12")];
+    expect(bash('newest_chrome "$@"', args, {})).toBe(`153.0.8010.12 ${dir}/d\n`);
+  });
+  test("skips an empty, missing or failing candidate", () => {
+    expect.assertions(1);
+    const args = ["", `${dir}/missing`, fake("f"), fake("g", "153.0.8010.12")];
+    expect(bash('newest_chrome "$@"', args, {})).toBe(`153.0.8010.12 ${dir}/g\n`);
+  });
+  test("prints nothing when no candidate answers", () => {
+    expect.assertions(1);
+    expect(bash('newest_chrome "$@"', [fake("h"), `${dir}/missing`], {})).toBe("");
+  });
+});
+
+describe("writable", () => {
+  let dir = "";
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/cloud-test-`);
+    mkdirSync(`${dir}/ro`, { mode: 0o500 });
+  });
+  afterAll(() => {
+    chmodSync(`${dir}/ro`, 0o700);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("answers yes for a missing path under a directory that takes a file", () => {
+    expect.assertions(1);
+    expect(bash('writable "$1"', [`${dir}/missing/.config`], {})).toBe("yes");
+  });
+  test("leaves no probe file", () => {
+    expect.assertions(1);
+    bash('writable "$1"', [dir], {});
+    expect(readdirSync(dir)).toEqual(["ro"]);
+  });
+  // As root any directory takes a file: these tests run as a user
+  test("answers no for a directory that takes no file", () => {
+    expect.assertions(1);
+    expect(bash('writable "$1"', [`${dir}/ro/.config`], {})).toBe("no");
+  });
+});
+
+describe("run.sh --dry-run", () => {
+  // Regression: a variable that only a later step sets stopped the listing (set -u)
+  test("lists every step and exits 0", () => {
+    expect.assertions(2);
+    const out = Bun.spawnSync(["bash", RUN, "--dry-run"], {
+      env: { PATH: Bun.env["PATH"] ?? "/usr/bin:/bin", HOME: tmpdir() },
+    });
+    expect(out.exitCode).toBe(0);
+    expect(out.stdout.toString()).toContain("\n11. pack bench/records/");
   });
 });

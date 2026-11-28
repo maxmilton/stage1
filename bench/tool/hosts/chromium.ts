@@ -5,9 +5,12 @@
 // launchServer + connect and reads the server process's stdout.
 
 // oxlint-disable node/no-process-env -- CHROMIUM=<exe> overrides Playwright's build
+// oxlint-disable node/no-sync -- one-off reads when an arm is checked
 
+import { readFileSync, realpathSync } from "node:fs";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { HOST_ENV } from "../config.ts";
+import { clientCore, targetOf } from "./browsers.ts";
 
 /**
  * The flag lines the checks read (engines.ts wantedFlags): every renderer prints one of each;
@@ -54,10 +57,64 @@ export interface ChromeLaunch {
   keep?: boolean;
 }
 
+/** How many of the browser's last stderr lines a failed launch's text keeps (`launchText`). */
+export const STDERR_LINES = 10;
+
+/**
+ * An error's first line, and, when it carries Playwright's browser log (a launch that failed: the
+ * browser exited or closed its pipe; the log's last 150 lines, stdout's included), the browser's
+ * last STDERR_LINES stderr lines in it, its exit and the launch argv, on one line (" | ").
+ */
+export const launchText = (error: unknown): string => {
+  const [first = "", ...rest] = String(error).split("\n");
+  const pick = (pattern: RegExp): string[] =>
+    rest.flatMap((line) => pattern.exec(line)?.groups?.["text"] ?? []);
+  const stderr = pick(/^\[pid=\d+\]\[err\] (?<text>.*)$/u);
+  const exit = pick(/^\[pid=\d+\] <(?<text>process did exit: .*)>$/u);
+  const argv = pick(/^<launching> (?<text>.*)$/u);
+  if (stderr.length + exit.length + argv.length === 0) return first;
+  return [
+    first,
+    `stderr (last ${Math.min(stderr.length, STDERR_LINES)} of ${stderr.length} in Playwright's log): ${stderr.slice(-STDERR_LINES).join(" | ") || "-"}`,
+    ...exit,
+    ...argv.map((text) => `argv: ${text}`),
+  ].join(" | ");
+};
+
 /** The Chromium executable the page engines launch (CHROMIUM=<exe> or Playwright's build). */
 export const chromiumPath = (): string => {
   const chosen = process.env["CHROMIUM"];
   return chosen !== undefined && chosen !== "" ? chosen : chromium.executablePath();
+};
+
+const real = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
+/**
+ * A chrome arm's notes when CHROMIUM=<exe> (`chosen`) is another build than Playwright's own
+ * (`own`, by real path; `pinned`: its version): the version gate and `compare` key on the version
+ * alone, so the records compare only with records of this build.
+ */
+export const overrideNotes = (chosen: string | undefined, own: string, pinned: string): string[] =>
+  chosen === undefined || chosen === "" || real(chosen) === real(own)
+    ? []
+    : [
+        `CHROMIUM=${chosen}: not Playwright's pinned build (Chromium ${pinned}): compare only with records of this build`,
+      ];
+
+/** `overrideNotes` for this process's CHROMIUM and the client's Playwright. */
+export const chromiumNotes = (): string[] => {
+  const pins = readFileSync(`${clientCore()}/browsers.json`, "utf8");
+  return overrideNotes(
+    process.env["CHROMIUM"],
+    chromium.executablePath(),
+    targetOf(pins, "chromium").browserVersion,
+  );
 };
 
 export const launchChrome = async ({

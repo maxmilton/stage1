@@ -53,9 +53,11 @@ import {
 } from "./hosts/browsers.ts";
 import {
   type Chrome,
+  chromiumNotes,
   chromiumPath,
   evaluateIn,
   launchChrome,
+  launchText,
   tierLines,
 } from "./hosts/chromium.ts";
 import { CAPS_JS, TIER_JS } from "./hosts/tier.ts";
@@ -338,7 +340,7 @@ export const versionGate = async (
     dump = text;
     check = { ...base, ...raw, launches, pass: problems.length === 0, problems, notes };
   } catch (error) {
-    const problems = [`check suite failed: ${String(error).split("\n")[0]}`];
+    const problems = [`check suite failed: ${launchText(error)}`];
     check = { ...base, launches: [], pass: false, problems, notes: [] };
   }
   if (check.pass) {
@@ -373,6 +375,7 @@ export const verify = async (
     notes: [
       ...(browser?.path === undefined ? [] : browser.skipped.map((text) => `skipped ${text}`)),
       ...armNotes(engine),
+      ...(engine.family === "chromium" ? chromiumNotes() : []),
       ...suite.notes,
     ],
   };

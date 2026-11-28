@@ -14,6 +14,8 @@ import {
   managerOf,
   memAvailPct,
   memPsi10,
+  ONLINE,
+  onlineOf,
   parseCpuList,
   parseTimers,
   perfGhz,
@@ -118,6 +120,52 @@ describe("allowedCpus", () => {
   test("is undefined for a text without the line", () => {
     expect.assertions(1);
     expect(allowedCpus("Name:\tbench-bun\n")).toBeUndefined();
+  });
+});
+
+describe("onlineOf", () => {
+  // /proc/stat lines recorded on Linux 7.3, cpu2's line removed as an offline CPU's is
+  const PROC_STAT =
+    "cpu  9162197 1038602 1108024 134987426 44649962 154704 70392 0 0 0\ncpu0 513276 28821 82733 7149970 4125978 11259 21826 0 0 0\ncpu1 486041 23805 63800 10132473 1251267 5899 6518 0 0 0\ncpu3 388661 15306 65346 6703671 4768670 7203 5886 0 0 0\nintr 1 2 3\nctxt 4\n";
+  test("reads /sys/devices/system/cpu/online when it is readable", () => {
+    expect.assertions(1);
+    expect(onlineOf({ sys: "0-1", stat: PROC_STAT, parallelism: 9 })).toEqual({
+      cpus: [0, 1],
+      from: ONLINE,
+    });
+  });
+  // Regression: a sandbox that hid /sys (a Kata VM, 9 CPUs) read as 1 CPU: 0.0625 cores clean
+  test("reads the per-CPU lines of /proc/stat when /sys hides the online list", () => {
+    expect.assertions(1);
+    expect(onlineOf({ stat: PROC_STAT, parallelism: 9 })).toEqual({
+      cpus: [0, 1, 3],
+      from: "/proc/stat",
+    });
+  });
+  // An online file masked by /dev/null reads empty: 0 CPUs would leave every cell unclean
+  test("reads the per-CPU lines of /proc/stat when the online list is empty", () => {
+    expect.assertions(1);
+    expect(onlineOf({ sys: "", stat: PROC_STAT, parallelism: 9 })).toEqual({
+      cpus: [0, 1, 3],
+      from: "/proc/stat",
+    });
+  });
+  test("reads the CPUs the process may use when /proc/stat has no per-CPU line", () => {
+    expect.assertions(1);
+    expect(
+      onlineOf({
+        stat: "cpu  1 2 3 4 5 6 7 0 0 0\n",
+        status: "Name:\tbench-bun\nCpus_allowed_list:\t0-3\n",
+        parallelism: 9,
+      }),
+    ).toEqual({ cpus: [0, 1, 2, 3], from: "Cpus_allowed_list" });
+  });
+  test("counts availableParallelism's CPUs when nothing lists them", () => {
+    expect.assertions(1);
+    expect(onlineOf({ parallelism: 3 })).toEqual({
+      cpus: [0, 1, 2],
+      from: "availableParallelism()",
+    });
   });
 });
 

@@ -19,7 +19,7 @@ import {
   pageHead,
   type Selection,
 } from "./hosts/browsers.ts";
-import { type Chrome, evaluateIn, launchChrome, open } from "./hosts/chromium.ts";
+import { type Chrome, evaluateIn, launchChrome, launchText, open } from "./hosts/chromium.ts";
 import { TIER_JS } from "./hosts/tier.ts";
 import { bins, type TaskSched, treeSched } from "./lock.ts";
 
@@ -507,10 +507,16 @@ const fail = (check: Check, problems: string[]): void => {
 
 /** Chromium: the Smi-safe tier.js times (no natives) at the arm's limit, the gate's version. */
 const launchTimedChrome = async (engine: Engine, check: Check): Promise<Timed | undefined> => {
-  const chrome: Chrome = await launchChrome({
-    fieldTrials: engine.fieldTrials ?? false,
-    jsFlags: engine.v8Flags,
-  });
+  let chrome: Chrome;
+  try {
+    chrome = await launchChrome({
+      fieldTrials: engine.fieldTrials ?? false,
+      jsFlags: engine.v8Flags,
+    });
+  } catch (error) {
+    fail(check, [`start: ${launchText(error)}`]);
+    return undefined;
+  }
   check.launch = chrome.args.join(" ");
   const gate = await evaluateIn<Tier>(chrome.browser, PAGE_TIER);
   check.gate = gate;

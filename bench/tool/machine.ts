@@ -11,6 +11,7 @@
 // oxlint-disable node/no-sync oxclippy/similar-names
 
 import { readdirSync, readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import {
   BUSY_CELLS,
   CAP_RATIO_MIN,
@@ -55,10 +56,6 @@ export const cpuListText = (cpus: Iterable<number>): string => {
   return parts.join(",");
 };
 
-/** The online CPUs (/sys/devices/system/cpu/online). */
-export const onlineCpus = (): number[] =>
-  parseCpuList(read("/sys/devices/system/cpu/online") ?? "0");
-
 /**
  * The CPUs a process may run on, from its /proc/<pid>/status text (Cpus_allowed_list: its cgroup's
  * cpuset, any parent slice's included, and its affinity); undefined when the text has none.
@@ -67,6 +64,47 @@ export const allowedCpus = (status: string): number[] | undefined => {
   const list = /^Cpus_allowed_list:\s*(?<list>\S+)$/mu.exec(status)?.groups?.["list"];
   return list === undefined ? undefined : parseCpuList(list);
 };
+
+/** The online CPUs, and where they were read (`from`, recorded when not ONLINE). */
+export interface Online {
+  cpus: number[];
+  from: string;
+}
+export const ONLINE = "/sys/devices/system/cpu/online";
+
+/**
+ * The online CPUs from what the machine shows: ONLINE's list (`sys`), else, where /sys hides it (a
+ * sandbox; an empty file too, as a mask over /dev/null reads), /proc/stat's per-CPU lines (`stat`:
+ * the kernel prints one per online CPU), else the CPUs this process may use (`status`), else
+ * `parallelism` (availableParallelism) CPUs.
+ */
+export const onlineOf = (texts: {
+  sys?: string | undefined;
+  stat?: string | undefined;
+  status?: string | undefined;
+  parallelism: number;
+}): Online => {
+  const sys = parseCpuList(texts.sys ?? "");
+  if (sys.length > 0) return { cpus: sys, from: ONLINE };
+  const lines = [...(texts.stat ?? "").matchAll(/^cpu(?<cpu>\d+)\s/gmu)];
+  if (lines.length > 0)
+    return { cpus: lines.map(({ groups }) => Number(groups?.["cpu"])), from: "/proc/stat" };
+  const allowed = allowedCpus(texts.status ?? "");
+  if (allowed !== undefined) return { cpus: allowed, from: "Cpus_allowed_list" };
+  return {
+    cpus: Array.from({ length: texts.parallelism }, (_, index) => index),
+    from: "availableParallelism()",
+  };
+};
+
+/** The online CPUs now (`onlineOf`). */
+export const onlineCpus = (): Online =>
+  onlineOf({
+    sys: read(ONLINE),
+    stat: read("/proc/stat"),
+    status: read("/proc/self/status"),
+    parallelism: availableParallelism(),
+  });
 
 // ── per host process ──
 

@@ -634,11 +634,17 @@ const accountingLines = ({ accounting, treeReads: reads }: RunRecord): string[] 
     : [];
 
 /**
- * The run's noise lines: tree accounting's, preflight warnings, leftovers cleared, burst redos, the
- * gate, an older record's yield treatments, --weight, the machine per round, and --perf's reach.
+ * The run's noise lines: tree accounting's, where the online CPUs were read when not /sys,
+ * preflight warnings, leftovers cleared, burst redos, the gate, an older record's yield treatments,
+ * --weight, the machine per round, and --perf's reach.
  */
 export const noiseLines = (run: RunRecord): string[] => [
   ...accountingLines(run),
+  ...(run.cpusFrom === undefined
+    ? []
+    : [
+        `online CPUs: from ${run.cpusFrom} (/sys/devices/system/cpu/online unreadable or empty), the thresholds' CPU count`,
+      ]),
   ...preflightLines(run),
   ...redoLines(run),
   ...gateLines(run),
@@ -693,8 +699,14 @@ const uncleanLines = (run: RunRecord): string[] => {
   return out;
 };
 
+/** The highest of the rounds' readings with its unit; "?" when no round read one (/sys hidden). */
+const highest = (values: readonly (number | undefined)[], unit: string): string => {
+  const read = values.filter((value) => value !== undefined);
+  return read.length === 0 ? "?" : `${Math.max(...read)} ${unit}`;
+};
+
 /** Load and scheduling over the run's rounds. */
-const loadLines = (run: RunRecord): string[] => {
+export const loadLines = (run: RunRecord): string[] => {
   const metas = run.roundsMeta ?? [];
   if (metas.length === 0) return [];
   const contended = metas.filter((each) => each.contended).map((each) => each.round + 1);
@@ -708,7 +720,13 @@ const loadLines = (run: RunRecord): string[] => {
       ? `; steal (counted as busy) highest round mean ${Math.max(...metas.map((each) => each.stealMean ?? 0)).toFixed(2)}, peak ${steal.toFixed(2)}`
       : "";
   return [
-    `load: cores busy outside the run, highest round mean ${Math.max(...metas.map((each) => each.busyMean)).toFixed(2)}, peak ${Math.max(...metas.map((each) => each.busyMax)).toFixed(2)}${stealText}; contended rounds ${contended.length === 0 ? "none" : contended.join(",")}; waited for quiet before rounds ${waited.toFixed(0)} s; Tctl max ${Math.max(...metas.map((each) => each.tctlMaxC ?? 0))} °C; clock max ${Math.max(...metas.map((each) => each.freqMaxMHz ?? 0))} MHz`,
+    `load: cores busy outside the run, highest round mean ${Math.max(...metas.map((each) => each.busyMean)).toFixed(2)}, peak ${Math.max(...metas.map((each) => each.busyMax)).toFixed(2)}${stealText}; contended rounds ${contended.length === 0 ? "none" : contended.join(",")}; waited for quiet before rounds ${waited.toFixed(0)} s; Tctl max ${highest(
+      metas.map((each) => each.tctlMaxC),
+      "°C",
+    )}; clock max ${highest(
+      metas.map((each) => each.freqMaxMHz),
+      "MHz",
+    )}`,
     ...uncleanLines(run),
     `scheduling${run.plainNames ? " (an old record: hosts not renamed, no scheduling reset)" : ""}${run.schedStart === undefined ? "" : ` (orchestrator nice/policy ${run.schedStart})`}: hosts SCHED_IDLE at exit ${run.hostsIdle ?? 0}/${hosts.length}; run processes SCHED_IDLE at round ends ${Math.max(...metas.map((each) => each.schedIdle))}, outside the run's scope ${Math.max(...metas.map((each) => each.outsideScope ?? 0))}; last round: ${metas.at(-1)!.sched}`,
   ];

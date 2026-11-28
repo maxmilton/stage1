@@ -199,6 +199,12 @@ export interface RunRecord {
    * checks before rounds and the gate wait for windows at most this. Records without it: `busyMax`.
    */
   cleanMax?: number;
+  /**
+   * Where the online CPUs were read when /sys/devices/system/cpu/online was unreadable or empty
+   * (machine.ts `onlineOf`: "/proc/stat", "Cpus_allowed_list" or "availableParallelism()");
+   * absent: there.
+   */
+  cpusFrom?: string;
   /** The quiet checks' and the gate's window, ms (lock.ts MIN_WINDOW_MS; lock.ts QUIET_WINDOWS). */
   gateWindowMs?: number;
   /**

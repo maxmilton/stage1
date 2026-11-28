@@ -189,9 +189,20 @@ arm as `UNSUPPORTED` with the reasons, and the next run checks it again. An arm 
 Then, per run, each page arm gets a timed browser. A Chromium arm's must report the checked version
 and pass the Smi-safe gate at the arm's limit, and its renderers' flag dumps are re-checked every
 round; a Firefox or WebKit arm's runs its gate page again. A browser that exits or disconnects (a
-page fails and the browser is gone within 2 s) drops its arm with one problem line. Every record carries each engine's check summary (`checks.<engine>.suite`),
-and `.flags.txt` holds the dumps. `engines --recheck` ignores the cache. The cache directory can be
-deleted at any time.
+page fails and the browser is gone within 2 s) drops its arm with one problem line. A Chromium
+launch that fails (the check suite's, a timed browser's) puts on its problem line, from
+Playwright's browser log (its last 150 lines), the browser's last 10 stderr lines there, its exit
+and the launch argv, which the log and the record keep (hosts/chromium.ts `launchText`). Every
+record carries each engine's check summary (`checks.<engine>.suite`), and `.flags.txt` holds the
+dumps. `engines --recheck` ignores the cache. The cache directory can be deleted at any time.
+
+**Another Chromium.** `CHROMIUM=<executable>` launches that build instead of Playwright's (the cloud
+kit sets it to the newest local Chrome where Playwright's cannot be installed). The version gate
+keys on its version and path, `compare` flags a version that differs, and each chrome arm's check
+(the record, the report, `engines`) notes `CHROMIUM=<exe>: not Playwright's pinned build (Chromium
+<pin>): compare only with records of this build`. Playwright 1.65.1 drove Chrome for Testing
+153.0.8010.12 (Playwright 1.63.0's chromium-1243) through every check of chrome and chrome-maglev
+(2026-11-28).
 
 ananicy-cpp's `bun`/`node` rule puts those processes, and every child (Chromium included), on
 SCHED_IDLE at nice 16. The tool avoids it in two steps:
@@ -558,7 +569,13 @@ wake-up on a busy sibling. Every run records enough to see which of those it met
   the record says why (`perf`).
 
 **The loud threshold.** `busyMax = min(1, cpus / 8)` cores busy outside the run, `cpus` the CPUs the
-run may use (/proc/self/status `Cpus_allowed_list`): 1 core on 8 or more CPUs, 0.5 on 4, 0.25 on 2.
+run may use (/proc/self/status `Cpus_allowed_list`) of the online ones: 1 core on 8 or more CPUs,
+0.5 on 4, 0.25 on 2. The online CPUs come from `/sys/devices/system/cpu/online`; where a sandbox
+hides /sys (a 9-vCPU Kata VM read as 1 CPU there: 0.0625 cores clean, every cell unclean) or the
+file reads empty, from
+/proc/stat's per-CPU lines (the kernel prints one per online CPU), then `Cpus_allowed_list`, then
+`availableParallelism()` (machine.ts `onlineOf`); the record's `cpusFrom` and a report line
+(`online CPUs: from …`) name any source but /sys.
 On 2 CPUs one competing thread reads at most 1 core, and processes it overlapped for more than
 three quarters of their life ran 47–70% slower: a 1-core threshold never fired there.
 `BENCH_BUSY_MAX` sets it outright (unscaled). The record keeps it (`busyMax`); the run's start
@@ -891,7 +908,9 @@ pinned to 2, one seed, up to 6 h apart, 2026-11-28):
   cgroup does, but caps no memory and refuses `--pin` and `--weight`.
 - On a VM, steal counts as busy, but the gate reads its windows while the run is idle, when the
   run's own demand draws no steal: a host contended only while the run computes can pass the gate
-  at once, leaving it to the cells' own readings (likely, not measured).
+  at once, leaving it to the cells' own readings. A 9-vCPU Kata VM had such a host (2026-11-28:
+  steal 0.03% at rest, 0.25 cores on average during the run's processes, up to 0.59, more than the
+  0–0.37 cores they read busy outside the run; cloud/README.md "What cloud machines showed").
 
 To run on a machine you do not sit at (a cloud session, a CI runner, a small VM) and get the
 records back: the cloud kit, [cloud/README.md](cloud/README.md).

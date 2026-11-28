@@ -1,0 +1,134 @@
+// A Chromium launch that fails (hosts/chromium.ts): the problem text keeps the browser's stderr,
+// exit and argv from Playwright's error, and a CHROMIUM override that is not Playwright's build gets
+// a note. The launch runs a fake browser (a shell script): no browser starts. Run under the lock:
+// bun test counts as benchmark-like load.
+//   cd bench && flock ~/.cache/stage1-bench.lock bun test tool
+
+// oxlint-disable node/no-process-env -- CHROMIUM=<exe> is how a launch takes the fake browser
+
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { verify } from "./checks.ts";
+import { clientCore } from "./hosts/browsers.ts";
+import { chromiumNotes, launchChrome, launchText, overrideNotes } from "./hosts/chromium.ts";
+
+// Characterization: Playwright 1.65's launch error carries the browser log (argv, stderr, exit)
+describe("launchText", () => {
+  let dir = "";
+  let fake = "";
+  let text = "";
+  beforeAll(async () => {
+    dir = mkdtempSync(`${tmpdir()}/chromium-test-`);
+    fake = `${dir}/chrome`;
+    writeFileSync(fake, '#!/bin/sh\nfor i in $(seq 1 12); do echo "line $i" >&2; done\nexit 3\n');
+    chmodSync(fake, 0o755);
+    const saved = process.env["CHROMIUM"];
+    process.env["CHROMIUM"] = fake;
+    // launchChrome reads CHROMIUM before its first await
+    const launched = launchChrome({ fieldTrials: false, jsFlags: ["--no-turbolev"] });
+    if (saved === undefined) delete process.env["CHROMIUM"];
+    else process.env["CHROMIUM"] = saved;
+    text = await launched.then(() => "launched").catch((error: unknown) => launchText(error));
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("keeps the browser's last stderr lines", () => {
+    expect.assertions(1);
+    expect(text).toContain(
+      "stderr (last 10 of 12 in Playwright's log): line 3 | line 4 | line 5 | line 6 | line 7 | line 8 | line 9 | line 10 | line 11 | line 12",
+    );
+  });
+  test("keeps the browser's exit", () => {
+    expect.assertions(1);
+    expect(text).toContain("| process did exit: exitCode=3, signal=null");
+  });
+  test("keeps the launch argv with the arm's switches", () => {
+    expect.assertions(2);
+    expect(text).toContain(`| argv: ${fake} `);
+    expect(text).toContain("--js-flags=--expose-gc,--no-turbolev,--print-flag-values");
+  });
+  test("is the first line of an error without a browser log", () => {
+    expect.assertions(1);
+    expect(launchText(new Error("first\nsecond"))).toBe("Error: first");
+  });
+});
+
+describe("overrideNotes", () => {
+  let dir = "";
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/chromium-test-`);
+    writeFileSync(`${dir}/chrome`, "");
+    symlinkSync(`${dir}/chrome`, `${dir}/link`);
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("notes another build than Playwright's", () => {
+    expect.assertions(1);
+    expect(overrideNotes("/usr/bin/google-chrome", `${dir}/chrome`, "159.0.8154.6")).toEqual([
+      "CHROMIUM=/usr/bin/google-chrome: not Playwright's pinned build (Chromium 159.0.8154.6): compare only with records of this build",
+    ]);
+  });
+  test("notes nothing for a path to Playwright's own build", () => {
+    expect.assertions(1);
+    expect(overrideNotes(`${dir}/link`, `${dir}/chrome`, "159.0.8154.6")).toEqual([]);
+  });
+  test("notes nothing without CHROMIUM", () => {
+    expect.assertions(1);
+    expect(overrideNotes(undefined, `${dir}/chrome`, "159.0.8154.6")).toEqual([]);
+  });
+});
+
+/** `body` with CHROMIUM set to `value` (unset when undefined), restored after. */
+const withChromium = async <T>(
+  value: string | undefined,
+  body: () => Promise<T> | T,
+): Promise<T> => {
+  const saved = process.env["CHROMIUM"];
+  if (value === undefined) delete process.env["CHROMIUM"];
+  else process.env["CHROMIUM"] = value;
+  try {
+    return await body();
+  } finally {
+    if (saved === undefined) delete process.env["CHROMIUM"];
+    else process.env["CHROMIUM"] = saved;
+  }
+};
+
+describe("chromiumNotes", () => {
+  let dir = "";
+  let fake = "";
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/chromium-test-`);
+    fake = `${dir}/chrome`;
+    // answers --version (the gate's identity), and fails every launch: no cache file is written
+    writeFileSync(
+      fake,
+      '#!/bin/sh\n[ "$1" = --version ] && { echo "Chromium 153.0.8010.12"; exit 0; }\nexit 3\n',
+    );
+    chmodSync(fake, 0o755);
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test.serial("put the note with browsers.json's Chromium on a chrome arm's check", async () => {
+    expect.assertions(1);
+    const { browsers } = JSON.parse(readFileSync(`${clientCore()}/browsers.json`, "utf8")) as {
+      browsers: { name: string; browserVersion?: string }[];
+    };
+    const pin = browsers.find(({ name }) => name === "chromium")?.browserVersion;
+    const check = await withChromium(fake, () => verify("chrome", { recheck: true }));
+    expect(check.notes).toContain(
+      `CHROMIUM=${fake}: not Playwright's pinned build (Chromium ${pin}): compare only with records of this build`,
+    );
+  });
+  test.serial("are none without CHROMIUM", async () => {
+    expect.assertions(1);
+    expect(await withChromium(undefined, chromiumNotes)).toEqual([]);
+  });
+});

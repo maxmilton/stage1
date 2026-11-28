@@ -44,7 +44,7 @@ import {
 } from "./lock.ts";
 import { parseTarget, planText, sigmaOf } from "./plan.ts";
 import type { Cell, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
-import { analyse, covariatesText, noiseLines, render } from "./report.ts";
+import { analyse, covariatesText, loadLines, noiseLines, render } from "./report.ts";
 import {
   addSamples,
   afterPass,
@@ -62,6 +62,7 @@ import {
   engineNa,
   exitCode,
   gateTally,
+  loudText,
   newRecord,
   nextStep,
   passUnclean,
@@ -1665,6 +1666,17 @@ describe("afterRound", () => {
   });
 });
 
+describe("loudText", () => {
+  test("names where the online CPUs were read only when not /sys", () => {
+    expect.assertions(2);
+    const counts = { busyMax: 1, cleanMax: 0.5, cpus: 9, gated: false, rounds: 9, cap: 18 };
+    expect(loudText({ ...counts, from: "/proc/stat" })).toContain(
+      "(of the 9 CPUs it may use; online CPUs from /proc/stat)",
+    );
+    expect(loudText(counts)).toContain("(of the 9 CPUs it may use)");
+  });
+});
+
 describe("shortStopText", () => {
   test("refuses a timed run a busy machine stopped before 6 rounds", () => {
     expect.assertions(1);
@@ -2073,6 +2085,25 @@ const noiseRecord = (extra: Partial<RunRecord>): RunRecord => ({
   ...extra,
 });
 
+describe("loadLines", () => {
+  test("give the rounds' highest Tctl and clock", () => {
+    expect.assertions(1);
+    const run = noiseRecord({
+      roundsMeta: [
+        meta(0, { tctlMaxC: 71, freqMaxMHz: 4100 }),
+        meta(1, { tctlMaxC: 83, freqMaxMHz: 3900 }),
+      ],
+    });
+    expect(loadLines(run)[0]).toEndWith("; Tctl max 83 °C; clock max 4100 MHz");
+  });
+  // Regression: with /sys hidden (a Codex task) the line said 0 °C and 0 MHz
+  test("give ? for Tctl and clock when no round read them", () => {
+    expect.assertions(1);
+    const run = noiseRecord({ roundsMeta: [meta(0, {}), meta(1, {})] });
+    expect(loadLines(run)[0]).toEndWith("; Tctl max ?; clock max ?");
+  });
+});
+
 describe("noiseLines", () => {
   test("say which cells' redos did not count", () => {
     expect.assertions(1);
@@ -2093,6 +2124,12 @@ describe("noiseLines", () => {
     const reads = { tries: 2, reads: 900, retried: 40, inconsistent: 0, backwards: 0 };
     expect(noiseLines(noiseRecord({ accounting: "tree", treeReads: reads }))).toContain(
       "accounting: the run's process tree (BENCH_ACCOUNTING=tree: no systemd scope, so no memory cap and no CPU pressure); 900 reads, 40 read again, 0 still inconsistent after 2 tries, 0 went backwards",
+    );
+  });
+  test("say where the online CPUs were read when /sys hid them", () => {
+    expect.assertions(1);
+    expect(noiseLines(noiseRecord({ cpusFrom: "/proc/stat" }))).toContain(
+      "online CPUs: from /proc/stat (/sys/devices/system/cpu/online unreadable or empty), the thresholds' CPU count",
     );
   });
   test("give the bench slice's --weight", () => {

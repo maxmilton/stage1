@@ -92,7 +92,7 @@ export interface Target {
 }
 
 /** What a browsers.json pins for `name` (Linux's build: revisionOverrides are other platforms'). */
-export const targetOf = (json: string, name: BrowserName): Target => {
+export const targetOf = (json: string, name: BrowserName | "chromium"): Target => {
   const { browsers } = JSON.parse(json) as {
     browsers: { name: string; revision: string; browserVersion?: string }[];
   };

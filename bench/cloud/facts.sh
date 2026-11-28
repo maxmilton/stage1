@@ -3,16 +3,20 @@
 # 1-2 min: OS, virtualization, CPUs, the clocksource, cgroups and the user manager's controllers,
 # whether the tool can take its scope (systemd-run --user --scope), else what its tree accounting
 # needs (a subreaper, another process's CPU clock), PSI, memory and /dev/shm, disk, runtimes
-# against the repo's pins, the hosts the install needs, Playwright's Chromium and whether its
-# browsers directory is writable, and 60 s of load from others in the tool's own 100-ms windows
-# (with steal). Prints a short report; writes it to facts.txt and as flat JSON to facts.json.
-# Changes nothing else (two transient scopes run `true`; a python3 and a bun make themselves
-# subreapers). Prints no environment values: a fixed list of variables by name only.
+# against the repo's pins, the hosts the install needs (and node's package on npm), Playwright's
+# Chromium, whether its browsers directory is writable and the newest local Chrome, and 60 s of
+# load from others in the tool's own 100-ms windows (with steal). Prints a short report; writes it
+# to facts.txt and as flat JSON to facts.json. Changes nothing else (two transient scopes run
+# `true`; a python3 and a bun make themselves subreapers; a probe file in each directory checked
+# for writing, removed at once). Prints no environment values: a fixed list of variables by name
+# only.
 # Usage: bench/cloud/facts.sh [--out=DIR]   (default: bench/records/ of its checkout, else .)
 set -uo pipefail
 export LC_ALL=C
 
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$KIT/lib.sh"
 ROOT=""
 [ -f "$KIT/../tool/bench.ts" ] && ROOT=$(cd "$KIT/../.." && pwd)
 OUT=${ROOT:+$ROOT/bench/records}
@@ -64,6 +68,8 @@ lsc() { lscpu 2>/dev/null | sed -n "s/^$1:[[:space:]]*//p" | head -n1; }
 model=$(lsc 'Model name')
 [ -n "$model" ] || model=$(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -n1)
 threads=$(grep -c '^cpu[0-9]' /proc/stat)
+# the tool reads /sys's list, else /proc/stat's per-CPU lines (machine.ts onlineOf)
+sys_online=$(first /sys/devices/system/cpu/online)
 allowed=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)
 count=0
 IFS=, read -r -a ranges <<<"$allowed"
@@ -88,6 +94,7 @@ avx2=$(yn grep -q -w avx2 /proc/cpuinfo)
 clocksource=$(first /sys/devices/system/clocksource/clocksource0/current_clocksource)
 put cpu_model "${model:-?}"
 num cpus_online "$threads"
+put cpus_online_sys "$sys_online"
 put threads_per_core "$(lsc 'Thread(s) per core')"
 put cores_per_socket "$(lsc 'Core(s) per socket')"
 put sockets "$(lsc 'Socket(s)')"
@@ -98,7 +105,7 @@ put avx2 "$avx2"
 num busy_max_mc "$bm"
 num clean_max_mc "$cm"
 put clocksource "$clocksource"
-say "CPU: ${model:-?}; $threads online, $(lsc 'Thread(s) per core') threads/core, $(lsc 'Core(s) per socket') cores/socket, $(lsc 'Socket(s)') sockets; allowed $allowed ($count); quota:${quota:- none}; avx2 $avx2; clocksource $clocksource; the tool's loud threshold here: $(mc3 "$bm") cores, clean: $(mc3 "$cm")"
+say "CPU: ${model:-?}; $threads online (/proc/stat; /sys/devices/system/cpu/online: $([ "$sys_online" = - ] && printf 'unreadable' || printf '%s' "$sys_online")), $(lsc 'Thread(s) per core') threads/core, $(lsc 'Core(s) per socket') cores/socket, $(lsc 'Socket(s)') sockets; allowed $allowed ($count); quota:${quota:- none}; avx2 $avx2; clocksource $clocksource; the tool's loud threshold here: $(mc3 "$bm") cores, clean: $(mc3 "$cm")"
 
 # ── cgroups, the user manager, the tool's scope ──
 fs=$(stat -fc %T /sys/fs/cgroup 2>/dev/null || printf '?')
@@ -214,6 +221,19 @@ put disk_free_gb_checkout "$(disk "$here")"
 put disk_free_gb_cache "$(disk "$cache")"
 say "memory: ${mtot} MB, ${mav} MB available, swap ${swp} MB, cgroup memory.max $memmax, /dev/shm ${shm:--} MB; disk free: $(disk "$here") GB at the checkout, $(disk "$cache") GB at the cache"
 
+# ── what a browser needs at launch: threads (RLIMIT_NPROC binds a non-root user: Chrome aborted at
+# 64 in a container), and a writable $HOME/.config (Chrome keeps its crash database there; without
+# it Chrome 159 died at launch in a container: one cause that fits a Codex task's crash) ──
+nproc_max=$(ulimit -u)
+threads_now=$(find /proc -maxdepth 3 -path '/proc/[0-9]*/task/[0-9]*' -user "$uid" 2>/dev/null | wc -l)
+pids_max=$(first "/sys/fs/cgroup$cg/pids.max")
+config_w=$(writable "$HOME/.config")
+put ulimit_nproc "$nproc_max"
+num threads_of_uid "$threads_now"
+put cgroup_pids_max "$pids_max"
+put home_config_writable "$config_w"
+say "limits: ulimit -u $nproc_max$([ "$uid" = 0 ] && printf ' (root: usually exempt)') with $threads_now threads of uid $uid now, cgroup pids.max $pids_max; \$HOME/.config writable: $config_w"
+
 # ── runtimes and tools ──
 pin_bun=$(first "${ROOT:-/nonexistent}/.bun-version")
 pin_node=$(first "${ROOT:-/nonexistent}/.github/.node-version")
@@ -245,9 +265,10 @@ for v in HTTPS_PROXY https_proxy HTTP_PROXY http_proxy NO_PROXY no_proxy NODE_EX
   [ -n "${!v:-}" ] && set_vars+=" $v"
 done
 put vars_set "${set_vars# }"
+# reach <url>: HEAD's outcome
 reach() {
   local out rc code
-  out=$(curl -sS -I --max-time 6 "https://$1/" 2>&1)
+  out=$(curl -sS -I --max-time 6 "$1" 2>&1)
   rc=$?
   code=$(printf '%s\n' "$out" | grep -i '^HTTP/' | tail -n1 | cut -d' ' -f2)
   if printf '%s' "$out" | grep -qi '^x-deny-reason: *host_not_allowed'; then printf 'blocked (403 host_not_allowed)'
@@ -262,11 +283,18 @@ reach() {
 }
 line="network (variables set:${set_vars:- none}):"
 for h in registry.npmjs.org nodejs.org cdn.playwright.dev storage.googleapis.com github.com; do
-  r=$(if has curl; then reach "$h"; else printf 'no curl'; fi)
+  r=$(if has curl; then reach "https://$h/"; else printf 'no curl'; fi)
   put "reach_$h" "$r"
   line+=" $h $r;"
 done
 say "${line%;}"
+# run.sh's node where nodejs.org is blocked: its bin/node from npm (cloud/lib.sh npm_node)
+npm_pkg=node-linux-$node_arch@${pin_node#v}
+npm_reach=$(if has curl; then reach "https://registry.npmjs.org/${npm_pkg/@//}"; else printf 'no curl'; fi)
+npm_pinned=$(node_sha256 "$pin_node" "$node_arch" >/dev/null && printf yes || printf no)
+put npm_node "$npm_reach"
+put npm_node_sha256_pinned "$npm_pinned"
+say "  npm $npm_pkg (run.sh's node when nodejs.org is blocked): $npm_reach; its bin/node's sha256 pinned in the kit: $npm_pinned"
 
 # ── Playwright's Chromium at the client's pin (the tool launches channel "chromium") ──
 pwdir=${PLAYWRIGHT_BROWSERS_PATH:-$cache/ms-playwright}
@@ -287,15 +315,17 @@ else
   present=${present% }
   pw="Playwright ${pw_pin:-?} not installed here (no browsers.json); chromium dirs present: ${present:-none}"
 fi
-writable() {
-  local d=$1
-  while [ ! -e "$d" ]; do d=$(dirname "$d"); done
-  if [ -w "$d" ]; then printf yes; else printf no; fi
-}
 pw_w=$(writable "$pwdir")
+# without Playwright's build, run.sh launches the newest of these (cloud/lib.sh newest_chrome)
+locals=()
+for d in "$pwdir"/chromium-[0-9]*; do
+  [ -e "$d/INSTALLATION_COMPLETE" ] && locals+=("$d"/chrome-linux*/chrome)
+done
+newest=$(newest_chrome "${locals[@]}" "${CHROME_PATH:-}" /usr/bin/google-chrome || printf none)
 put playwright_chromium "$pw"
 put browsers_dir_writable "$pw_w"
-say "$pw; browsers directory${PLAYWRIGHT_BROWSERS_PATH:+ (PLAYWRIGHT_BROWSERS_PATH)} writable: $pw_w"
+put newest_local_chrome "$newest"
+say "$pw; browsers directory${PLAYWRIGHT_BROWSERS_PATH:+ (PLAYWRIGHT_BROWSERS_PATH)} writable: $pw_w; newest local Chrome (run.sh's fallback): ${newest:-none}"
 
 # ── 60 s of 100-ms windows: cores busy outside this script (as lock.ts reads them), and steal ──
 # read -t on a pipe nobody writes sleeps without a fork; this shell's own ticks are subtracted

@@ -93,6 +93,7 @@ import {
 } from "./engines.ts";
 import { codeHash, env, envEnd, git } from "./env.ts";
 import { closePage, goneWithin, stopPageServer, sweep } from "./hosts/browsers.ts";
+import { launchText } from "./hosts/chromium.ts";
 import type { BenchGlobals, Row } from "./hosts/globals.ts";
 import {
   busiest,
@@ -124,6 +125,7 @@ import {
   machineState,
   memAvailPct,
   memPsi10,
+  ONLINE,
   onlineCpus,
   perfGhz,
   perfValues,
@@ -890,7 +892,7 @@ const checkEngines = async (
       if (check.pass) record.engines.push(engine);
       else problem(`${engine}: dropped: ${check.problems.join("; ")}`, engine);
     } catch (error) {
-      problem(`${engine}: check failed: ${String(error).split("\n")[0]}`, engine);
+      problem(`${engine}: check failed: ${launchText(error)}`, engine);
     }
   }
   return dumps;
@@ -1213,7 +1215,7 @@ const startPreflight = (
   const psi = memPsi10(read("/proc/pressure/memory") ?? "");
   const avail = memAvailPct(read("/proc/meminfo") ?? "");
   const profile = read("/sys/firmware/acpi/platform_profile");
-  const online = onlineCpus();
+  const online = onlineCpus().cpus;
   const { timers, unread } = readTimers();
   const lines = preflight({
     freq: freqState(readPolicies(), read("/sys/devices/system/cpu/cpufreq/boost")),
@@ -1400,21 +1402,24 @@ const estimateText = (
 };
 
 /** The log's line on unclean and loud cells and, in timed runs, clean-round stopping. */
-const loudText = ({
+export const loudText = ({
   busyMax,
   cleanMax,
   cpus,
+  from,
   gated,
   rounds,
   cap,
 }: Record<"busyMax" | "cleanMax" | "cpus" | "rounds" | "cap", number> & {
+  /** Where the online CPUs were read, when not machine.ts ONLINE. */
+  from?: string | undefined;
   gated: boolean;
 }): string => {
   const good = [MIN_ROUNDS, nextGood(MIN_ROUNDS), nextGood(nextGood(MIN_ROUNDS))].join(", ");
   const stopping = gated
     ? `; rounds go on until every (engine, group) cell has ${rounds} clean ones (at most ${cap}), and stop only at ${rounds}, the cap or where \`*\` peaks (${good}, …)`
     : "";
-  return `unclean: a process that sees more than ${cleanMax} cores busy outside the run (of the ${cpus} CPUs it may use)${gated ? " is the gate's and the redo's cue, and a counted one" : ""} leaves its cell out of every statistic; over ${busyMax} (loud) it flags its round's burst${stopping}`;
+  return `unclean: a process that sees more than ${cleanMax} cores busy outside the run (of the ${cpus} CPUs it may use${from === undefined ? "" : `; online CPUs from ${from}`})${gated ? " is the gate's and the redo's cue, and a counted one" : ""} leaves its cell out of every statistic; over ${busyMax} (loud) it flags its round's burst${stopping}`;
 };
 
 /**
@@ -1449,11 +1454,12 @@ export const run = async (options: RunOptions): Promise<number> => {
     console.error(text);
     appendFileSync(`${out}.log`, `${text}\n`);
   };
-  const online = onlineCpus();
+  const { cpus: online, from: cpusFrom } = onlineCpus();
   const runCpus = runCpusOf(online);
   const busyMax = busyMaxFor((runCpus ?? online).length);
   const cleanMax = cleanMaxFor(busyMax);
   const record = newRecord(options, { started, busyMax, host: hostFacts(options) });
+  if (cpusFrom !== ONLINE) record.cpusFrom = cpusFrom;
   const { errors } = record;
   const procs = record.procs!;
   const checks = record.checks!;
@@ -2046,7 +2052,17 @@ export const run = async (options: RunOptions): Promise<number> => {
       `column order: shuffled per round, engine and group, seed ${options.seed} (--seed repeats it)`,
     );
     log(gateText(smoke, cleanMax));
-    log(loudText({ busyMax, cleanMax, cpus: (runCpus ?? online).length, gated, rounds, cap }));
+    log(
+      loudText({
+        busyMax,
+        cleanMax,
+        cpus: (runCpus ?? online).length,
+        from: record.cpusFrom,
+        gated,
+        rounds,
+        cap,
+      }),
+    );
     /** Round `round + 1`'s length and the later rounds' (`roundLength`). */
     const lengthOf = (round: number): ReturnType<typeof roundLength> =>
       roundLength(round, { slowestS, extraSumS, firstS: smoke ? 0 : planned.roundS });

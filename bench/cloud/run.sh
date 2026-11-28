@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # The cloud kit's runner (bench/cloud/README.md). From the checkout it sits in, on a small machine
-# (a Claude Code cloud session, a CI runner, a small VM): the runtimes at the repo's pins, the
-# packages, Playwright's Chromium, then bench/tool's env, engines, a smoke run and plan, and one
-# timed A/B (store: signals against klass, with its A/A twin) that fills the given minutes; last, a
-# tarball of the records and logs under bench/records/. Writes only under the checkout,
-# ~/.cache/stage1-bench and Playwright's browser cache (and the installers' temporary files);
-# pushes nothing; prints no environment values. As root with systemd as PID 1 and no user manager,
+# (a Claude Code cloud session, a CI runner, a small VM): the runtimes at the repo's pins (node from
+# npm where nodejs.org is blocked), the packages, Playwright's Chromium (else the newest Chrome
+# already here), then bench/tool's env, engines, a smoke run and plan, and one timed A/B (store:
+# signals against klass, with its A/A twin) that fills the given minutes; last, a tarball of the
+# records and logs under bench/records/. Writes only under the checkout,
+# ~/.cache/stage1-bench and Playwright's browser cache, besides the installers' temporary files and
+# what bun and the browsers keep under $HOME themselves (bun's caches, Chrome's ~/.config entry,
+# fontconfig's and dconf's caches); pushes nothing; prints no environment values. As root with systemd as PID 1 and no user manager,
 # starts user@0.service (stopped at exit, with the runtime directory's unit when that was down).
 # Where `systemd-run --user --scope` still fails (a container without a user manager), the tool runs
 # with BENCH_ACCOUNTING=tree: the run's CPU read from its process tree, without a memory cap
@@ -32,8 +34,9 @@
 #      (when it fails with the chrome arms, it runs once more with bun and node only)
 #   Every exit after the start (1, 3, 4 included, and a SIGTERM's) writes the tarball; the log's
 #   last line is "run.sh ends: …". Each download takes at most about twice its time limit (a retry
-#   only within it): 52 min for bun, node and Chrome for Testing at worst, besides Playwright's
-#   own download (15 min), the installs (10 min each), the lock's waits and the timed run.
+#   only within it): 63 min for bun, node (nodejs.org, then npm) and Chrome for Testing at worst,
+#   besides Playwright's own download (15 min), the installs (10 min each), the lock's waits and the
+#   timed run.
 set -uo pipefail
 
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -90,14 +93,18 @@ run.sh --dry-run: name $NAME, timed budget $MINUTES min, from $ROOT
     that was down), XDG_RUNTIME_DIR=/run/user/0, retry; when it still fails, BENCH_ACCOUNTING=tree
     for every step below (the tool reads the run's CPU from its process tree, without a memory cap)
  3. pins: bun $(cat .bun-version) (.bun-version), node v$(cat .github/.node-version) (.github/.node-version); one off its pin
-    is installed into $RT (registry.npmjs.org, nodejs.org; checked against
-    the published sha512/sha256), put first on PATH, and both are checked again; tree accounting:
+    is installed into $RT (bun from registry.npmjs.org against its sha512; node from
+    nodejs.org against its SHASUMS256.txt, else its bin/node from registry.npmjs.org's
+    node-linux-<arch> against the registry's sha512 and the kit's sha256), put first on PATH, and
+    both are checked again; tree accounting:
     the pinned bun checks its subreaper and another process's CPU clock (bench/tool/tree.ts)
  4. packages, under the shared lock: bun install --frozen-lockfile (the root, then bench/), its
     package cache in $BUN_CACHE
  5. Chromium at Playwright's pin in $PWDIR: present (or CHROMIUM set), else
     Playwright's download when cdn.playwright.dev answers, else the same Chrome for Testing build from
-    storage.googleapis.com (unpacked by unzip, else python3); with none, engines bun,node
+    storage.googleapis.com (unpacked by unzip, else python3); else the newest Chrome here (a
+    complete chromium-* in $PWDIR, CHROME_PATH, /usr/bin/google-chrome) through
+    CHROMIUM, not Playwright's build (compare only with records of that build); with none, bun,node
  6. $(cmd_env)
  7. $(cmd_engines)
  8. $(cmd_smoke "$NAME-smoke"); when it fails, once more with bun,node (--name=$NAME-smoke2)
@@ -181,36 +188,44 @@ fi
 # ── 3. runtimes at the repo's pins ──
 PIN_BUN=$(cat .bun-version) PIN_NODE=v$(cat .github/.node-version)
 case $(uname -m) in x86_64) ARCH=x64 ;; aarch64) ARCH=arm64 ;; *) ARCH=$(uname -m) ;; esac
-# a retry only within the first attempt's limit: at most about twice it in all
-fetch() { curl -fsS --retry 2 --retry-max-time "$1" --max-time "$1" -o "$2" "$3"; }
+NPM=https://registry.npmjs.org
 install_bun() {
-  local pkg=bun-linux-x64 dir=$RT/bun-$PIN_BUN tmp=$RT/.dl meta url want got
+  local pkg=bun-linux-x64 dir=$RT/bun-$PIN_BUN tmp=$RT/.dl why
   [ "$ARCH" = arm64 ] && pkg=bun-linux-aarch64
   [ "$pkg" = bun-linux-x64 ] && ! grep -qw avx2 /proc/cpuinfo && pkg=bun-linux-x64-baseline
   if [ "$("$dir/bin/bun" --version 2>/dev/null)" != "$PIN_BUN" ]; then
     rm -rf "$tmp" && mkdir -p "$tmp" "$dir/bin" || return 1
-    meta=$(curl -fsS --retry 2 --retry-max-time 30 --max-time 30 "https://registry.npmjs.org/@oven/$pkg/$PIN_BUN") || return 1
-    url=$(grep -o '"tarball":"[^"]*"' <<<"$meta" | cut -d'"' -f4)
-    want=$(grep -o '"integrity":"sha512-[^"]*"' <<<"$meta" | cut -d'"' -f4)
-    fetch 300 "$tmp/bun.tgz" "$url" || return 1
-    got=sha512-$(printf '%b' "$(sha512sum "$tmp/bun.tgz" | cut -d' ' -f1 | sed 's/../\\x&/g')" | base64 -w0)
-    [ -n "$want" ] && [ "$got" = "$want" ] || { log "@oven/$pkg $PIN_BUN: integrity mismatch"; return 1; }
+    why=$(npm_tarball "$NPM" "@oven/$pkg" "$PIN_BUN" "$tmp/bun.tgz") || { log "$why"; return 1; }
     tar -xzf "$tmp/bun.tgz" -C "$tmp" && mv "$tmp/package/bin/bun" "$dir/bin/bun" && chmod +x "$dir/bin/bun" || return 1
     rm -rf "$tmp"
   fi
   PATH=$dir/bin:$PATH
 }
+# nodejs.org's tarball, checked against its SHASUMS256.txt, unpacked into $RT; a failed download
+# logs curl's message
+node_dist() {
+  local file=$1 tmp=$RT/.dl url=https://nodejs.org/dist/$PIN_NODE want got err
+  rm -rf "$tmp" && mkdir -p "$tmp" || return 1
+  err=$(fetch 30 "$tmp/SHASUMS256.txt" "$url/SHASUMS256.txt" 2>&1) || { log "$url/SHASUMS256.txt: $err"; return 1; }
+  err=$(fetch 300 "$tmp/$file.tar.gz" "$url/$file.tar.gz" 2>&1) || { log "$url/$file.tar.gz: $err"; return 1; }
+  want=$(awk -v f="$file.tar.gz" '$2 == f { print $1 }' "$tmp/SHASUMS256.txt")
+  got=$(sha256sum "$tmp/$file.tar.gz" | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$got" = "$want" ] || { log "$file: sha256 mismatch"; return 1; }
+  tar -xzf "$tmp/$file.tar.gz" -C "$RT" || return 1
+  rm -rf "$tmp"
+}
+# nodejs.org first; where it cannot be reached, its bin/node from npm, checked against the kit's pin
 install_node() {
-  local file=node-$PIN_NODE-linux-$ARCH tmp=$RT/.dl want got
+  local file=node-$PIN_NODE-linux-$ARCH why
   if [ "$("$RT/$file/bin/node" --version 2>/dev/null)" != "$PIN_NODE" ]; then
-    rm -rf "$tmp" && mkdir -p "$tmp" || return 1
-    fetch 30 "$tmp/SHASUMS256.txt" "https://nodejs.org/dist/$PIN_NODE/SHASUMS256.txt" || return 1
-    fetch 300 "$tmp/$file.tar.gz" "https://nodejs.org/dist/$PIN_NODE/$file.tar.gz" || return 1
-    want=$(awk -v f="$file.tar.gz" '$2 == f { print $1 }' "$tmp/SHASUMS256.txt")
-    got=$(sha256sum "$tmp/$file.tar.gz" | cut -d' ' -f1)
-    [ -n "$want" ] && [ "$got" = "$want" ] || { log "$file: sha256 mismatch"; return 1; }
-    tar -xzf "$tmp/$file.tar.gz" -C "$RT" || return 1
-    rm -rf "$tmp"
+    if node_dist "$file"; then
+      log "node $PIN_NODE from nodejs.org: the tarball matches its SHASUMS256.txt"
+    else
+      log "node $PIN_NODE: not from nodejs.org; from npm: node-linux-$ARCH@${PIN_NODE#v}, bin/node checked against the kit's sha256 (cloud/lib.sh node_sha256)"
+      why=$(npm_node "$NPM" "${PIN_NODE#v}" "$ARCH" "$(node_sha256 "$PIN_NODE" "$ARCH")" "$RT/$file") \
+        || { log "node from npm: $why"; return 1; }
+      log "node $PIN_NODE from npm: the registry's integrity and the pinned sha256 of bin/node match"
+    fi
   fi
   PATH=$RT/$file/bin:$PATH
 }
@@ -278,19 +293,27 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         path = z.extract(info, sys.argv[2])
         if mode & 0o111: os.chmod(path, mode & 0o777)' "$1" "$2"
 }
-# Chrome for Testing as Playwright installs it (its CDN redirects to this same file, 2026-11-28)
+# Chrome for Testing as Playwright installs it (its CDN redirects to this same file, 2026-11-28);
+# a failure logs why and leaves no temporary directory
 cft() {
-  local dir=$PWDIR/chromium-$REV tmp=$PWDIR/.stage1-cft-$REV
+  local dir=$PWDIR/chromium-$REV tmp=$PWDIR/.stage1-cft-$REV err
   [ "$ARCH" = x64 ] || { log "no Chrome for Testing build for $ARCH"; return 1; }
   if [ -e "$dir" ]; then
     [ -e "$dir/INSTALLATION_COMPLETE" ] && { log "$dir is complete but has no chrome-linux64/chrome"; return 1; }
     rm -rf "$dir" # an incomplete download (no marker)
   fi
   rm -rf "$tmp" && mkdir -p "$tmp" || return 1
-  fetch 900 "$tmp/chrome.zip" "$CFT" || return 1
+  if ! err=$(fetch 900 "$tmp/chrome.zip" "$CFT" 2>&1); then
+    log "Chrome for Testing: $CFT: $err"
+    rm -rf "$tmp"
+    return 1
+  fi
   # under the shared lock, as `locked` (>> leaves the file as it is)
-  (flock -w 1200 9 && unpack "$tmp/chrome.zip" "$tmp/x") 9>>"$LOCK" || return 1
-  [ -x "$tmp/x/chrome-linux64/chrome" ] || return 1
+  if ! (flock -w 1200 9 && unpack "$tmp/chrome.zip" "$tmp/x") 9>>"$LOCK" || ! [ -x "$tmp/x/chrome-linux64/chrome" ]; then
+    log "Chrome for Testing: not unpacked"
+    rm -rf "$tmp"
+    return 1
+  fi
   mv "$tmp/x" "$dir" && touch "$dir/INSTALLATION_COMPLETE" && rm -rf "$tmp"
 }
 if [ -n "${CHROMIUM:-}" ]; then
@@ -307,7 +330,15 @@ else
     log "Chromium $VER: Chrome for Testing from storage.googleapis.com"
     cft >>"$OUT/chromium.log" 2>&1 || log "Chrome for Testing failed: $OUT/chromium.log"
   fi
+  # else the newest Chrome already here: another complete Playwright build, CHROME_PATH, google-chrome
+  local_chromes=()
+  for d in "$PWDIR"/chromium-[0-9]*; do
+    [ -e "$d/INSTALLATION_COMPLETE" ] && local_chromes+=("$d"/chrome-linux*/chrome)
+  done
   if chromium_ok; then log "Chromium: $("$EXE" --version 2>/dev/null)"
+  elif read -r LOCAL_VER LOCAL_EXE < <(newest_chrome "${local_chromes[@]}" "${CHROME_PATH:-}" /usr/bin/google-chrome); then
+    export CHROMIUM=$LOCAL_EXE
+    log "no Chromium $VER (Playwright's pin): the chrome arms launch the newest Chrome here, $LOCAL_EXE ($LOCAL_VER), through CHROMIUM: not Playwright's pinned build: compare only with records of this build"
   else ENGINES=bun,node && log "no Chromium: engines $ENGINES"; fi
 fi
 

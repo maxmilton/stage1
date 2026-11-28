@@ -6,20 +6,25 @@ disk), its neighbours are invisible, and its time is limited, so a run there nee
 bench/README.md "Small machines" and one more step: getting the records back.
 
 - `facts.sh`: what the machine offers the tool, read without root in 1–2 min: OS, virtualization,
-  CPUs and SMT, the clocksource, the CPUs a process may use, cgroups and the controllers the user
-  manager delegates, whether `systemd-run --user --scope` works, and else whether tree accounting
-  can (a subreaper, another process's CPU clock, through python3 and through the tool's own tree.ts
-  with the bun on PATH: bench/README.md "Tree accounting"), PSI, memory, swap and `/dev/shm`, disk,
-  bun and node against the repo's pins, the hosts the install needs, Playwright's Chromium and
-  whether its browsers directory is writable, and 60 s of load from others in the tool's 100-ms
+  CPUs and SMT (and whether `/sys/devices/system/cpu/online` is readable), the clocksource, the CPUs
+  a process may use, cgroups and the controllers the user manager delegates, whether
+  `systemd-run --user --scope` works, and else whether tree accounting can (a subreaper, another
+  process's CPU clock, through python3 and through the tool's own tree.ts with the bun on PATH:
+  bench/README.md "Tree accounting"), PSI, memory, swap and `/dev/shm`, disk, what a browser needs
+  at launch (`ulimit -u` and the threads in use, the cgroup's `pids.max`, whether `$HOME/.config`
+  takes a file: "Chromium"), bun and node against the repo's pins, the hosts the install needs
+  and node's package on npm, Playwright's Chromium, whether its browsers directory is writable and
+  the newest local Chrome, and 60 s of load from others in the tool's 100-ms
   windows (the share over its loud and clean thresholds for this CPU count), with steal. It prints a
   report and writes `facts.txt` and `facts.json` to bench/records/ (`--out=DIR` elsewhere). It
-  prints no environment values (a fixed list of variables by name only) and changes nothing.
+  prints no environment values (a fixed list of variables by name only) and changes nothing (a
+  probe file in each directory it checks for writing is removed at once).
 - `run.sh`: the runner. From the checkout it sits in: tools, the scope (where `systemd-run --user
   --scope` fails, `BENCH_ACCOUNTING=tree` for every step: the run's CPU from its process tree, no
   memory cap; checked with the pinned bun, else exit 3), bun and node at the pins
-  (`.bun-version`, `.github/.node-version`), `bun install` (the root, then bench/), Chromium at
-  Playwright's pin, then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
+  (`.bun-version`, `.github/.node-version`; node from npm where nodejs.org is blocked: "node"),
+  `bun install` (the root, then bench/), Chromium at Playwright's pin (else the newest local
+  Chrome: "Chromium"), then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
   `run store signals klass --mode=confirm`, with its A/A twin, filling `--minutes` (default 20,
   the tool's longest run) with as many rounds as fit. When the tool refuses for fewer than 6
   rounds, the first smaller engine set its error names whose 6 rounds fit the time left runs in
@@ -29,14 +34,18 @@ bench/README.md "Small machines" and one more step: getting the records back.
   steps; the header of `run.sh` lists its options and exit codes (0 done, 1 the timed run ended in
   an error, 2 usage, 3 the tool cannot run here, 4 setup failed; every exit after the start, a
   SIGTERM's too, writes the tarball).
-- `lib.sh`: the functions `run.sh` sources that bench/tool/cloud.test.ts tests: the tarball's
-  secret filter and the fallback engine set read from the tool's refusal.
+- `lib.sh`: the functions `run.sh` and `facts.sh` source that bench/tool/cloud.test.ts tests:
+  the tarball's secret filter, the fallback engine set read from the tool's refusal, the npm
+  downloads (the registry's integrity; node's `bin/node` against the kit's sha256), the newest
+  local Chrome, and whether a directory takes a file (facts.sh's write probe).
 - `prompt.txt`: the cloud session's prompt ("Starting a cloud session").
 
 `run.sh` writes only under the checkout, `~/.cache/stage1-bench` (the tool's caches, bun's package
 cache under `bun-install/`, and bun or node at the pins under `runtimes/` when the machine's are
 other versions), the lock `~/.cache/stage1-bench.lock` and Playwright's browser cache
-(`~/.cache/ms-playwright`), besides the installers' temporary files. Its own package cache means a
+(`~/.cache/ms-playwright`), besides the installers' temporary files and what bun and the browsers
+keep under `$HOME` themselves (bun's caches, Chrome's `~/.config` entry, fontconfig's and dconf's
+caches). Its own package cache means a
 local run downloads the packages once more. It pushes nothing and leaves out of the tarball any
 file that holds a line (8 characters or more) of the value of a variable whose name looks secret
 (TOKEN, SECRET, PASS, KEY, AUTH, CRED; not a value that names an existing path) or a proxy URL's
@@ -44,6 +53,36 @@ user info. It packs whatever `facts.txt` and `facts.json` bench/records/ holds, 
 first, also locally. As root with systemd as PID 1 and no user manager, it starts `user@0.service`
 and stops it at the end, with `user-runtime-dir@0.service` when that was not running before
 (likely: that removes `/run/user/0` again).
+
+## node
+
+`run.sh` takes node at the pin from nodejs.org, checked against its `SHASUMS256.txt`. Where
+nodejs.org is blocked (a chat session's sandbox reaches only registry.npmjs.org and github.com),
+it takes `bin/node` from the npm package `node-linux-<arch>@<version>` (node-bin-gen's republish of
+nodejs.org's builds, published from GitHub Actions with provenance): the tarball checked against
+the registry's sha512 integrity, and `bin/node` against the sha256 the kit pins (`lib.sh`
+`node_sha256`), which is the hash of the `bin/node` inside nodejs.org's own tarball (for v26.13.1
+on 2026-11-28: the tarball matched `SHASUMS256.txt`, whose signature verified with a key from
+github.com/nodejs/release-keys, and the npm package's `bin/node` was byte-identical). A version or
+architecture without a pinned hash is not taken from npm (exit 3). On a node bump,
+bench/tool/cloud.test.ts fails until the pin follows `.github/.node-version`. The pin is the npm
+path's only trust anchor, so compute it from a tarball whose `SHASUMS256.txt` a release key signed
+(`gpgv` against nodejs/release-keys' keyring, with a throwaway `GNUPGHOME` that leaves your own
+GnuPG setup alone; checked 2026-11-28):
+
+```sh
+V=v$(cat .github/.node-version); cd "$(mktemp -d)" &&
+  curl -fsS -O "https://nodejs.org/dist/$V/SHASUMS256.txt" -O "https://nodejs.org/dist/$V/SHASUMS256.txt.sig" \
+    -O "https://nodejs.org/dist/$V/node-$V-linux-x64.tar.gz" &&
+  curl -fsSL -o pubring.kbx https://github.com/nodejs/release-keys/raw/HEAD/gpg/pubring.kbx &&
+  GNUPGHOME=$PWD gpgv --keyring ./pubring.kbx SHASUMS256.txt.sig SHASUMS256.txt &&
+  grep " node-$V-linux-x64.tar.gz\$" SHASUMS256.txt | sha256sum -c - &&
+  tar -xzOf "node-$V-linux-x64.tar.gz" "node-$V-linux-x64/bin/node" | sha256sum   # into lib.sh node_sha256
+```
+
+bun comes from npm in every case (`@oven/bun-linux-*`, Oven's own packages), checked against the
+registry's integrity only. `facts.sh` reports whether the npm package of node's pin answers and
+whether the kit pins its hash.
 
 ## Chromium
 
@@ -54,10 +93,38 @@ session's default network list leaves out. That CDN redirects to Chrome for Test
 so `run.sh` uses Playwright's download when the CDN answers (with `--no-remove`: Playwright
 otherwise deletes the browsers no checkout it knows of uses) and otherwise fetches the same zip and
 unpacks it where Playwright looks (`chromium-<revision>/`, with its `INSTALLATION_COMPLETE`
-marker), with `unzip` or else `python3`. With neither source, it runs bun and node only.
-`CHROMIUM=<executable>` (the tool's override) skips this: a cloud VM has a Chrome at
-`/usr/bin/google-chrome` (likely Chrome for Testing, of another version), so its records compare
-only with records of that build.
+marker), with `unzip` or else `python3`. With neither source (a chat session's sandbox), the chrome
+arms run on the newest Chrome already on the machine (`lib.sh` `newest_chrome`, by `--version`, the
+first of equal versions): a complete `chromium-*` build in Playwright's browsers directory, then
+`CHROME_PATH`, then `/usr/bin/google-chrome`, through the tool's `CHROMIUM` override. `run.sh`
+logs it, the record keeps `CHROMIUM` (`env.vars`), and each chrome arm's check line in the record
+and the report says `not Playwright's pinned build: compare only with records of this build` (the
+version gate and `compare` key on the version). With no Chrome either, it runs bun and node only.
+`CHROMIUM=<executable>` set before `run.sh` skips all of this, with the same note.
+
+Playwright 1.65.1 drives Chrome for Testing 153.0.8010.12, Playwright 1.63.0's chromium-1243, which
+every Claude Code image seen so far carries (their `/usr/bin/google-chrome` was 153.0.8010.12 or
+158.0.8127.36, the latter unchecked; the Codex image had no Chrome): every check of chrome and
+chrome-maglev passed (2026-11-28, a local mirror).
+
+A Chromium launch that fails (the check suite, a timed browser) puts the browser's last stderr
+lines, its exit and the launch argv on the problem's line in `engines.txt`, the smoke's log and the
+record. Before that a Codex task's Chrome 159 (uid 1000 in a Kata VM, /sys hidden) died at launch
+with only Playwright's first line kept (`Protocol error (Browser.getVersion): Internal server
+error, session closed. Failed to launch browser.`, what any exit before Playwright's first call
+gives), so its cause is unknown. In the Playwright image (2026-11-28) Chrome 159 started as uid
+1000 with `/sys/devices/system/cpu` or all of `/sys` masked, with no-new-privileges, without
+seccomp, with a 64-MB `/dev/shm` and without capabilities: none of those is it. Two causes do give
+that symptom there: a `$HOME/.config` it cannot write (Chrome keeps its crash database under
+`$XDG_CONFIG_HOME`, by default `$HOME/.config`, whatever `--user-data-dir` says, and
+`--disable-breakpad` or `--crash-dumps-dir` do not avoid it: SIGTRAP, stderr
+`chrome_crashpad_handler: --database is required`), and for a user other than root `ulimit -u` at
+64 (SIGABRT; 256 ran). `facts.sh` reports both (`$HOME/.config` by creating a file there). Only a
+writable `$HOME/.config` fixes the first for the tool: an exported `XDG_CONFIG_HOME` lets Chrome
+start on its own, but never reaches the tool's browsers, which get the hosts' fixed environment
+(bench/README.md "Hosts"). Until the Codex cause is known, expect a run there to drop the chrome
+arms: the smoke fails with them, `run.sh` runs it once more with bun and node and times those two,
+and `engines.txt` and the smoke's record carry Chrome's stderr.
 
 ## Starting a cloud session
 
@@ -78,6 +145,8 @@ Checked against the Claude Code docs on 2026-11-28 unless marked.
      default). Its list has every host `run.sh` needs: registry.npmjs.org, nodejs.org,
      storage.googleapis.com, github.com. Adding `cdn.playwright.dev` under **Allowed domains** lets
      Playwright download Chromium itself (optional: the same file comes from storage.googleapis.com).
+     With registry.npmjs.org alone `run.sh` still runs: node from npm, and the chrome arms on a
+     Chrome the machine has ("node", "Chromium").
    - Setup script, optional (`run.sh` downloads what is missing itself, about 100 MB per session).
      It runs as root before the session starts, and the environment is cached when it ends within
      about 5 min. Keep the versions in step with the pins; `run.sh` checks the versions again and
@@ -168,19 +237,45 @@ at least those margins, which no measurement covers there yet, and none covers s
 setups. Expect the cloud run to mark fewer `*` (fewer rounds, more noise): weigh agreement on side
 and size, not equal marks.
 
-## Unverified on a cloud VM
+## What cloud machines showed
 
 The first session (2026-11-27) settled some of it: no systemd user manager, no D-Bus and a tmpfs at
 `/sys/fs/cgroup` without controllers (the kit stopped there at once; `run.sh` now runs tree
 accounting instead), 4 vCPUs (Xeon at 2.1 GHz, one thread per core), the tsc clocksource, steal
 0.02% and 0.012 cores of load from others at rest, `unzip` present, `cdn.playwright.dev` blocked.
-Still for `facts.sh` and `run.sh` to settle: whether tree accounting's subreaper (`prctl`) and other
-processes' CPU clocks work on that kernel (a refused `prctl` stops every locked command; unreadable
-clocks would leave every cell unclean, `treeReads.inconsistent` close to `reads`; `run.sh` stops at
-exit 3 on either), whether `PLAYWRIGHT_BROWSERS_PATH` (set there, holding only another Chromium
-revision) is writable for the Chrome for Testing download, the size of `/dev/shm` (Chromium ran with
-podman's 64 MB in a local mirror), whether the CPUs and SMT siblings differ between sessions, the
-agent's own load while it waits (over the clean threshold, 0.25 cores on 4 vCPUs, it would stop
-every run `busy`), and whether `bun install` works behind the session's proxy (the docs name bun as
-a package manager with proxy problems). Whether the VM pauses while a background command runs is
-left to `run.sh`'s clock line.
+
+Five runs of the kit (2026-11-28):
+
+- Three Claude Code cloud sessions (4, 4 and 2 vCPUs; Xeon at 2.1 or 2.3 GHz, so the CPU differs
+  between sessions): exit 0 with all four arms, 17–20 rounds in 20 min, 0 unclean cells of 408–480,
+  1–2 gate waits of 0.3 s. Tree accounting worked (subreaper and clocks; 0 reads still
+  inconsistent), `PLAYWRIGHT_BROWSERS_PATH` (holding chromium-1243) was writable for the Chrome for
+  Testing download, `/dev/shm` was the machine's memory (16 or 8 GB), and `bun install` worked
+  behind the proxy. The agent's waits stayed under the clean threshold.
+- A chat session's sandbox (2 vCPUs, 8 GB; only registry.npmjs.org and github.com reachable; Chrome
+  for Testing 153 at `/usr/bin/google-chrome` and as chromium-1243): exit 3, node had no source.
+  `run.sh` now takes node from npm and runs the chrome arms on that Chrome ("node", "Chromium"). A
+  local mirror ran to exit 0 with all four arms, node from npm and the chrome arms on Chrome 153
+  with their note: the Playwright image as root on 2 of the host's 16 CPUs (a cpuset, so the tool
+  counted load on those 2 CPUs' /proc/stat lines, where the sandbox, 2 CPUs online, counts the
+  whole machine's: the Codex mirror's path), on an internal network whose one way out was a proxy
+  to registry.npmjs.org and github.com, Chrome for Testing 153 as chromium-1243 and
+  `/usr/bin/google-chrome`; 6 rounds in an 8-min budget, 0 of 144 cells unclean.
+- A Codex task (9 vCPUs of a Kata VM, uid 1000, `/sys` mostly hidden: no
+  `/sys/devices/system/cpu/online`, no `/sys/fs/cgroup`): the tool read 1 CPU there, so 0.0625
+  cores clean, and stopped `busy` after 0 rounds. With 9 CPUs (clean 0.5) every cell of its first
+  round, and of both smokes, would have been clean (at most 0.37 cores). The tool now reads
+  /proc/stat's per-CPU lines there (bench/README.md "Machine noise"). Its load readings already
+  counted all 9 CPUs; only the thresholds, and the preflight's steal share (per 1 CPU), were off.
+  Steal there was 0.03% at rest (at most 0.19 cores in a 100-ms window) but 0.25 cores on average
+  during the run's processes, up to 0.59: the VM's host contends while the run computes. That is
+  more than the 0–0.37 cores those processes read busy outside the run, so time stolen from the
+  run's own threads likely counts in their CPU clocks too and cancels out of that reading. Its
+  Chrome 159 died at launch ("Chromium"). A local mirror (the Playwright image as uid 1000, all of
+  `/sys` and `/proc/pressure` masked, no cpuset: the host's 16 CPUs online and allowed, Codex's
+  whole-machine path; out only through a proxy that refused cdn.playwright.dev) read its CPUs from
+  /proc/stat (0.5 cores clean), ran 9 rounds of all four arms in an 8-min budget with 0 of 216
+  cells unclean, and Chrome 159 launched.
+
+Still open: whether a background command survives a session's pause (`run.sh`'s clock line flags a
+gap), and what killed Chrome in the Codex task.
