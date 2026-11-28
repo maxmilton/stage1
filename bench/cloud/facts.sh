@@ -2,14 +2,15 @@
 # What this machine offers bench/tool (bench/README.md "Small machines"), read without root in
 # 1-2 min: OS, virtualization, CPUs, the clocksource, cgroups and the user manager's controllers,
 # whether the tool can take its scope (systemd-run --user --scope), else what its tree accounting
-# needs (a subreaper, another process's CPU clock), PSI, memory and /dev/shm, disk, runtimes
-# against the repo's pins, the hosts the install needs (and node's package on npm), Playwright's
-# Chromium, whether its browsers directory is writable and the newest local Chrome, and 60 s of
-# load from others in the tool's own 100-ms windows (with steal). Prints a short report; writes it
-# to facts.txt and as flat JSON to facts.json. Changes nothing else (two transient scopes run
-# `true`; a python3 and a bun make themselves subreapers; a probe file in each directory checked
-# for writing, removed at once). Prints no environment values: a fixed list of variables by name
-# only.
+# needs (a subreaper, another process's CPU clock), PSI, memory and /dev/shm, disk, what Chrome
+# meets at start (thread limits, $HOME/.config, the sandbox: AF_UNIX socket(), socketpair(), ptrace
+# of a child), runtimes against the repo's pins, the hosts the install needs (and node's package on
+# npm), Playwright's Chromium and its headless shell, whether its browsers directory is writable and
+# the newest local Chrome, and 60 s of load from others in the tool's own 100-ms windows (with
+# steal). Prints a short report; writes it to facts.txt and as flat JSON to facts.json. Changes
+# nothing else (two transient scopes run `true`; a python3 and a bun make themselves subreapers; a
+# python3 traces a child of its own, then kills it; a probe file in each directory checked for
+# writing, removed at once). Prints no environment values: a fixed list of variables by name only.
 # Usage: bench/cloud/facts.sh [--out=DIR]   (default: bench/records/ of its checkout, else .)
 set -uo pipefail
 export LC_ALL=C
@@ -234,6 +235,48 @@ put cgroup_pids_max "$pids_max"
 put home_config_writable "$config_w"
 say "limits: ulimit -u $nproc_max$([ "$uid" = 0 ] && printf ' (root: usually exempt)') with $threads_now threads of uid $uid now, cgroup pids.max $pids_max; \$HOME/.config writable: $config_w"
 
+# ── the sandbox, as Chrome meets it at start: full Chrome's ProcessSingleton opens an AF_UNIX
+# socket() first (denied, it aborts: a Codex task's Chrome 159; run.sh then runs Chrome's headless
+# shell), bun's and node's spawns need socketpair(), and crashpad ptrace()s its client (harmless
+# when denied); python3 says why one fails (errno) ──
+sandbox_try() {
+  has python3 || { printf 'unchecked (no python3); unchecked; unchecked'; return; }
+  python3 -I -c 'import ctypes, os, signal, socket, time
+def probe(step):
+    try:
+        step()
+        return "ok"
+    except OSError as error:
+        return "fails: " + str(error.strerror or error)
+def unix():
+    socket.socket(socket.AF_UNIX, socket.SOCK_STREAM).close()
+def pair():
+    for end in socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM):
+        end.close()
+def ptrace():
+    libc = ctypes.CDLL(None, use_errno=True)
+    child = os.fork()
+    if child == 0:
+        time.sleep(10)
+        os._exit(0)
+    try:
+        if libc.ptrace(0x4206, child, None, None) != 0:  # PTRACE_SEIZE: the child keeps running
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+    finally:
+        os.kill(child, signal.SIGKILL)
+        os.waitpid(child, 0)
+print("; ".join(probe(step) for step in (unix, pair, ptrace)))' 2>&1 | tail -n1 | cut -c1-200
+}
+sandbox=$(sandbox_try)
+IFS=';' read -r sb_unix sb_pair sb_ptrace <<<"$sandbox"
+[ -n "$sb_ptrace" ] || { sb_unix="unchecked (python3: $sandbox)" sb_pair=unchecked sb_ptrace=unchecked; }
+yama=$(first /proc/sys/kernel/yama/ptrace_scope)
+put sandbox_unix_socket "${sb_unix# }"
+put sandbox_socketpair "${sb_pair# }"
+put sandbox_ptrace_child "${sb_ptrace# }"
+put yama_ptrace_scope "$yama"
+say "sandbox: AF_UNIX socket() ${sb_unix# } (full Chrome's ProcessSingleton); socketpair() ${sb_pair# } (bun's and node's spawns); ptrace of a child ${sb_ptrace# } (Chrome's crashpad; Yama ptrace_scope $yama)"
+
 # ── runtimes and tools ──
 pin_bun=$(first "${ROOT:-/nonexistent}/.bun-version")
 pin_node=$(first "${ROOT:-/nonexistent}/.github/.node-version")
@@ -309,7 +352,9 @@ if [ -n "$bj" ]; then
   ver=$(sed -n '/"name": "chromium"/,/}/s/.*"browserVersion": "\([^"]*\)".*/\1/p' "$bj")
   exe=$pwdir/chromium-$rev/chrome-linux64/chrome
   have=$( { [ -x "$exe" ] && [ -e "$pwdir/chromium-$rev/INSTALLATION_COMPLETE" ] && printf installed; } || printf missing)
-  pw="Playwright $pw_pin pins chromium $rev ($ver): $have"
+  shell=$pwdir/chromium_headless_shell-$rev
+  shell_have=$( { [ -x "$shell/chrome-headless-shell-linux64/chrome-headless-shell" ] && [ -e "$shell/INSTALLATION_COMPLETE" ] && printf installed; } || printf missing)
+  pw="Playwright $pw_pin pins chromium $rev ($ver): $have, its headless shell (run.sh's where full Chrome aborts at launch): $shell_have"
 else
   present=$(for d in "$pwdir"/chromium-[0-9]*; do [ -e "$d" ] && printf '%s ' "${d##*/}"; done)
   present=${present% }

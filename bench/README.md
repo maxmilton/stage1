@@ -199,12 +199,37 @@ record carries each engine's check summary (`checks.<engine>.suite`), and `.flag
 dumps. `engines --recheck` ignores the cache. The cache directory can be deleted at any time.
 
 **Another Chromium.** `CHROMIUM=<executable>` launches that build instead of Playwright's (the cloud
-kit sets it to the newest local Chrome where Playwright's cannot be installed). The version gate
-keys on its version and path, `compare` flags a version that differs, and each chrome arm's check
-(the record, the report, `engines`) notes `CHROMIUM=<exe>: not Playwright's pinned build (Chromium
-<pin>): compare only with records of this build`. Playwright 1.65.1 drove Chrome for Testing
-153.0.8010.12 (Playwright 1.63.0's chromium-1243) through every check of chrome and chrome-maglev
-(2026-11-28).
+kit sets it to the newest local Chrome where Playwright's cannot be installed, and to Chrome's
+headless shell where full Chrome aborts at launch). The version gate keys on its version and path,
+`compare` flags a version that differs, and each chrome arm's check (the record, the report,
+`engines`) notes `CHROMIUM=<exe>: not Playwright's pinned build (Chromium <pin>): compare only with
+records of this build`. Playwright 1.65.1 drove Chrome for Testing 153.0.8010.12 (Playwright
+1.63.0's chromium-1243) through every check of chrome and chrome-maglev (2026-11-28).
+
+**Chrome's headless shell.** Every full Chrome on Linux first sets up its ProcessSingleton through
+an AF_UNIX `socket()`, and aborts when that fails (`FATAL:chrome/browser/process_singleton_posix.cc
+… socket() failed: Operation not permitted`: a sandbox that denies such sockets, such as a Codex
+task's). No switch, feature or variable skips it (Chromium 159 calls it unconditionally in
+`ChromeMainDelegate::PostEarlyInitialization`; `--headless=old`, `--single-process`, `--no-zygote`
+and `--disable-features=ProcessSingleton` aborted alike), and the headless shell (Chrome for
+Testing's `chrome-headless-shell`, Playwright's chromium-headless-shell) has none, so there the
+cloud kit points `CHROMIUM` at the shell of the same pin (cloud/README.md "Chromium"). Its
+`--version` line is the full build's, so the tool marks the version by the file name, `… headless
+shell (Playwright …)`: its own version-gate entry, a build that `compare` flags, and the note `… not
+Playwright's pinned build (Chromium <pin>): Chrome's headless shell (no field-trial testing config,
+one renderer per page): …`. At 159.0.8154.6 (2026-11-28, in a container: the shell under a seccomp
+filter that denies AF_UNIX `socket()` and `ptrace`, full Chrome without it) its V8 flag dumps were
+full Chrome's line for line, and chrome, chrome-maglev, chrome-turbolev and chrome-sparkplug passed
+every check with full Chrome's tier caps, traces, gates and `| 0` loops. It differs elsewhere: one
+renderer per page, where full Chrome holds three (one of them `--top-chrome-webui`), so about half
+the flag dumps (427 in a timed run where full Chrome printed 807 and 939); no crash handler and no
+StorageService process; and it ignores the field-trial testing config, so chrome-fieldtrial fails
+its checks there. On this desktop, two short A/Bs per build (`store signals klass`, chrome and
+chrome-maglev, 9 rounds, one seed) gave the same geomean ratios within `compare`'s limits (the one
+miss was against a full Chrome run with two contended rounds, which the other full Chrome run missed
+too), and more single-case klass misses across builds (16 of 144) than within one (5 of 72), which two
+runs per build cannot tell from noise; its per-op times were equal or 1–4% lower. So weigh a shell
+record against full Chrome's as another build: ratios, never times.
 
 ananicy-cpp's `bun`/`node` rule puts those processes, and every child (Chromium included), on
 SCHED_IDLE at nice 16. The tool avoids it in two steps:

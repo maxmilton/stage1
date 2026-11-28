@@ -12,19 +12,22 @@ bench/README.md "Small machines" and one more step: getting the records back.
   process's CPU clock, through python3 and through the tool's own tree.ts with the bun on PATH:
   bench/README.md "Tree accounting"), PSI, memory, swap and `/dev/shm`, disk, what a browser needs
   at launch (`ulimit -u` and the threads in use, the cgroup's `pids.max`, whether `$HOME/.config`
-  takes a file: "Chromium"), bun and node against the repo's pins, the hosts the install needs
-  and node's package on npm, Playwright's Chromium, whether its browsers directory is writable and
-  the newest local Chrome, and 60 s of load from others in the tool's 100-ms
+  takes a file, whether the sandbox allows `socket()` on AF_UNIX, `socketpair()` and `ptrace` of a
+  child: "Chromium"), bun and node against the repo's pins, the hosts the install needs and node's
+  package on npm, Playwright's Chromium and its headless shell, whether its browsers directory is
+  writable and the newest local Chrome, and 60 s of load from others in the tool's 100-ms
   windows (the share over its loud and clean thresholds for this CPU count), with steal. It prints a
   report and writes `facts.txt` and `facts.json` to bench/records/ (`--out=DIR` elsewhere). It
   prints no environment values (a fixed list of variables by name only) and changes nothing (a
-  probe file in each directory it checks for writing is removed at once).
+  probe file in each directory it checks for writing is removed at once; the traced child is
+  killed).
 - `run.sh`: the runner. From the checkout it sits in: tools, the scope (where `systemd-run --user
   --scope` fails, `BENCH_ACCOUNTING=tree` for every step: the run's CPU from its process tree, no
   memory cap; checked with the pinned bun, else exit 3), bun and node at the pins
   (`.bun-version`, `.github/.node-version`; node from npm where nodejs.org is blocked: "node"),
   `bun install` (the root, then bench/), Chromium at Playwright's pin (else the newest local
-  Chrome: "Chromium"), then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
+  Chrome; where it aborts at launch in its ProcessSingleton, Chrome's headless shell at the pin:
+  "Chromium"), then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
   `run store signals klass --mode=confirm`, with its A/A twin, filling `--minutes` (default 20,
   the tool's longest run) with as many rounds as fit. When the tool refuses for fewer than 6
   rounds, the first smaller engine set its error names whose 6 rounds fit the time left runs in
@@ -36,8 +39,10 @@ bench/README.md "Small machines" and one more step: getting the records back.
   SIGTERM's too, writes the tarball).
 - `lib.sh`: the functions `run.sh` and `facts.sh` source that bench/tool/cloud.test.ts tests:
   the tarball's secret filter, the fallback engine set read from the tool's refusal, the npm
-  downloads (the registry's integrity; node's `bin/node` against the kit's sha256), the newest
-  local Chrome, and whether a directory takes a file (facts.sh's write probe).
+  downloads (the registry's integrity; node's `bin/node` against the kit's sha256), Chrome for
+  Testing's zips, the newest local Chrome, a headless launch of Chrome and the pick of the headless
+  shell where full Chrome aborts in it, and whether a directory takes a file (facts.sh's write
+  probe).
 - `prompt.txt`: the cloud session's prompt ("Starting a cloud session").
 
 `run.sh` writes only under the checkout, `~/.cache/stage1-bench` (the tool's caches, bun's package
@@ -109,23 +114,37 @@ chrome-maglev passed (2026-11-28, a local mirror).
 
 A Chromium launch that fails (the check suite, a timed browser) puts the browser's stderr lines
 (without a crash dump's stack frames and registers, so a FATAL line that names the cause stays), its
-exit and the launch argv on the problem's line in `engines.txt`, the smoke's log and the
-record. Before that a Codex task's Chrome 159 (uid 1000 in a Kata VM, /sys hidden) died at launch
-with only Playwright's first line kept (`Protocol error (Browser.getVersion): Internal server
-error, session closed. Failed to launch browser.`, what any exit before Playwright's first call
-gives), so its cause is unknown. In the Playwright image (2026-11-28) Chrome 159 started as uid
-1000 with `/sys/devices/system/cpu` or all of `/sys` masked, with no-new-privileges, without
-seccomp, with a 64-MB `/dev/shm` and without capabilities: none of those is it. Two causes do give
-that symptom there: a `$HOME/.config` it cannot write (Chrome keeps its crash database under
-`$XDG_CONFIG_HOME`, by default `$HOME/.config`, whatever `--user-data-dir` says, and
-`--disable-breakpad` or `--crash-dumps-dir` do not avoid it: SIGTRAP, stderr
+exit and the launch argv on the problem's line in `engines.txt`, the smoke's log and the record.
+Three causes are known. In containers (2026-11-28): a `$HOME/.config` it cannot write (Chrome keeps
+its crash database under `$XDG_CONFIG_HOME`, by default `$HOME/.config`, whatever `--user-data-dir`
+says, and `--disable-breakpad` or `--crash-dumps-dir` do not avoid it: SIGTRAP, stderr
 `chrome_crashpad_handler: --database is required`), and for a user other than root `ulimit -u` at
-64 (SIGABRT; 256 ran). `facts.sh` reports both (`$HOME/.config` by creating a file there). Only a
-writable `$HOME/.config` fixes the first for the tool: an exported `XDG_CONFIG_HOME` lets Chrome
-start on its own, but never reaches the tool's browsers, which get the hosts' fixed environment
-(bench/README.md "Hosts"). Until the Codex cause is known, expect a run there to drop the chrome
-arms: the smoke fails with them, `run.sh` runs it once more with bun and node and times those two,
-and `engines.txt` and the smoke's record carry Chrome's stderr.
+64 (SIGABRT; 256 ran). Only a writable `$HOME/.config` fixes the first for the tool: an exported
+`XDG_CONFIG_HOME` lets Chrome start on its own, but never reaches the tool's browsers, which get the
+hosts' fixed environment (bench/README.md "Hosts"). And in a Codex task (Chrome 159, uid 1000 in a
+Kata VM, `/sys` hidden), every full Chrome: `FATAL:chrome/browser/process_singleton_posix.cc:297]
+Check failed: . socket() failed: Operation not permitted (1)`, then crashpad's `ptrace: Operation
+not permitted (1)` and `Received signal 6`. Full Chrome opens an AF_UNIX socket for its
+ProcessSingleton before anything else, and no switch skips it (bench/README.md "Chrome's headless
+shell"). bun and node ran there, whose spawns need `socketpair()`, and so did the proxy's AF_INET
+sockets, so the sandbox likely denies `socket()` for AF_UNIX alone, and `ptrace` (a seccomp
+filter, likely: unverified). A container with podman's default seccomp profile, `socket()` on
+AF_UNIX and `ptrace` answering EPERM, printed the same three lines. `facts.sh` reports all of these
+(`$HOME/.config` by creating a file there; the sandbox by trying `socket()` on AF_UNIX,
+`socketpair()` and `ptrace` of a child of its own).
+
+So once Chromium is in place, `run.sh` launches it headless once (`--dump-dom about:blank`, 30 s at
+most, under the lock: `lib.sh` `launch_check`). Where that aborts in the ProcessSingleton
+(`lib.sh` `chrome_pick`), it installs Chrome's headless shell at the same pin, which has no
+singleton, as it does the full build: Playwright's download when the CDN answers, else Chrome for
+Testing's `chrome-headless-shell-linux64.zip` from storage.googleapis.com (the CDN redirects to the
+same file: 131,851,262 bytes for 159.0.8154.6, checked 2026-11-28), unpacked where Playwright looks
+(`chromium_headless_shell-<revision>/`, with its marker); it launches the shell the same way and
+points `CHROMIUM` at it. The chrome arms then run on the shell, as another build: its version
+(`… headless shell`), its own gate entry and its note, and `compare` flags it against full Chrome.
+Any other failure only logs its first FATAL line (else its last), and the smoke run decides as
+before: when it fails with the chrome arms, `run.sh` runs it once more with bun and node and times
+those two.
 
 ## Starting a cloud session
 
@@ -245,7 +264,7 @@ The first session (2026-11-27) settled some of it: no systemd user manager, no D
 accounting instead), 4 vCPUs (Xeon at 2.1 GHz, one thread per core), the tsc clocksource, steal
 0.02% and 0.012 cores of load from others at rest, `unzip` present, `cdn.playwright.dev` blocked.
 
-Five runs of the kit (2026-11-28):
+Six runs of the kit (2026-11-28):
 
 - Three Claude Code cloud sessions (4, 4 and 2 vCPUs; Xeon at 2.1 or 2.3 GHz, so the CPU differs
   between sessions): exit 0 with all four arms, 17–20 rounds in 20 min, 0 unclean cells of 408–480,
@@ -277,6 +296,18 @@ Five runs of the kit (2026-11-28):
   whole-machine path; out only through a proxy that refused cdn.playwright.dev) read its CPUs from
   /proc/stat (0.5 cores clean), ran 9 rounds of all four arms in an 8-min budget with 0 of 216
   cells unclean, and Chrome 159 launched.
+- A second Codex task (the same machine type): the tool read 9 CPUs, the chrome arms' checks kept
+  Chrome's stderr, the ProcessSingleton's FATAL ("Chromium"), the smoke dropped them, and bun and
+  node ran 37 rounds in 20 min to exit 0, 0 of 444 cells unclean. `run.sh` now runs Chrome's
+  headless shell there. A local mirror of it (the Playwright image as uid 1000 on 9 of the host's 16
+  CPUs, all of `/sys` masked, a seccomp profile that answers EPERM to `socket()` on AF_UNIX and to
+  `ptrace`, out only through a proxy that refused cdn.playwright.dev, nothing downloaded yet)
+  printed the Codex task's FATAL for full Chrome, then took the shell's zip from
+  storage.googleapis.com and ran 9 rounds of all four arms, the chrome arms on the shell with their
+  note, in an 8-min budget to exit 0, 0 of 216 cells unclean. Without that profile the same
+  container, the shell already in place, kept full Chrome (9 rounds, exit 0, 0 of 216); `compare` of
+  the two flagged `build changed` on both chrome arms, their klass geomeans within (1.007 against
+  1.013, 1.444 against 1.448).
 
 Still open: whether a background command survives a session's pause (`run.sh`'s clock line flags a
-gap), and what killed Chrome in the Codex task.
+gap), and whether the headless shell starts in a Codex task itself (in the mirror only, so far).

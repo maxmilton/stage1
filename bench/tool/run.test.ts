@@ -47,9 +47,9 @@ import type { Cell, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, covariatesText, loadLines, noiseLines, render } from "./report.ts";
 import {
   addSamples,
+  afterCell,
   afterPass,
   afterRound,
-  afterCell,
   busyStop,
   busyWindow,
   cellClean,

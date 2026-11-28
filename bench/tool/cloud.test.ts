@@ -1,7 +1,8 @@
 // The cloud kit's shell functions (cloud/lib.sh) that run.sh and facts.sh rely on: the fallback
 // engine set run.sh reads from the tool's own refusal, the tarball's secret filter, node's bin/node
-// from npm (against a local registry), the newest local Chrome (fake executables), and facts.sh's
-// write probe.
+// from npm (against a local registry), Chrome for Testing's zip (a local server), the newest local
+// Chrome, a launch of Chrome and run.sh's pick of the headless shell where it aborts (fake
+// executables), and facts.sh's write probe.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -283,6 +284,268 @@ describe("newest_chrome", () => {
   test("prints nothing when no candidate answers", () => {
     expect.assertions(1);
     expect(bash('newest_chrome "$@"', [fake("h"), `${dir}/missing`], {})).toBe("");
+  });
+});
+
+describe("cft_zip", () => {
+  const EXE = "chrome-headless-shell-linux64/chrome-headless-shell";
+  let dir = "";
+  let server: ReturnType<typeof Bun.serve> | undefined;
+  let origin = "";
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/cloud-test-`);
+    mkdirSync(`${dir}/src/${EXE.split("/")[0]}`, { recursive: true });
+    writeFileSync(`${dir}/src/${EXE}`, "#!/bin/sh\n");
+    chmodSync(`${dir}/src/${EXE}`, 0o755);
+    writeFileSync(`${dir}/src/other`, "");
+    Bun.spawnSync(["zip", "-qr", `${dir}/shell.zip`, EXE.split("/")[0]], { cwd: `${dir}/src` });
+    Bun.spawnSync(["zip", "-q", `${dir}/other.zip`, "other"], { cwd: `${dir}/src` });
+    const zips = new Map([
+      ["/shell.zip", readFileSync(`${dir}/shell.zip`)],
+      ["/other.zip", readFileSync(`${dir}/other.zip`)],
+    ]);
+    server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: ({ url }) => {
+        const zip = zips.get(new URL(url).pathname);
+        return zip === undefined ? new Response("", { status: 404 }) : new Response(zip);
+      },
+    });
+    ({ origin } = server.url);
+  });
+  afterAll(async () => {
+    await server?.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  /** cft_zip of `zip` into a fresh browsers directory, `before` run on its target first. */
+  const install = async (
+    zip: string,
+    before?: (target: string) => void,
+  ): Promise<{ out: string; root: string; target: string }> => {
+    const root = mkdtempSync(`${dir}/pw-`);
+    const target = `${root}/chromium_headless_shell-1255`;
+    before?.(target);
+    const out = await bashAsync('cft_zip "$@"; echo "exit $?"', [
+      `${origin}/${zip}`,
+      target,
+      EXE,
+      `${dir}/lock`,
+    ]);
+    return { out, root, target };
+  };
+
+  test("unpacks the zip where Playwright looks, executable", async () => {
+    expect.assertions(1);
+    const { target } = await install("shell.zip");
+    expect(Bun.spawnSync(["test", "-x", `${target}/${EXE}`]).exitCode).toBe(0);
+  });
+  test("marks the directory complete as Playwright does", async () => {
+    expect.assertions(1);
+    const { target } = await install("shell.zip");
+    expect(existsSync(`${target}/INSTALLATION_COMPLETE`)).toBe(true);
+  });
+  test("replaces an incomplete directory", async () => {
+    expect.assertions(1);
+    const { target } = await install("shell.zip", (path) => {
+      mkdirSync(path);
+      writeFileSync(`${path}/partial`, "");
+    });
+    expect(existsSync(`${target}/partial`)).toBe(false);
+  });
+  test("refuses a complete directory without the executable", async () => {
+    expect.assertions(1);
+    const { out, target } = await install("shell.zip", (path) => {
+      mkdirSync(path);
+      writeFileSync(`${path}/INSTALLATION_COMPLETE`, "");
+    });
+    expect(out).toBe(`${target} is complete but has no ${EXE}\nexit 1\n`);
+  });
+  // curl 8's message for an HTTP error status (-f)
+  test("says why the download failed", async () => {
+    expect.assertions(1);
+    const { out } = await install("gone.zip");
+    expect(out).toBe(
+      `${origin}/gone.zip: curl: (22) The requested URL returned error: 404\nexit 1\n`,
+    );
+  });
+  test("refuses a zip without the executable", async () => {
+    expect.assertions(1);
+    const { out } = await install("other.zip");
+    expect(out).toBe(`${origin}/other.zip: no ${EXE} unpacked\nexit 1\n`);
+  });
+  test("leaves only the browser's directory in the browsers directory", async () => {
+    expect.assertions(1);
+    const { root } = await install("shell.zip");
+    expect(readdirSync(root)).toEqual(["chromium_headless_shell-1255"]);
+  });
+  test("leaves nothing in the browsers directory after a failure", async () => {
+    expect.assertions(1);
+    const { root } = await install("other.zip");
+    expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+/** Fake browsers' scripts, as Chrome for Testing 159 behaves (2026-11-28). */
+const BROWSER = {
+  /** A headless launch that dumps about:blank's DOM; its --version line. */
+  launches:
+    '#!/bin/sh\n[ "$1" = --version ] && { echo "Google Chrome for Testing 159.0.8154.6 "; exit 0; }\necho "<html><head></head><body></body></html>"\n',
+  // A Codex task's stderr; exit 134: the status bash shows for its SIGABRT, without a core dump
+  singleton: [
+    "#!/bin/sh",
+    "echo '[273:273:1128/081913.500104:FATAL:chrome/browser/process_singleton_posix.cc:297] Check failed: . socket() failed: Operation not permitted (1)' >&2",
+    "echo '[1128/081913.500434:ERROR:third_party/crashpad/crashpad/util/linux/scoped_ptrace_attach.cc:27] ptrace: Operation not permitted (1)' >&2",
+    "echo 'Received signal 6' >&2",
+    "exit 134",
+    "",
+  ].join("\n"),
+  other: '#!/bin/sh\necho "first" >&2\necho "last" >&2\nexit 3\n',
+  fatal: [
+    "#!/bin/sh",
+    "echo '[9:9:1128/081913.500104:FATAL:content/browser/gpu/gpu_process_host.cc:1001] GPU process died' >&2",
+    "exit 134",
+    "",
+  ].join("\n"),
+  silent: "#!/bin/sh\nexit 0\n",
+} as const;
+const SINGLETON =
+  "[273:273:1128/081913.500104:FATAL:chrome/browser/process_singleton_posix.cc:297] Check failed: . socket() failed: Operation not permitted (1)";
+
+describe("launch_check", () => {
+  let dir = "";
+  /** launch_check of a fake browser running `script` in a directory of its own: stdout and exit. */
+  const check = (script: string): { out: string; own: string } => {
+    const own = mkdtempSync(`${dir}/run-`);
+    writeFileSync(`${own}/chrome`, script);
+    chmodSync(`${own}/chrome`, 0o755);
+    const out = bash(
+      'launch_check "$@"; echo "exit $?"',
+      [`${own}/chrome`, own, `${own}/lock`],
+      {},
+    );
+    return { out, own };
+  };
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/cloud-test-`);
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("says nothing about a launch that dumps the DOM", () => {
+    expect.assertions(1);
+    expect(check(BROWSER.launches).out).toBe("exit 0\n");
+  });
+  test("names the FATAL line of a launch that aborts", () => {
+    expect.assertions(1);
+    expect(check(BROWSER.singleton).out).toBe(`exit 134: ${SINGLETON}\nexit 1\n`);
+  });
+  test("names the last stderr line of a launch that fails without a FATAL line", () => {
+    expect.assertions(1);
+    expect(check(BROWSER.other).out).toBe("exit 3: last\nexit 1\n");
+  });
+  test("fails a launch that exits 0 without a DOM", () => {
+    expect.assertions(1);
+    expect(check(BROWSER.silent).out).toBe("exit 0: no stderr\nexit 1\n");
+  });
+  test("leaves no profile behind", () => {
+    expect.assertions(1);
+    const { own } = check(BROWSER.launches);
+    expect(readdirSync(own).toSorted()).toEqual(["chrome", "lock"]);
+  });
+  test("leaves no profile behind a launch that aborts", () => {
+    expect.assertions(1);
+    const { own } = check(BROWSER.singleton);
+    expect(readdirSync(own).toSorted()).toEqual(["chrome", "lock"]);
+  });
+});
+
+describe("chrome_pick", () => {
+  let dir = "";
+  beforeAll(() => {
+    dir = mkdtempSync(`${tmpdir()}/cloud-test-`);
+  });
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  /**
+   * chrome_pick of a fake full Chrome running `full`, with an installer that puts a fake shell
+   * running `shell` in place (or fails, when undefined): its stdout (its directory as <run>) and
+   * exit code, and whether the shell is in place after.
+   */
+  const pick = (full: string, shell?: string): { out: string; installed: boolean } => {
+    const own = mkdtempSync(`${dir}/run-`);
+    writeFileSync(`${own}/chrome`, full);
+    chmodSync(`${own}/chrome`, 0o755);
+    if (shell !== undefined) {
+      writeFileSync(`${own}/shell.src`, shell);
+      chmodSync(`${own}/shell.src`, 0o755);
+    }
+    const out = bash(
+      'put() { cp "$1" "$2"; }; chrome_pick "$2" "$3" "$4" "$5" put "$1" "$3"; echo "exit $?"',
+      [`${own}/shell.src`, `${own}/chrome`, `${own}/chrome-headless-shell`, own, `${own}/lock`],
+      {},
+    );
+    return {
+      out: out.replaceAll(own, "<run>"),
+      installed: existsSync(`${own}/chrome-headless-shell`),
+    };
+  };
+
+  test("keeps a Chrome that launches", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.launches, BROWSER.launches).out).toBe(
+      "Chromium launches: <run>/chrome\nexit 1\n",
+    );
+  });
+  test("installs no headless shell for a Chrome that launches", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.launches, BROWSER.launches).installed).toBe(false);
+  });
+  test("picks the headless shell where full Chrome aborts in its ProcessSingleton", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.singleton, BROWSER.launches).out).toBe(
+      [
+        `full Chrome aborts at launch in its ProcessSingleton: <run>/chrome: exit 134: ${SINGLETON}`,
+        "Chrome's headless shell launches: <run>/chrome-headless-shell (Google Chrome for Testing 159.0.8154.6)",
+        "exit 0",
+        "",
+      ].join("\n"),
+    );
+  });
+  test("keeps a Chrome that fails for another reason", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.other, BROWSER.launches).out).toBe(
+      "Chromium fails a headless launch (the smoke run shows the tool's): <run>/chrome: exit 3: last\nexit 1\n",
+    );
+  });
+  test("keeps a Chrome that aborts with another FATAL line", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.fatal, BROWSER.launches)).toEqual({
+      out: "Chromium fails a headless launch (the smoke run shows the tool's): <run>/chrome: exit 134: [9:9:1128/081913.500104:FATAL:content/browser/gpu/gpu_process_host.cc:1001] GPU process died\nexit 1\n",
+      installed: false,
+    });
+  });
+  test("installs no headless shell for a Chrome that fails for another reason", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.other, BROWSER.launches).installed).toBe(false);
+  });
+  test("keeps full Chrome when the headless shell cannot be installed", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.singleton).out.split("\n").slice(-3)).toEqual([
+      "Chrome's headless shell: not installed",
+      "exit 1",
+      "",
+    ]);
+  });
+  test("keeps full Chrome when the headless shell fails a launch too", () => {
+    expect.assertions(1);
+    expect(pick(BROWSER.singleton, BROWSER.other).out.split("\n").slice(-3)).toEqual([
+      "Chrome's headless shell fails a launch too: <run>/chrome-headless-shell: exit 3: last",
+      "exit 1",
+      "",
+    ]);
   });
 });
 

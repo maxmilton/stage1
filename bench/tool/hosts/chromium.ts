@@ -8,6 +8,7 @@
 // oxlint-disable node/no-sync -- one-off reads when an arm is checked
 
 import { readFileSync, realpathSync } from "node:fs";
+import { basename } from "node:path";
 import { type Browser, chromium, type Page } from "@playwright/test";
 import { HOST_ENV } from "../config.ts";
 import { clientCore, targetOf } from "./browsers.ts";
@@ -108,15 +109,23 @@ const real = (path: string): string => {
 };
 
 /**
+ * Chrome's headless shell (Chrome for Testing's `chrome-headless-shell`, Playwright's
+ * chromium-headless-shell), by its real path's file name: its `--version` prints the full build's
+ * line, so the version gate marks it by name (checks.ts `identity`).
+ */
+export const isShell = (exe: string): boolean => basename(real(exe)) === "chrome-headless-shell";
+
+/**
  * A chrome arm's notes when CHROMIUM=<exe> (`chosen`) is another build than Playwright's own
  * (`own`, by real path; `pinned`: its version): the version gate and `compare` key on the version
- * alone, so the records compare only with records of this build.
+ * alone, so the records compare only with records of this build. The headless shell's says how it
+ * differs (bench/README.md "Chrome's headless shell").
  */
 export const overrideNotes = (chosen: string | undefined, own: string, pinned: string): string[] =>
   chosen === undefined || chosen === "" || real(chosen) === real(own)
     ? []
     : [
-        `CHROMIUM=${chosen}: not Playwright's pinned build (Chromium ${pinned}): compare only with records of this build`,
+        `CHROMIUM=${chosen}: not Playwright's pinned build (Chromium ${pinned})${isShell(chosen) ? ": Chrome's headless shell (no field-trial testing config, one renderer per page)" : ""}: compare only with records of this build`,
       ];
 
 /** `overrideNotes` for this process's CHROMIUM and the client's Playwright. */

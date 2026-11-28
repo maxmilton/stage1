@@ -56,6 +56,7 @@ import {
   chromiumNotes,
   chromiumPath,
   evaluateIn,
+  isShell,
   launchChrome,
   launchText,
   tierLines,
@@ -123,7 +124,7 @@ export const playwrightVersion = (): string => {
 
 /**
  * The engine's full version and executable; Firefox and WebKit: of the path selected now, which the
- * run's timed browser uses too.
+ * run's timed browser uses too; Chrome's headless shell: marked `headless shell`.
  */
 const identity = async (
   engine: Engine,
@@ -145,7 +146,11 @@ const identity = async (
       exe: realpathSync(node),
     };
   const exe = chromiumPath();
-  return { version: `${spawnText([exe, "--version"])} (Playwright ${playwrightVersion()})`, exe };
+  const shell = isShell(exe) ? " headless shell" : "";
+  return {
+    version: `${spawnText([exe, "--version"])}${shell} (Playwright ${playwrightVersion()})`,
+    exe,
+  };
 };
 
 /** The cache file of an engine's check: <engine>-<numeric version>-<hash>.json. */

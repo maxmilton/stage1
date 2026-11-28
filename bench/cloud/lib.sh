@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # What run.sh (and facts.sh) source (bench/cloud/README.md), apart so that bench/tool/cloud.test.ts
 # can run it: the tarball's secret filter, the fallback engine set a refusal names, the downloads
-# from npm (their integrity; node's bin/node against the kit's pin), the newest local Chrome, and
+# from npm (their integrity; node's bin/node against the kit's pin) and of Chrome for Testing, the
+# newest local Chrome, a launch of Chrome and the headless shell where full Chrome aborts in it, and
 # whether a directory takes a file.
 
 # Values of secret-like variables (and a proxy URL's user info), one per line, that no packed file
@@ -75,6 +76,43 @@ npm_node() {
   chmod +x "$tmp/package/bin/node" && mv "$tmp/package/bin/node" "$5/bin/node" && rm -rf "$tmp"
 }
 
+# unpack <zip> <dir>: unzip, else python3 (its zipfile drops the mode bits: set them again)
+unpack() {
+  if command -v unzip >/dev/null 2>&1; then unzip -q "$1" -d "$2"; return; fi
+  command -v python3 >/dev/null 2>&1 || { echo "neither unzip nor python3"; return 1; }
+  python3 -I -c 'import os, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    for info in z.infolist():
+        mode = info.external_attr >> 16
+        path = z.extract(info, sys.argv[2])
+        if mode & 0o111: os.chmod(path, mode & 0o777)' "$1" "$2"
+}
+
+# cft_zip <url> <dir> <executable> <lock>: a Chrome for Testing zip into <dir> as Playwright installs
+# a browser (<dir>/<executable>, then its INSTALLATION_COMPLETE marker), unpacked under the shared
+# lock <lock> (>> leaves the file as it is) in a temporary directory beside <dir>, removed after; an
+# incomplete <dir> (no marker) is replaced. On failure, why on stdout (curl's message included)
+cft_zip() {
+  local url=$1 dir=$2 exe=$3 tmp err
+  tmp=$(dirname "$dir")/.stage1-dl-$(basename "$dir")
+  if [ -e "$dir" ]; then
+    [ -e "$dir/INSTALLATION_COMPLETE" ] && { echo "$dir is complete but has no $exe"; return 1; }
+    rm -rf "$dir"
+  fi
+  if ! rm -rf "$tmp" || ! mkdir -p "$tmp"; then echo "cannot write $tmp"; return 1; fi
+  if ! err=$(fetch 900 "$tmp/chrome.zip" "$url" 2>&1); then
+    echo "$url: $err"
+    rm -rf "$tmp"
+    return 1
+  fi
+  if ! err=$( (flock -w 1200 9 && unpack "$tmp/chrome.zip" "$tmp/x") 9>>"$4" 2>&1) || [ ! -x "$tmp/x/$exe" ]; then
+    echo "$url: no $exe unpacked${err:+: $(tail -n1 <<<"$err")}"
+    rm -rf "$tmp"
+    return 1
+  fi
+  mv "$tmp/x" "$dir" && touch "$dir/INSTALLATION_COMPLETE" && rm -rf "$tmp"
+}
+
 # newest_chrome <executable>…: the newest that answers --version (the first of equal versions), as
 # "<version> <executable>"; nothing when none does
 newest_chrome() {
@@ -87,6 +125,47 @@ newest_chrome() {
     fi
   done
   [ -n "$best" ] && printf '%s %s\n' "$top" "$best"
+}
+
+# launch_check <executable> <dir> <lock>: a headless launch that dumps about:blank's DOM (30 s at
+# most, under the shared lock <lock>, a fresh profile in a temporary directory under <dir>, removed
+# after): nothing on stdout when it does; else why, "exit <code>: " and its stderr's first FATAL
+# line (else its last line), and exit 1
+launch_check() {
+  local tmp rc line
+  tmp=$(mktemp -d -p "$2" .stage1-launch.XXXXXX) || { echo "cannot write $2"; return 1; }
+  # ulimit -c 0: an abort (the ProcessSingleton's) would dump core, maybe into the working directory
+  (ulimit -c 0 && flock -w 1200 9 && timeout -k 5 30 "$1" --headless --no-sandbox --disable-gpu \
+    --user-data-dir="$tmp/profile" --dump-dom about:blank 9>&- >"$tmp/out" 2>"$tmp/err") 9>>"$3"
+  rc=$?
+  if [ "$rc" = 0 ] && grep -q '<html' "$tmp/out"; then rm -rf "$tmp"; return 0; fi
+  line=$(grep -m1 ':FATAL:' "$tmp/err" 2>/dev/null || tail -n1 "$tmp/err" 2>/dev/null)
+  rm -rf "$tmp"
+  printf 'exit %s: %s\n' "$rc" "${line:-no stderr}" | cut -c1-300
+  return 1
+}
+
+# chrome_pick <executable> <shell> <dir> <lock> <install…>: whether the chrome arms launch Chrome's
+# headless shell <shell> instead of <executable>: yes (exit 0) when a launch of <executable>
+# (`launch_check`) aborts in Chrome's ProcessSingleton, which every full Chrome on Linux sets up
+# first through an AF_UNIX socket() (one a sandbox can deny: a Codex task's), and <shell>, which has
+# none, launches once `<install…>` has put it in place (it may find it there); else no (exit 1).
+# What it found on stdout, a line per step, for the log
+chrome_pick() {
+  local exe=$1 shell=$2 dir=$3 lock=$4 why
+  shift 4
+  if why=$(launch_check "$exe" "$dir" "$lock"); then echo "Chromium launches: $exe"; return 1; fi
+  if [[ $why != *process_singleton_posix.cc* ]]; then
+    echo "Chromium fails a headless launch (the smoke run shows the tool's): $exe: $why"
+    return 1
+  fi
+  echo "full Chrome aborts at launch in its ProcessSingleton: $exe: $why"
+  "$@" || { echo "Chrome's headless shell: not installed"; return 1; }
+  if ! why=$(launch_check "$shell" "$dir" "$lock"); then
+    echo "Chrome's headless shell fails a launch too: $shell: $why"
+    return 1
+  fi
+  echo "Chrome's headless shell launches: $shell ($(timeout 10 "$shell" --version 2>/dev/null | head -n1 | sed 's/ *$//'))"
 }
 
 # writable <path>: "yes" when this user can create a file in it, or in its nearest existing parent,

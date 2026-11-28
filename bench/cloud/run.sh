@@ -2,7 +2,8 @@
 # The cloud kit's runner (bench/cloud/README.md). From the checkout it sits in, on a small machine
 # (a Claude Code cloud session, a CI runner, a small VM): the runtimes at the repo's pins (node from
 # npm where nodejs.org is blocked), the packages, Playwright's Chromium (else the newest Chrome
-# already here), then bench/tool's env, engines, a smoke run and plan, and one timed A/B (store:
+# already here; where it aborts at launch in its ProcessSingleton, Chrome's headless shell at the
+# pin), then bench/tool's env, engines, a smoke run and plan, and one timed A/B (store:
 # signals against klass, with its A/A twin) that fills the given minutes; last, a tarball of the
 # records and logs under bench/records/. Writes only under the checkout,
 # ~/.cache/stage1-bench and Playwright's browser cache, besides the installers' temporary files and
@@ -34,9 +35,9 @@
 #      (when it fails with the chrome arms, it runs once more with bun and node only)
 #   Every exit after the start (1, 3, 4 included, and a SIGTERM's) writes the tarball; the log's
 #   last line is "run.sh ends: …". Each download takes at most about twice its time limit (a retry
-#   only within it): 63 min for bun, node (nodejs.org, then npm) and Chrome for Testing at worst,
-#   besides Playwright's own download (15 min), the installs (10 min each), the lock's waits and the
-#   timed run.
+#   only within it): 93 min for bun, node (nodejs.org, then npm) and Chrome for Testing's two zips
+#   at worst, besides Playwright's own downloads (15 min each), the installs (10 min each), the
+#   launch checks (30 s each), the lock's waits and the timed run.
 set -uo pipefail
 
 KIT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -100,11 +101,15 @@ run.sh --dry-run: name $NAME, timed budget $MINUTES min, from $ROOT
     the pinned bun checks its subreaper and another process's CPU clock (bench/tool/tree.ts)
  4. packages, under the shared lock: bun install --frozen-lockfile (the root, then bench/), its
     package cache in $BUN_CACHE
- 5. Chromium at Playwright's pin in $PWDIR: present (or CHROMIUM set), else
+ 5. Chromium at Playwright's pin in $PWDIR: present (or CHROMIUM set: no more of this step), else
     Playwright's download when cdn.playwright.dev answers, else the same Chrome for Testing build from
     storage.googleapis.com (unpacked by unzip, else python3); else the newest Chrome here (a
     complete chromium-* in $PWDIR, CHROME_PATH, /usr/bin/google-chrome) through
-    CHROMIUM, not Playwright's build (compare only with records of that build); with none, bun,node
+    CHROMIUM, not Playwright's build (compare only with records of that build); with none, bun,node.
+    Then a headless launch of it (--dump-dom about:blank); when that aborts in Chrome's
+    ProcessSingleton (an AF_UNIX socket() denied), Chrome's headless shell at the pin
+    (chromium_headless_shell-<revision>, from the same sources), launched the same way, through
+    CHROMIUM (compare only with records of that build)
  6. $(cmd_env)
  7. $(cmd_engines)
  8. $(cmd_smoke "$NAME-smoke"); when it fails, once more with bun,node (--name=$NAME-smoke2)
@@ -278,57 +283,54 @@ read -r REV VER CORE < <(cd bench/tool && bun -e '
   const pin = require(`${dir}/browsers.json`).browsers.find((b) => b.name === "chromium");
   console.log(pin.revision, pin.browserVersion, dir);')
 [ -n "${CORE:-}" ] || die 4 "cannot read Playwright's Chromium pin (browsers.json)"
-EXE=$PWDIR/chromium-$REV/chrome-linux$([ "$ARCH" = arm64 ] && printf -- -arm64 || printf 64)/chrome
+PLAT=linux$([ "$ARCH" = arm64 ] && printf -- -arm64 || printf 64)
+EXE=$PWDIR/chromium-$REV/chrome-$PLAT/chrome
+# Chrome's headless shell at the same pin, for where full Chrome aborts at launch (below)
+SHELL_DIR=$PWDIR/chromium_headless_shell-$REV
+SHELL_EXE=$SHELL_DIR/chrome-headless-shell-$PLAT/chrome-headless-shell
 # installed as Playwright checks it: the executable and the directory's completion marker
 chromium_ok() { [ -x "$EXE" ] && [ -e "$PWDIR/chromium-$REV/INSTALLATION_COMPLETE" ]; }
-CFT=https://storage.googleapis.com/chrome-for-testing-public/$VER/linux64/chrome-linux64.zip
-# unzip <zip> <dir>, else python3 (its zipfile drops the mode bits: set them again)
-unpack() {
-  if has unzip; then unzip -q "$1" -d "$2"; return; fi
-  has python3 || { log "neither unzip nor python3: cannot unpack Chrome for Testing"; return 1; }
-  python3 -I -c 'import os, sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z:
-    for info in z.infolist():
-        mode = info.external_attr >> 16
-        path = z.extract(info, sys.argv[2])
-        if mode & 0o111: os.chmod(path, mode & 0o777)' "$1" "$2"
-}
-# Chrome for Testing as Playwright installs it (its CDN redirects to this same file, 2026-11-28);
-# a failure logs why and leaves no temporary directory
+# shellcheck disable=SC2329 # install_shell's
+shell_ok() { [ -x "$SHELL_EXE" ] && [ -e "$SHELL_DIR/INSTALLATION_COMPLETE" ]; }
+# Chrome for Testing as Playwright installs it (its CDN redirects to the same files, 2026-11-28)
+CFT=https://storage.googleapis.com/chrome-for-testing-public/$VER/linux64
+# cdn_ok <zip>: Playwright's CDN answers for it
+cdn_ok() { curl -fsSIL --max-time 10 -o /dev/null "https://cdn.playwright.dev/builds/cft/$VER/linux64/$1" 2>/dev/null; }
+# cft <zip name> <dir> <executable>: that zip from storage.googleapis.com; on failure, why on stdout
 cft() {
-  local dir=$PWDIR/chromium-$REV tmp=$PWDIR/.stage1-cft-$REV err
-  [ "$ARCH" = x64 ] || { log "no Chrome for Testing build for $ARCH"; return 1; }
-  if [ -e "$dir" ]; then
-    [ -e "$dir/INSTALLATION_COMPLETE" ] && { log "$dir is complete but has no chrome-linux64/chrome"; return 1; }
-    rm -rf "$dir" # an incomplete download (no marker)
-  fi
-  rm -rf "$tmp" && mkdir -p "$tmp" || return 1
-  if ! err=$(fetch 900 "$tmp/chrome.zip" "$CFT" 2>&1); then
-    log "Chrome for Testing: $CFT: $err"
-    rm -rf "$tmp"
-    return 1
-  fi
-  # under the shared lock, as `locked` (>> leaves the file as it is)
-  if ! (flock -w 1200 9 && unpack "$tmp/chrome.zip" "$tmp/x") 9>>"$LOCK" || ! [ -x "$tmp/x/chrome-linux64/chrome" ]; then
-    log "Chrome for Testing: not unpacked"
-    rm -rf "$tmp"
-    return 1
-  fi
-  mv "$tmp/x" "$dir" && touch "$dir/INSTALLATION_COMPLETE" && rm -rf "$tmp"
+  [ "$ARCH" = x64 ] || { echo "no Chrome for Testing build for $ARCH"; return 1; }
+  cft_zip "$CFT/$1.zip" "$2" "$1/$3" "$LOCK"
 }
-if [ -n "${CHROMIUM:-}" ]; then
+# The headless shell for `chrome_pick`, like the full build: Playwright's download (its output to
+# chromium.log), else Chrome for Testing's zip; what it did on stdout (chrome_pick's go to the log)
+# shellcheck disable=SC2329 # chrome_pick's installer
+install_shell() {
+  local why
+  shell_ok && return
+  if cdn_ok chrome-headless-shell-linux64.zip; then
+    echo "Chrome's headless shell $VER: Playwright's download"
+    locked timeout 900 bun "$CORE/cli.js" install --only-shell --no-remove chromium >>"$OUT/chromium.log" 2>&1 \
+      || echo "Playwright's download failed"
+  fi
+  shell_ok && return
+  echo "Chrome's headless shell $VER: Chrome for Testing from storage.googleapis.com"
+  why=$(cft chrome-headless-shell-linux64 "$SHELL_DIR" chrome-headless-shell) \
+    || { echo "Chrome for Testing failed: $why"; return 1; }
+}
+OWN_CHROMIUM=${CHROMIUM:-}
+if [ -n "$OWN_CHROMIUM" ]; then
   log "CHROMIUM is set: the chrome arms launch it, not Playwright's build $VER (compare only with records of the same build)"
 elif chromium_ok; then
   log "Chromium $VER (revision $REV) present"
 else
-  if curl -fsSIL --max-time 10 -o /dev/null "https://cdn.playwright.dev/builds/cft/$VER/linux64/chrome-linux64.zip" 2>/dev/null; then
+  if cdn_ok chrome-linux64.zip; then
     log "Chromium $VER: Playwright's download"
     # --no-remove: no other checkout's browsers deleted as unused
     locked timeout 900 bun "$CORE/cli.js" install --no-shell --no-remove chromium >>"$OUT/chromium.log" 2>&1 || log "Playwright's download failed"
   fi
   if ! chromium_ok; then
     log "Chromium $VER: Chrome for Testing from storage.googleapis.com"
-    cft >>"$OUT/chromium.log" 2>&1 || log "Chrome for Testing failed: $OUT/chromium.log"
+    why=$(cft chrome-linux64 "$PWDIR/chromium-$REV" chrome) || log "Chrome for Testing failed: $why"
   fi
   # else the newest Chrome already here: another complete Playwright build, CHROME_PATH, google-chrome
   local_chromes=()
@@ -340,6 +342,15 @@ else
     export CHROMIUM=$LOCAL_EXE
     log "no Chromium $VER (Playwright's pin): the chrome arms launch the newest Chrome here, $LOCAL_EXE ($LOCAL_VER), through CHROMIUM: not Playwright's pinned build: compare only with records of this build"
   else ENGINES=bun,node && log "no Chromium: engines $ENGINES"; fi
+fi
+# A headless launch of that Chrome; where it aborts in its ProcessSingleton (a sandbox that denies
+# AF_UNIX socket(), as a Codex task's does), Chrome's headless shell at the pin (lib.sh chrome_pick)
+if [ -z "$OWN_CHROMIUM" ] && [[ $ENGINES == *chrome* ]]; then
+  chrome_pick "${CHROMIUM:-$EXE}" "$SHELL_EXE" "$ROOT/$OUT" "$LOCK" install_shell | while IFS= read -r line; do log "$line"; done
+  if [ "${PIPESTATUS[0]}" = 0 ]; then
+    export CHROMIUM=$SHELL_EXE
+    log "the chrome arms launch Chrome's headless shell through CHROMIUM: not Playwright's pinned build (Chromium $VER): compare only with records of this build (bench/README.md \"Chrome's headless shell\")"
+  fi
 fi
 
 # ── 6-9. the machine, the version gate, a smoke run, the plan ──
