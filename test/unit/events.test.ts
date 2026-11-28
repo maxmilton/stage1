@@ -1,17 +1,27 @@
 import { afterEach, describe, expect, expectTypeOf, mock, onTestFinished, test } from "bun:test";
 import { cleanup, render } from "@maxmilton/test-utils/dom";
+import { lease } from "../../src/composables/lease.ts";
 import {
   handleClick,
+  listen,
   ONCLICK,
   removeSyntheticClick,
   setupSyntheticClick,
 } from "../../src/events.ts";
+import type { h } from "../../src/runtime.ts";
+import { defer, dispose, effect, get, scope, set, signal } from "../../src/signal.ts";
 
 declare global {
   interface HTMLElement {
     /** `stage1` synthetic click event handler. */
     // oxlint-disable-next-line typescript/no-invalid-void-type
     [ONCLICK]?: (event: Event) => false | void | Promise<void>;
+  }
+  interface HTMLElementEventMap {
+    "test:html": CustomEvent<{ id: number }>;
+  }
+  interface ElementEventMap {
+    "test:element": CustomEvent<string>;
   }
 }
 
@@ -348,6 +358,342 @@ describe("removeSyntheticClick", () => {
       removeSyntheticClick();
       button.click();
       expect(handler).not.toHaveBeenCalled();
+    });
+  });
+});
+
+// Targets are Bun's own EventTarget: happy-dom removes a listener whatever its capture.
+describe("listen", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(listen).not.toBeAny();
+    expectTypeOf(listen).toBeFunction();
+    expectTypeOf(listen).returns.not.toBeAny();
+    expectTypeOf(listen).returns.toEqualTypeOf<() => void>();
+    expectTypeOf(listen<EventTarget, "x">).parameters.toEqualTypeOf<
+      [
+        target: EventTarget,
+        type: "x",
+        handler: (this: EventTarget, event: Event) => void,
+        options?: AddEventListenerOptions | boolean | undefined,
+      ]
+    >();
+    // The map's names complete
+    expectTypeOf<Parameters<typeof listen<HTMLElement, "x">>[1]>().toEqualTypeOf<
+      "x" | keyof HTMLElementEventMap
+    >();
+    expectTypeOf(
+      ({
+        win,
+        doc,
+        element,
+        video,
+        body,
+        svg,
+        math,
+        made,
+        socket,
+        query,
+        source,
+        target,
+        name,
+        missing,
+      }: {
+        win: Window & typeof globalThis;
+        doc: Document;
+        element: HTMLElement;
+        video: HTMLVideoElement;
+        body: HTMLBodyElement;
+        svg: SVGElement;
+        math: MathMLElement;
+        made: ReturnType<typeof h<Element>>;
+        socket: WebSocket;
+        query: MediaQueryList;
+        source: EventSource;
+        target: EventTarget;
+        name: string;
+        missing: HTMLElement | null;
+      }) => {
+        listen(element, "click", (event) => {
+          expectTypeOf(event).toEqualTypeOf<PointerEvent>();
+        });
+        // From the event map: names with no on* property, which would hide a missing row
+        listen(win, "focusin", (event) => {
+          expectTypeOf(event).toEqualTypeOf<FocusEvent>();
+        });
+        listen(doc, "compositionend", (event) => {
+          expectTypeOf(event).toEqualTypeOf<CompositionEvent>();
+        });
+        listen(element, "focusin", (event) => {
+          expectTypeOf(event).toEqualTypeOf<FocusEvent>();
+        });
+        listen(svg, "focusin", (event) => {
+          expectTypeOf(event).toEqualTypeOf<FocusEvent>();
+        });
+        // From its on* property
+        listen(video, "encrypted", (event) => {
+          expectTypeOf(event).toEqualTypeOf<MediaEncryptedEvent>();
+        });
+        listen(body, "storage", (event) => {
+          expectTypeOf(event).toEqualTypeOf<StorageEvent>();
+        });
+        listen(socket, "close", (event) => {
+          expectTypeOf(event).toEqualTypeOf<CloseEvent>();
+        });
+        listen(query, "change", (event) => {
+          expectTypeOf(event).toEqualTypeOf<MediaQueryListEvent>();
+        });
+        // Otherwise an Event
+        listen(target, "click", (event) => {
+          expectTypeOf(event).toEqualTypeOf<Event>();
+        });
+        listen(element, "unknown", (event) => {
+          expectTypeOf(event).toEqualTypeOf<Event>();
+        });
+        listen(element, name, (event) => {
+          expectTypeOf(event).toEqualTypeOf<Event>();
+        });
+        // Augmented maps
+        listen(video, "test:html", (event) => {
+          expectTypeOf(event).toEqualTypeOf<CustomEvent<{ id: number }>>();
+        });
+        listen(made, "test:element", (event) => {
+          expectTypeOf(event).toEqualTypeOf<CustomEvent<string>>();
+        });
+        listen(math, "test:element", (event) => {
+          expectTypeOf(event).toEqualTypeOf<CustomEvent<string>>();
+        });
+        listen(element, "click", function handler() {
+          expectTypeOf(this).toEqualTypeOf<HTMLElement>();
+        });
+        // A handler may declare a narrower event
+        listen(target, "custom", (_event: CustomEvent<number>) => {});
+        listen(source, "named", (_event: MessageEvent<string>) => {});
+        // @ts-expect-error - a click is not a KeyboardEvent
+        listen(element, "click", (_event: KeyboardEvent) => {});
+        // @ts-expect-error - the target may be null
+        listen(missing, "click", () => {});
+        // @ts-expect-error - a handler is a function
+        listen(element, "click", { handleEvent() {} });
+      },
+    ).toBeFunction();
+  });
+
+  test("is a function", () => {
+    expect.assertions(2);
+    expect(listen).toBeFunction();
+    expect(listen).not.toBeClass();
+  });
+
+  test("expects 4 parameters", () => {
+    expect.assertions(1);
+    expect(listen).toHaveParameters(4, 0);
+  });
+
+  test("calls the handler with the event", () => {
+    expect.assertions(1);
+    const target = new EventTarget();
+    const seen: Event[] = [];
+    listen(target, "ping", (event) => {
+      seen.push(event);
+    });
+    const event = new Event("ping");
+    target.dispatchEvent(event);
+    expect(seen).toEqual([event]);
+  });
+
+  test("calls the handler with the target as this", () => {
+    expect.assertions(1);
+    const target = new EventTarget();
+    let self: unknown;
+    listen(target, "ping", function handler() {
+      // oxlint-disable-next-line typescript/no-this-alias unicorn/no-this-assignment
+      self = this;
+    });
+    target.dispatchEvent(new Event("ping"));
+    expect(self).toBe(target);
+  });
+
+  test("does not call the handler for another type", () => {
+    expect.assertions(1);
+    const target = new EventTarget();
+    const handler = mock(() => {});
+    listen(target, "ping", handler);
+    target.dispatchEvent(new Event("pong"));
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  describe("options", () => {
+    test("once calls the handler for the first event only", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      listen(target, "ping", handler, { once: true });
+      target.dispatchEvent(new Event("ping"));
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test("signal removes the listener when it aborts", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const controller = new AbortController();
+      listen(target, "ping", handler, { signal: controller.signal });
+      controller.abort();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("cleanup", () => {
+    test("removes the listener", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const off = listen(target, "ping", handler);
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ["true", true],
+      ["{ capture: true }", { capture: true }],
+    ])("removes a listener added with %s", (_, options) => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const off = listen(target, "ping", handler, options);
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    test("keeps the same handler's listener of the other capture", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const off = listen(target, "ping", handler);
+      listen(target, "ping", handler, true);
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test("keeps another handler's listener", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const off = listen(target, "ping", () => {});
+      listen(target, "ping", handler);
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test("stops a later listener of the event being dispatched", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      let off = (): void => {};
+      listen(target, "ping", () => {
+        off();
+      });
+      off = listen(target, "ping", handler);
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    test("accepted tradeoff: one call's cleanup removes a listener two calls share", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const off = listen(target, "ping", handler);
+      listen(target, "ping", handler);
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    test("accepted tradeoff: a second call removes a later registration", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const off = listen(target, "ping", handler);
+      off();
+      listen(target, "ping", handler);
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    test("accepted tradeoff: misses the listener when options.capture has changed", () => {
+      expect.assertions(1);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const options = { capture: true };
+      const off = listen(target, "ping", handler, options);
+      options.capture = false;
+      off();
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("with owners", () => {
+    test("deferred, stays until the owner is disposed", () => {
+      expect.assertions(2);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const root = scope(() => {
+        defer(listen(target, "ping", handler));
+      });
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+      dispose(root);
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test("returned from a scope, stays until the scope is disposed", () => {
+      expect.assertions(2);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const root = scope(() => listen(target, "ping", handler));
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+      dispose(root);
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test("returned from an effect, stays until its next run", () => {
+      expect.assertions(2);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const open = signal(true);
+      effect(() => (get(open) ? listen(target, "ping", handler) : undefined));
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+      set(open, false);
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+
+    test("returned from a lease, stays until its last release", () => {
+      expect.assertions(2);
+      const target = new EventTarget();
+      const handler = mock(() => {});
+      const acquire = lease(() => listen(target, "ping", handler));
+      const first = scope(acquire);
+      const second = scope(acquire);
+      dispose(first);
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
+      dispose(second);
+      target.dispatchEvent(new Event("ping"));
+      expect(handler).toHaveBeenCalledTimes(1);
     });
   });
 });

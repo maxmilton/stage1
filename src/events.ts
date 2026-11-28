@@ -29,3 +29,70 @@ export const removeSyntheticClick = (): void => {
   // oxlint-disable-next-line typescript/strict-void-return
   document.removeEventListener("click", handleClick);
 };
+
+/** The event map of a common target. Augment one of these maps to type a custom event's name. */
+// prettier-ignore
+type EventMap<T> =
+  T extends Window ? WindowEventMap :
+  T extends Document ? DocumentEventMap :
+  T extends HTMLElement ? HTMLElementEventMap :
+  T extends SVGElement ? SVGElementEventMap :
+  T extends Element ? ElementEventMap :
+  unknown;
+
+/** The event `T` dispatches as `K`: from its event map, or else from its `on${K}` property. */
+type EventOf<T, K extends string> = K extends keyof EventMap<T>
+  ? EventMap<T>[K]
+  : `on${K}` extends keyof T
+    ? NonNullable<T[`on${K}`]> extends (event: infer Ev, ...args: never[]) => unknown
+      ? Ev extends Event
+        ? Ev
+        : Event
+      : Event
+    : Event;
+
+/** A method, so that its parameters are bivariant: a handler may declare a narrower event. */
+interface Handler<T, Ev> {
+  // oxlint-disable-next-line typescript/method-signature-style
+  handle(this: T, event: Ev): void;
+}
+
+/**
+ * Adds an event listener and returns its cleanup, for a target that outlives the code listening to
+ * it (a window, document, media query, or socket). Give the cleanup to an owner:
+ *
+ * ```ts
+ * defer(listen(window, "resize", layout)); // not defer(() => listen(…)): that listens on disposal
+ * effect(() => (get(open) ? listen(document, "keydown", onKey) : undefined));
+ * const acquire = lease(() => listen(query, "change", update));
+ * ```
+ *
+ * It is `addEventListener` and `removeEventListener`, with their semantics:
+ *
+ * - The same target, type, handler, and capture is one registration: the first cleanup removes it for
+ *   every caller. Pass each caller's own closure, or share one listener with `lease`.
+ * - A cleanup removes what matches when it is called, a later registration included. Call it once.
+ * - Do not change `options.capture` after the call: the cleanup reads it again.
+ * - The handler is not batched, and has the owner and tracker of the code that dispatches the event
+ *   (none, for the browser's own).
+ *
+ * To type a custom event, declare it on the handler's parameter, or for every handler:
+ *
+ * ```ts
+ * declare global {
+ *   interface HTMLElementEventMap {
+ *     "app:ready": CustomEvent<{ id: number }>;
+ *   }
+ * }
+ * ```
+ */
+export const listen = <T extends EventTarget, K extends string>(
+  target: T,
+  type: K | (keyof EventMap<T> & string),
+  handler: Handler<T, EventOf<T, K>>["handle"],
+  options?: AddEventListenerOptions | boolean,
+): (() => void) => {
+  target.addEventListener(type, handler as EventListener, options);
+  // oxlint-disable-next-line typescript/no-confusing-void-expression
+  return () => target.removeEventListener(type, handler as EventListener, options);
+};

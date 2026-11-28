@@ -7,7 +7,18 @@
 //   const input = form.appendChild(document.createElement("input"));
 //   const v = Validate(input, (text) => (text.length < 3 ? "at least 3 characters" : ""), 300);
 //   dispose(v);
-import { defer, effect, get, type Scope, scope, set, signal, task, TaskStatus } from "stage1";
+import {
+  defer,
+  effect,
+  get,
+  listen,
+  type Scope,
+  scope,
+  set,
+  signal,
+  task,
+  TaskStatus,
+} from "stage1";
 
 export const Validate = (
   input: HTMLInputElement,
@@ -18,13 +29,11 @@ export const Validate = (
     const note = document.createElement("span");
     input.after(note);
     const text = signal(input.value);
-    const onInput = (): void => {
-      set(text, input.value);
-    };
-    input.addEventListener("input", onInput);
-    defer(() => {
-      input.removeEventListener("input", onInput);
-    });
+    defer(
+      listen(input, "input", () => {
+        set(text, input.value);
+      }),
+    );
     // The fallback "": no message until the first check lands
     const message = task(() => {
       const value = get(text);

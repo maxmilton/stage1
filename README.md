@@ -25,7 +25,7 @@ An app imports its signals from one of three tiers, each with its own core:
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
-All three export the same `list`, `mark` and `lease`. They import no signals: wire `list` and `mark` with the tier's `sub` (see "Shared resources" for `lease`).
+All three export the same `list`, `mark`, `lease`, and `listen`. They import no signals: wire `list` and `mark` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
 
 ```ts
 import { list, mark, set, signal, sub } from "stage1"; // or a lite tier: the same code
@@ -82,7 +82,7 @@ To dispose a root with `using` (`using app = scope(() => …)`: disposed when th
 Code that runs later (an event handler, a timer, a promise callback) runs with no owner, so a scope made there is a root. To make it the component's, keep `const parent = owner()` while the component's body runs and create inside `within(parent, fn)` later:
 
 ```ts
-import { defer, owner, scope, within } from "stage1";
+import { defer, listen, owner, scope, within } from "stage1";
 
 scope(() => {
   const parent = owner()!;
@@ -91,8 +91,7 @@ scope(() => {
       scope(() => mountDialog());
     });
   };
-  button.addEventListener("click", onClick);
-  defer(() => button.removeEventListener("click", onClick));
+  defer(listen(button, "click", onClick));
 });
 ```
 
@@ -128,6 +127,34 @@ sub(items, rows);
 ```
 
 A row that owns several things makes them in a scope of its own, `tr.s = scope(() => { … })`, and `drop` disposes `tr.s` (without that `drop` the scope lives until the sub is disposed, and nothing warns). Make row effects in `create`: what `update` makes belongs to the sub. On clear and replace the list calls `rows.forEach(drop)`, so write `drop` to use only its first parameter.
+
+### Events
+
+A listener on an element the component makes needs no cleanup, as it goes with the element: use `el.onclick = fn`, or `el[ONCLICK] = fn` for delegated clicks. For a target that outlives the code listening to it (a window, document, media query, or socket), `listen(target, type, handler, options?)` adds the listener and returns its cleanup, for an owner, an effect, or a lease:
+
+```ts
+import { defer, effect, get, lease, listen, scope, set, signal } from "stage1";
+
+const open = signal(false);
+const width = signal(innerWidth);
+
+scope(() => {
+  defer(listen(window, "online", sync)); // until the scope is disposed
+  effect(() =>
+    get(open) // only while open
+      ? listen(document, "keydown", (event) => {
+          if (event.key === "Escape") set(open, false);
+        })
+      : undefined,
+  );
+});
+
+const acquire = lease(() => listen(window, "resize", () => set(width, innerWidth))); // shared
+```
+
+- Write `defer(listen(…))`, not `defer(() => listen(…))`, which adds the listener on disposal.
+- It is `addEventListener` and `removeEventListener`, so the same target, type, handler, and capture is one registration, and the first cleanup removes it for every caller: two components that pass the same function go deaf together. Pass each its own closure, or share one listener with `lease`. Call a cleanup once, and do not change `options.capture` after the call.
+- The event's type comes from the target and the name. For a custom event (or an `EventSource`'s named one), declare it on the handler, `(event: CustomEvent<number>) => …`, or augment the target's map, such as `HTMLElementEventMap`.
 
 ### The lite tiers
 
@@ -310,15 +337,13 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
 `lease(start)` counts the holders of one resource: the returned `acquire` calls `start` when the count goes from 0 to 1, and `start` returns the cleanup that the release bringing it back to 0 calls. Every acquisition returns the same `release` and neither allocates; release each one exactly once (a development build throws on an extra release). The next acquisition after the last release starts a fresh generation. It needs no signals, so every tier exports it.
 
 ```ts
-import { defer, effect, get, lease, scope, set, signal } from "stage1";
+import { defer, effect, get, lease, listen, scope, set, signal } from "stage1";
 
 const dark = signal(false); // stable: it outlives the generations
 const acquire = lease(() => {
   const query = matchMedia("(prefers-color-scheme: dark)");
-  const onChange = () => set(dark, query.matches);
-  query.addEventListener("change", onChange);
   set(dark, query.matches);
-  return () => query.removeEventListener("change", onChange);
+  return listen(query, "change", (event) => set(dark, event.matches));
 });
 
 const panel = scope(() => {
