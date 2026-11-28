@@ -814,7 +814,7 @@ const aaRun = (drifts: Record<string, (round: number) => number>): RunRecord => 
 };
 
 /** Arms with walls (a smoke-sized record's) but no A/A σ: no A/A run and no fallback. */
-const noSigma = (): string => {
+const noSigma = (target = "geo:2%"): string => {
   const run = { ...aaRun({ firefox: () => 1, webkit: () => 1 }), results: {} };
   const input = {
     runs: [{ file: "store/fw.json", run }],
@@ -824,17 +824,18 @@ const noSigma = (): string => {
     groups: 1,
     pageEngines: 2,
   };
-  return planText(input, parseTarget("geo:1%"), 1200);
+  return planText(input, parseTarget(target), 1200);
 };
 
 /**
  * planText for `engines` (A/A records of 12 rounds, the twin `drift` off) whose columns each take
- * `seconds` a round.
+ * `seconds` a round, for `target`.
  */
 const slowPlan = (
   engines: string[],
   seconds: number,
   drift: (round: number) => number = () => 1.01,
+  target = "geo:2%",
 ): string => {
   const run = aaRun(Object.fromEntries(engines.map((engine) => [engine, drift])));
   const wall = Object.fromEntries(
@@ -851,7 +852,7 @@ const slowPlan = (
     groups: 1,
     pageEngines: 0,
   };
-  return planText(input, parseTarget("geo:1%"), 1200);
+  return planText(input, parseTarget(target), 1200);
 };
 
 describe("sigmaOf", () => {
@@ -864,6 +865,38 @@ describe("sigmaOf", () => {
     expect(sigmaOf([{ file: "store/blocks.json", run }], "bun", ".")?.from).toBe(
       "store A/A, built in",
     );
+  });
+});
+
+/** planText for bun (A/A within 1%) and node (A/A ±30%: no count reaches geo 2%), 1 s a round each. */
+const reachSplit = (): string => {
+  const run = aaRun({ bun: () => 1.01, node: (round) => (round % 2 === 0 ? 1.3 : 0.77) });
+  const wall = Object.fromEntries(
+    ["bun", "node"].map((engine) => [
+      engine,
+      { base: { read: 12_000 }, "base~aa": { read: 12_000 } },
+    ]),
+  );
+  const input = {
+    runs: [{ file: "store/aa.json", run: { ...run, wall } }],
+    columns: ["base", "base~aa"],
+    engines: ["bun", "node"],
+    cases: ".",
+    groups: 1,
+    pageEngines: 0,
+  };
+  return planText(input, parseTarget("geo:2%"), 1200);
+};
+
+describe("planText (an arm out of reach)", () => {
+  test("plans no rounds when one judged arm reaches the target and another cannot", () => {
+    expect.assertions(1);
+    expect(reachSplit()).toMatch(/: bun \d+, node none -> none up to 100 rounds/u);
+  });
+  // Regression: an arm out of reach dropped the smaller engine sets
+  test("still lists the smaller engine sets", () => {
+    expect.assertions(1);
+    expect(reachSplit()).toContain("smaller engine sets in this budget");
   });
 });
 
@@ -883,10 +916,10 @@ describe("planText", () => {
       groups: 1,
       pageEngines: 1,
     };
-    const text = planText(input, parseTarget("geo:1%"), 1200);
+    const text = planText(input, parseTarget("geo:2%"), 1200);
     expect(text).toMatch(/: bun (?<rounds>\d+) -> \k<rounds> rounds /u);
   });
-  test("counts the judged arms only toward the reach of *", () => {
+  test("gives *'s chance for the judged arms only", () => {
     expect.assertions(1);
     // As above: webkit's ±20% would reach 80% within no budget
     const run = aaRun({
@@ -901,19 +934,57 @@ describe("planText", () => {
       groups: 1,
       pageEngines: 1,
     };
-    // geo 2%: above the 1% floor, which * reaches about half the time at most
     expect(planText(input, parseTarget("geo:2%"), 1200)).toMatch(
-      /80% on every judged engine from \d+ rounds/u,
+      /catches geo 2% at \d+ rounds: bun \d+%$/mu,
     );
   });
   // Regression: an unknown σ counted as MIN_ROUNDS, and as reaching 80%
   test("leaves the rounds open for arms with no A/A σ", () => {
     expect.assertions(1);
-    expect(noSigma()).toMatch(/: firefox \?, webkit \? -> at least \d+ rounds minutes unknown /u);
+    expect(noSigma()).toMatch(
+      /: firefox \?, webkit \? -> at least 6 rounds minutes unknown \(no A\/A σ for firefox, webkit;/u,
+    );
   });
-  test("leaves the reach of * open for arms with no A/A σ", () => {
+  test("leaves the chance of * open for arms with no A/A σ", () => {
     expect.assertions(1);
-    expect(noSigma()).toContain("80% on every engine: unknown (no A/A σ for firefox, webkit)");
+    expect(noSigma()).toContain("catches geo 2% at 6 rounds: firefox ?, webkit ?");
+  });
+  test("plans no rounds for a target at the floor, and gives *'s chance at the most that fit", () => {
+    expect.assertions(3);
+    const text = slowPlan(["bun", "node"], 1, (round) => [1.01, 0.99][round % 2], "geo:1%");
+    expect(text).toContain(
+      ": bun none, node none -> none up to 100 rounds (at the 1% floor or under it, * marks a change at most about half the time) (the 20-min budget fits",
+    );
+    expect(text).toMatch(
+      /catches geo 1% at \d+ rounds, the most where it peaks that fit: bun \d+%, node \d+%$/mu,
+    );
+    // Nothing a smaller set or more rounds would reach
+    expect(text).not.toMatch(/unclean cells|smaller engine sets/u);
+  });
+  test("plans no rounds for a target at the floor on arms with no A/A σ either", () => {
+    expect.assertions(1);
+    expect(noSigma("geo:1%")).toContain(
+      ": firefox ?, webkit ? -> none up to 100 rounds (at the 1%",
+    );
+  });
+  test("plans the most rounds any judged arm needs", () => {
+    expect.assertions(1);
+    // σ 1.57% and 1.04%: a 2% geomean caught 80% of the time from 12 and from 6 rounds
+    const run = aaRun({
+      bun: (round) => [1.015, 0.985][round % 2],
+      node: (round) => [1.01, 0.99][round % 2],
+    });
+    const input = {
+      runs: [{ file: "store/aa.json", run }],
+      columns: ["base", "base~aa"],
+      engines: ["bun", "node"],
+      cases: ".",
+      groups: 1,
+      pageEngines: 0,
+    };
+    expect(planText(input, parseTarget("geo:2%"), 1200)).toContain(
+      ": bun 12, node 6 -> 12 rounds ",
+    );
   });
   // Regression: plan gave `*`'s power at 6 rounds when the budget fit fewer
   test("says no * is possible when the budget fits fewer than 6 rounds", () => {
@@ -928,20 +999,21 @@ describe("planText", () => {
     // bun and node: 320.4 s per round, 3 fit; bun alone: 160.4 s, 7 fit, so 6 (where * peaks)
     expect(slowPlan(["bun", "node"], 80)).toMatch(/^ {2}bun: 160\.4 s, 6 rounds: bun \d+%$/mu);
   });
-  // A run stops at its --rounds: 10 would be judged worse than 9
-  test("plans the next count where * peaks above the t interval's rounds", () => {
+  // Regression: a normal-model count planned 12 rounds for a cloud record's case 5%, where * caught
+  // it 62% of the time (80% from 20)
+  test("plans the rounds where * catches the target 80% of the time, as the reach line says", () => {
     expect.assertions(1);
-    // σ 0.97% needs 10 rounds for a 1% geomean
-    expect(slowPlan(["bun"], 1, (round) => [1.0093, 0.9907][round % 2])).toContain(
-      ": bun 10 -> 12 rounds (the next count where * peaks) ",
+    // σ 1.57%: a 2% geomean caught 51% of the time in 6 rounds, 75% in 9 and 88% in 12 (rulePower)
+    expect(slowPlan(["bun"], 1, (round) => [1.015, 0.985][round % 2])).toMatch(
+      /: bun 12 -> 12 rounds .*\n.*\n.*catches geo 2% at 12 rounds: bun 88%$/mu,
     );
   });
   test("plans the largest count where * peaks that fits, not the last round that fits", () => {
     expect.assertions(1);
-    // σ 2% needs 33 rounds; 0.4 + 2 × 70 s per round: 5.3 + (7 + 1.15) × 140.4 = 1150 ≤ 1200, so 8
-    // fit, and 6 run (Regression: plan gave * at 8)
+    // σ 2.1% needs 17 rounds; 0.4 + 2 × 70 s per round: 5.3 + (7 + 1.15) × 140.4 = 1150 ≤ 1200, so
+    // 8 fit, and 6 run (Regression: plan gave * at 8)
     expect(slowPlan(["bun"], 70, (round) => [1.02, 0.98][round % 2])).toMatch(
-      /catches geo 1% at 6 rounds/u,
+      /catches geo 2% at 6 rounds, the most where it peaks that fit/u,
     );
   });
 });

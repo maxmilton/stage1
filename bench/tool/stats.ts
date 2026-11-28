@@ -239,17 +239,19 @@ export const roundsRatio = ({ byRound }: Pick<Paired, "byRound">): number | unde
 };
 
 /**
- * Under the per-round min, a case's `*` also needs its per-round estimates (`roundsRatio`) from
- * the min and from the median within this of each other (`guarded`: report.ts holds the rest back,
- * and its geomeans read them on the median): where a process's samples are bimodal within it, the
- * min reads its fast mode only, and noise-led pooled medians got `*` from it. In the cloud records
- * of 2026-11-28 chrome create16's estimates lay 21–25% apart in all 5 Claude Code sessions (at
- * most 5% locally), and across cases at least 4% apart the min added 5 marks and removed 7. In
- * those 7 records and 7 local ones (2026-11-27/28) the min alone gave 22 klass marks: this holds
- * back the 6 over 3% apart (those 5 and one at 3.6%) and keeps 16 (at most 2.8% apart). It holds
- * back marks the median gives too: 47 of klass's 564 (40 in the cloud), bun read_poly's 2.11 in
- * 20 of 20 rounds among them (3.8% apart). On geomeans it took back the one `*` the min alone
- * gave (chrome in a Claude Code session, from create16).
+ * Under the per-round min, a case's `*` that the median does not give also needs its per-round
+ * estimates (`roundsRatio`) from the min and from the median within this of each other (`guarded`:
+ * report.ts holds the rest back, and its geomeans read every case past it on the median): where a
+ * process's samples are bimodal within it, the min reads its fast mode only, and noise-led pooled
+ * medians got `*` from it. In the cloud records of 2026-11-28 chrome create16's estimates lay
+ * 21–25% apart in all 5 Claude Code sessions (at most 5% locally), and across cases at least 4%
+ * apart the min added 5 marks and removed 7. In those 7 records and 7 local ones (2026-11-27/28)
+ * the min alone gave 22 klass marks: this holds back the 6 over 3% apart (those 5 and one at 3.6%)
+ * and keeps 16 (at most 2.8% apart). A mark the median gives stays: holding back every case past
+ * 3% also took 47 of the 539 both gave (40 in the cloud), bun read_poly's 2.11 in 20 of 20 rounds
+ * among them (3.8% apart), where this leaves the min 555 klass marks to the median's 564. On
+ * geomeans it took back the one `*` the min alone gave (chrome in a Claude Code session, from
+ * create16).
  */
 export const MIN_GUARD = 0.03;
 
@@ -365,8 +367,8 @@ export const shuffled = <T>(items: readonly T[], random: () => number): T[] => {
  * modelled as the mean log ratio, not the pooled median. On the 288 case σs (SDs) of two 18-round
  * A/A runs (K = 14) it gives 34 / 79 / 96% for 3 / 5 / 10% shifts, against the 39 / 84 / 98% those
  * shifts injected into their twins gave, and 6.0 / 15.2 of 16 geomeans at 1 / 2% (injected: 10 /
- * 15): a slight underestimate. plan.ts reports it: the t/MWU round counts overstate what `*` can
- * catch.
+ * 15): a slight underestimate. plan.ts sizes its rounds with it (`roundsFor`): a normal-model
+ * t/MWU count planned a cloud record's case 5% at 12 rounds, where this reaches 80% from 20.
  */
 export const rulePower = (
   sigma: number,

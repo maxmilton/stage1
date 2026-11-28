@@ -7,7 +7,7 @@
 //       [--perf]   (hosts' clock, energy per round)
 //       [--capped]   (a frequency cap or boost off, declared)
 //       [--per-round=median|min]   (a process's per-round value, recorded: README "Reading a report")
-//   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:1%|case:3%[@p75]]
+//   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:2%|case:5%[@p75]]
 //       [--budget=20m] [--from=<record or dir>…] [--no-aa]   (plans the A/A twin `run` adds)
 //   bun bench/tool/bench.ts report <run.json> [--base=<column>] [--pick=create:create4,…] [--cases]
 //   bun bench/tool/bench.ts compare <new.json> <old.json> [--engines=chrome:chromium,bun,…]
@@ -283,7 +283,7 @@ const planCommand = (suite: Suite, columns: string[], cases: string): number => 
   };
   const text = planText(
     input,
-    parseTarget(option("target") ?? "geo:1%"),
+    parseTarget(option("target") ?? "geo:2%"),
     seconds(option("budget") ?? "20m"),
   );
   console.log(

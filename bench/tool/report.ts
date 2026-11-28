@@ -151,7 +151,8 @@ export interface CaseStat {
   real?: boolean;
   /**
    * Per-round min only: the min-based per-round estimate over the median-based one, − 1 (stats.ts
-   * `minGap`), and whether the guard held back a `*` the rule gave (more than MIN_GUARD apart).
+   * `minGap`), and whether the guard held back a `*` the rule gave on the min (more than MIN_GUARD
+   * apart, and none on the median).
    */
   minGap?: number;
   held?: boolean;
@@ -215,24 +216,25 @@ export const perRoundOf = (run: Pick<RunRecord, "perRound">): PerRound => run.pe
 /**
  * What a case's comparison `compared` (on the record's per-round value) gives its column's geomean:
  * itself, but under the min its median-based comparison where the two lie past the guard (stats.ts
- * `guarded`); and under the min their gap (stats.ts `minGap`).
+ * `guarded`); and under the min that comparison (`byMedian`, whose verdict the guard defers to:
+ * `analyse`) and their gap (stats.ts `minGap`).
  */
 const forGeomean = (
   perRound: PerRound,
   base: Rounds,
   column: Rounds,
   compared: Paired,
-): { geo: Paired; gap?: number } => {
+): { geo: Paired; byMedian?: Paired; gap?: number } => {
   if (perRound === "median") return { geo: compared };
   // Both sides have the rounds `compared` pairs, so the median's pairs them too
   const byMedian = paired(base, column)!;
   const gap = minGap(compared, byMedian);
-  return { geo: guarded(gap) ? byMedian : compared, ...(gap !== undefined && { gap }) };
+  return { geo: guarded(gap) ? byMedian : compared, byMedian, ...(gap !== undefined && { gap }) };
 };
 
 /**
  * One engine: every case's stats, and each column's paired comparisons to the base by case (on the
- * record's per-round value; under the min, each with its median-based per-round estimate too), and
+ * record's per-round value; under the min, each with its median-based one too: `byMedian`), and
  * those its geomean reads (`geoPairs`, `forGeomean`).
  */
 const engineStats = (
@@ -242,11 +244,13 @@ const engineStats = (
 ): {
   stats: EngineSummary;
   pairs: Map<string, Map<string, Paired>>;
+  byMedian: Map<string, Map<string, Paired>>;
   geoPairs: Map<string, Map<string, Paired>>;
 } => {
   const perRound = perRoundOf(run);
   const stats: EngineSummary = {};
   const pairs = new Map<string, Map<string, Paired>>();
+  const onMedian = new Map<string, Map<string, Paired>>();
   const geoPairs = new Map<string, Map<string, Paired>>();
   for (const [kase, { columns }] of Object.entries(run.results[engine] ?? {})) {
     const byColumn: Record<string, CaseStat | null> = {};
@@ -270,6 +274,7 @@ const engineStats = (
       if (compared === undefined || !cell || !stat) continue;
       if (!pairs.has(column)) {
         pairs.set(column, new Map());
+        onMedian.set(column, new Map());
         geoPairs.set(column, new Map());
       }
       pairs.get(column)!.set(kase, compared);
@@ -284,12 +289,13 @@ const engineStats = (
         pairedRounds: compared.rounds,
         side: compared.side,
       });
-      const { geo, gap } = forGeomean(perRound, baseCell.rounds, cell.rounds, compared);
+      const { geo, byMedian, gap } = forGeomean(perRound, baseCell.rounds, cell.rounds, compared);
       if (gap !== undefined) stat.minGap = gap;
+      if (byMedian !== undefined) onMedian.get(column)!.set(kase, byMedian);
       geoPairs.get(column)!.set(kase, geo);
     }
   }
-  return { stats, pairs, geoPairs };
+  return { stats, pairs, byMedian: onMedian, geoPairs };
 };
 
 /**
@@ -357,7 +363,7 @@ export const analyse = (record: RunRecord, baseOption?: string): Analysis => {
   const geomeans: Analysis["geomeans"] = {};
   const noise: Analysis["noise"] = {};
   for (const engine of run.engines.filter((name) => run.results[name] !== undefined)) {
-    const { stats, pairs, geoPairs } = engineStats(run, engine, base);
+    const { stats, pairs, byMedian, geoPairs } = engineStats(run, engine, base);
     summary[engine] = stats;
     geomeans[engine] = {};
     const aaPairs = aa === undefined ? undefined : pairs.get(aa);
@@ -368,9 +374,13 @@ export const analyse = (record: RunRecord, baseOption?: string): Analysis => {
         const stat = stats[kase][column]!;
         const aaCompared = aaPairs?.get(kase);
         stat.band = aaCompared === undefined ? 0 : Math.abs(aaCompared.ratio - 1);
-        // Under the per-round min, held back where it and the median disagree (stats.ts MIN_GUARD)
+        // Under the per-round min, a `*` the median does not give is held back where the two lie
+        // past the guard (stats.ts MIN_GUARD)
         const real = isReal(compared, stat.band, FLOOR_CASE);
-        stat.real = real && !guarded(stat.minGap);
+        stat.real =
+          real
+          && (!guarded(stat.minGap)
+            || isReal(byMedian.get(column)!.get(kase)!, stat.band, FLOOR_CASE));
         if (real && !stat.real) stat.held = true;
       }
       const geo = geoStat(geoPairs.get(column)!, stats, column, aaPairs);
@@ -932,7 +942,7 @@ const header = (run: RunRecord): string[] => {
       : `rule: pooled-median ratio ± 95% t of the per-round paired ratios; * = real: ≥ ${pct(FLOOR_CASE)} per case / ${pct(FLOOR_GEOMEAN)} geomean, outside the A/A band, ≥ K of R paired rounds on its side (the 5% sign test, e.g. 14 of 18; R ≥ ${MIN_ROUNDS}); ~ = bimodal across processes (a gap ≥ ${pct(BIMODAL_GAP)} between per-round medians and ≥ 4× the within-process SD: read per-round ratios); ! = the pooled median lies outside the per-round ratios' ± around their geometric mean (shown only: read per-round ratios)`,
     ...(perRoundOf(run) === "min"
       ? [
-          `per-round value: each process's fastest timed sample (run --per-round=min), not its median: the paired ratios, their ±, side counts and σ read it; the pooled medians, the A/A band, ~ and the first sample do not; a case's * also needs its per-round estimates on the min and on the median within ${pct(MIN_GUARD)} (else held back, listed per engine, and read on the median in its geomean); the resolving power leaves the guard out and reads about 1 point optimistic per case`,
+          `per-round value: each process's fastest timed sample (run --per-round=min), not its median: the paired ratios, their ±, side counts and σ read it; the pooled medians, the A/A band, ~ and the first sample do not; a * the median does not give also needs the case's per-round estimates on the min and on the median within ${pct(MIN_GUARD)} (else held back, listed per engine), and a case past that enters its geomean on the median; the resolving power leaves the guard out and reads about 1 point optimistic per case`,
         ]
       : []),
   ];
@@ -1097,7 +1107,7 @@ const caseLines = (stats: EngineSummary, all: boolean): string[] => {
     ...(held.length === 0
       ? []
       : [
-          `held back by the min guard (min and median per-round estimates over ${pct(MIN_GUARD)} apart: no \`*\`) (${held.length}): ${list(held)}`,
+          `held back by the min guard (no \`*\` on the median, and min and median per-round estimates over ${pct(MIN_GUARD)} apart) (${held.length}): ${list(held)}`,
         ]),
     ...(modes.length === 0 ? [] : [`bimodal (${modes.length}): ${list(modes)}`]),
     ...(apart.length === 0

@@ -8,7 +8,16 @@ import { tmpdir } from "node:os";
 import { TOOL } from "./config.ts";
 import type { Check } from "./engines.ts";
 import { codeHash } from "./env.ts";
-import { estimate, fitRounds, type Loaded, planText, roundsFor, sigmaOf, wallOf } from "./plan.ts";
+import {
+  estimate,
+  fitRounds,
+  type Loaded,
+  parseTarget,
+  planText,
+  roundsFor,
+  sigmaOf,
+  wallOf,
+} from "./plan.ts";
 import type { ProcRecord, RunRecord } from "./record.ts";
 import { analyse, masked, noStarText, render, resolvingLine, virtText } from "./report.ts";
 import {
@@ -344,14 +353,33 @@ describe("bimodal", () => {
 });
 
 describe("roundsFor", () => {
-  test("is ((1.96 + 0.84)·σ / ln(1 + d))² + 1 above 10 rounds", () => {
+  test("is the first count where * peaks at which rulePower reaches 80%", () => {
     expect.assertions(1);
-    // (2.8 × 0.016 / ln 1.01)² = 20.27 → 21, + 1
-    expect(roundsFor(0.016, 0.01)).toBe(22);
+    // σ 1.5%, a 2% geomean: 54% in 6 rounds, 46% in 8, 79% in 9, 72% in 11, 90% in 12
+    const powers = [6, 8, 9, 11, 12].map((count) => rulePower(0.015, 0.02, count, 0.01));
+    expect([roundsFor(0.015, 0.02, 0.01), powers.map((power) => power >= 0.8)]).toEqual([
+      12,
+      [false, false, false, false, true],
+    ]);
   });
-  test("is at least 6, where the sign test can first mark anything", () => {
+  // A run stops at its --rounds: 13 would be judged worse than 12 but for Monte Carlo noise
+  test("passes over a count where * does not peak, though its power reads 80%", () => {
     expect.assertions(1);
-    expect(roundsFor(0.001, 0.05)).toBe(6);
+    // σ 3.1%, a 4% case: 79.8% in 12 rounds, 80.2% in 13 and 14, 86.7% in 15
+    expect(roundsFor(0.031, 0.04, 0.03)).toBe(15);
+  });
+  test("is 6 for a change far past the floor, where the sign test can first mark anything", () => {
+    expect.assertions(1);
+    expect(roundsFor(0.001, 0.05, 0.03)).toBe(6);
+  });
+  test("is none at the floor, which * marks at most about half the time", () => {
+    expect.assertions(1);
+    expect(roundsFor(0.005, 0.01, 0.01)).toBeUndefined();
+  });
+  test("is none past 100 rounds", () => {
+    expect.assertions(1);
+    // A 2% geomean: from 94 rounds at σ 5.2%, from 101 at 5.4%
+    expect([roundsFor(0.052, 0.02, 0.01), roundsFor(0.054, 0.02, 0.01)]).toEqual([94, undefined]);
   });
 });
 
@@ -507,7 +535,28 @@ const plan = (...extra: string[]): string =>
     .stdout.toString()
     .split("\n", 1)[0];
 
+/** planText for bun `signals` with no records (the built-in σ, no walls) and `target`. */
+const builtInPlan = (target: string): string =>
+  planText(
+    { runs: [], columns: ["signals"], engines: ["bun"], cases: ".", groups: 7, pageEngines: 0 },
+    parseTarget(target),
+    1200,
+  );
+
 describe("plan", () => {
+  test("defaults to a 2% geomean target, which * can reach (at the 1% floor it never does)", () => {
+    expect.assertions(1);
+    expect(
+      Bun.spawnSync([
+        "bun",
+        `${TOOL}/bench.ts`,
+        "plan",
+        "store",
+        "signals",
+        "klass",
+      ]).stdout.toString(),
+    ).toContain("rounds where * catches geo 2% 80% of the time");
+  });
   test("plans the A/A twin a timed run adds", () => {
     expect.assertions(1);
     expect(plan()).toContain("signals klass signals~aa");
@@ -518,35 +567,35 @@ describe("plan", () => {
   });
   test("calls the case σ robust", () => {
     expect.assertions(1);
-    const text = planText(
-      { runs: [], columns: ["signals"], engines: ["bun"], cases: ".", groups: 7, pageEngines: 0 },
-      { kind: "geo", effect: 0.01, p75: false },
-      1200,
+    expect(builtInPlan("geo:1%")).toContain(
+      "σ (A/A): bun geo 1.4% case robust 3.7/4.9% (store A/A, built in)",
     );
-    expect(text).toContain("σ (A/A): bun geo 1.4% case robust 3.7/4.9% (store A/A, built in)");
   });
-  test("counts a geomean target's rounds by the t interval, a case target's at the robust σ", () => {
+  test("sizes a target's rounds by * itself at the geomean's σ or the robust case σ, and says so", () => {
     expect.assertions(1);
-    const texts = (["geo", "case"] as const).map((kind) =>
-      planText(
-        { runs: [], columns: ["signals"], engines: ["bun"], cases: ".", groups: 7, pageEngines: 0 },
-        { kind, effect: 0.05, p75: false },
-        1200,
-      ),
-    );
     expect(
-      texts.map((each) => /at 80% power \((?<how>[^)]*)\)/u.exec(each)?.groups?.["how"]),
-    ).toEqual(["t interval / MWU", "normal model at the robust σ; the report's ± reads an SD"]);
+      ["geo:5%", "case:5%"].map(
+        (target) => /80% of the time \((?<how>[^)]*)\)/u.exec(builtInPlan(target))?.groups?.["how"],
+      ),
+    ).toEqual([
+      "stats.ts rulePower at the geomean's σ, as below and in the report's resolving power",
+      "stats.ts rulePower at the robust case σ, as below and in the report's resolving power",
+    ]);
+  });
+  test("sizes a geomean target at its σ and 1% floor, a case target at its σ and 3% floor", () => {
+    expect.assertions(1);
+    // The built-in bun σ (geo 1.4%, case 3.7/4.9%) by rulePower: geo 2% from 9 rounds (none at
+    // the 3% floor); case 4% from 17 (15 at the 1% floor, 6 at the geomean's σ), at the p75 from 28
+    expect(
+      ["geo:2%", "case:4%", "case:4%@p75"].map(
+        (target) => /: bun (?<count>\S+) -> /u.exec(builtInPlan(target))?.groups?.["count"],
+      ),
+    ).toEqual(["9", "17", "28"]);
   });
   // Regression: a missing wall counted as a free round, so 790 rounds "fit" the budget
   test("leaves the minutes open without a wall", () => {
     expect.assertions(1);
-    const text = planText(
-      { runs: [], columns: ["signals"], engines: ["bun"], cases: ".", groups: 7, pageEngines: 0 },
-      { kind: "geo", effect: 0.01, p75: false },
-      1200,
-    );
-    expect(text).toContain("rounds minutes unknown (walls missing)");
+    expect(builtInPlan("geo:2%")).toContain("-> 9 rounds minutes unknown (walls missing)");
   });
 });
 
@@ -673,44 +722,82 @@ const minRun = (): RunRecord => {
 };
 
 /**
- * One case 1.5% slower by its pooled medians, under the per-round min: its median-based per-round
- * ratios split 5/5 around 1 (1.04, 0.99: too few rounds on its side for a geomean `*`), and the
- * base's (and its twin's) last 5 processes each have one sample at `fast` ms, which puts every
- * min-based ratio above 1: at 7, 19% above the median-based estimate; at 9.5, 2.3%.
+ * One case `led` under the per-round min: `next` at `first` ms in rounds 1–5 and `last` in 6–10
+ * against a base (and its twin) at 10, so its median-based per-round ratios split 5/5 around 1
+ * (too few rounds on its side for a `*`), and in rounds 6–10 one sample at `fast` ms in each
+ * process of `fastIn` (the base and its twin, or `next`), which puts every min-based ratio on one
+ * side.
  */
-const noiseLed = (fast: number): RunRecord => {
+const led = (first: number, last: number, fastIn: "base" | "next", fast: number): RunRecord => {
   const run: RunRecord = { ...record({ led: [10, 10, 10] }), perRound: "min" };
   const { columns } = run.results["bun"]["led"];
   columns["next"] = {
     ops: 1000,
-    rounds: rounds(10.4, 10.4, 10.4, 10.4, 10.4, 9.9, 9.9, 9.9, 9.9, 9.9),
+    rounds: rounds(...[first, last].flatMap((at) => [at, at, at, at, at])),
   };
-  for (const column of ["base", "base~aa"])
+  for (const column of fastIn === "base" ? ["base", "base~aa"] : ["next"])
     for (const samples of columns[column]?.rounds.slice(5) ?? []) samples[0] = fast;
   return run;
 };
+/**
+ * `led` 1.5% slower by its pooled medians (1.04, 0.99 per round: no geomean `*` on the median), the
+ * base's fast samples at `fast`: every min-based ratio above 1, at 7 19% above the median-based
+ * estimate, at 9.5 2.3%.
+ */
+const noiseLed = (fast: number): RunRecord => led(10.4, 9.9, "base", fast);
+/** `run`'s verdicts on `led`: on the median (the record without perRound), and on the min. */
+const ledVerdicts = (run: RunRecord): Record<string, unknown> => {
+  const { perRound: _, ...median } = run;
+  const stat = analyse(run).summary["bun"]["led"]["next"];
+  return {
+    median: analyse(median).summary["bun"]["led"]["next"]?.real,
+    real: stat?.real,
+    held: stat?.held,
+    past: guarded(stat?.minGap),
+  };
+};
 
 describe("analyse (per-round min)", () => {
-  test("holds back a case's * where its min and median per-round estimates lie over 3% apart", () => {
+  test("holds back a * the median does not give where its two per-round estimates lie over 3% apart", () => {
+    expect.assertions(1);
+    // Pooled 1.035; per round 1.08 and 0.99 on the median, 1.08 and 1.41 on the min
+    expect(ledVerdicts(led(10.8, 9.9, "base", 7))).toEqual({
+      median: false,
+      real: false,
+      held: true,
+      past: true,
+    });
+  });
+  test("holds back such a * whose min-based estimate lies over 3% below its median-based one", () => {
     expect.assertions(2);
+    // A speed-up: pooled 0.963; per round 0.96 and 1.01 on the median, 0.96 and 0.70 on the min
+    const run = led(9.6, 10.1, "next", 7);
+    expect(ledVerdicts(run)).toEqual({ median: false, real: false, held: true, past: true });
+    expect(analyse(run).summary["bun"]["led"]["next"]?.minGap).toBeLessThan(-0.03);
+  });
+  // Regression: the guard also took 47 of 539 klass marks both gave (bun read_poly 2.11 in 20 of 20)
+  test("keeps the * the median gives, its two per-round estimates over 3% apart", () => {
+    expect.assertions(1);
     const stat = analyse(minRun()).summary["bun"]["split"]["next"];
-    expect(stat?.real).toBe(false);
-    expect(stat?.held).toBe(true);
+    expect([stat?.real, stat?.held, guarded(stat?.minGap)]).toEqual([true, undefined, true]);
+  });
+  test("gives no * where only the median marks a case past the guard: the min's own verdict stands", () => {
+    expect.assertions(1);
+    // next 5% slower on the median every round; in rounds 6–10 one of its samples at 7 ms puts
+    // half the min-based ratios at 0.7
+    expect(ledVerdicts(led(10.5, 10.5, "next", 7))).toEqual({
+      median: true,
+      real: false,
+      held: undefined,
+      past: true,
+    });
   });
   test("marks a case whose two per-round estimates agree", () => {
     expect.assertions(1);
     expect(analyse(minRun()).summary["bun"]["plain"]["next"]?.real).toBe(true);
   });
-  test("holds back a case whose min-based estimate lies over 3% below its median-based one", () => {
-    expect.assertions(1);
-    // A fast sample in each of `next`'s processes: per round 1.03 on the min, 1.08 on the median
-    const run: RunRecord = { ...record({ fast: [10, 10, 10.8] }), perRound: "min" };
-    for (const samples of run.results["bun"]["fast"].columns["next"]?.rounds ?? [])
-      samples[0] = 10.2;
-    expect(analyse(run).summary["bun"]["fast"]["next"]?.held).toBe(true);
-  });
   // Regression: the geomean read the held case's min, which marked it (a Claude Code session's chrome)
-  test("reads a case the guard holds back on the median in its column's geomean", () => {
+  test("reads a case over 3% apart on the median in its column's geomean", () => {
     expect.assertions(1);
     expect(analyse(noiseLed(7)).geomeans["bun"]["next"].real).toBe(false);
   });
@@ -732,9 +819,9 @@ describe("analyse (per-round min)", () => {
   });
   test("lists the cases the guard held back, both estimates beside the pooled median", () => {
     expect.assertions(1);
-    const run = minRun();
+    const run = led(10.8, 9.9, "base", 7);
     expect(render(run, analyse(run))).toContain(
-      "held back by the min guard (min and median per-round estimates over 3.0% apart: no `*`) (1): next split 1.05 (10/10): per round 1.49 on the min, 1.05 on the median (+42.1%)",
+      "held back by the min guard (no `*` on the median, and min and median per-round estimates over 3.0% apart) (1): next led 1.03 (10/10): per round 1.23 on the min, 1.03 on the median (+19.2%)",
     );
   });
   test("says so in the header", () => {

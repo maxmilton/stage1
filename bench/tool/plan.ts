@@ -1,20 +1,18 @@
 // Planning from measured walls: s per round per (engine, variant) from the newest records that ran
 // it (this tool's records/<suite>/ and the suite's history), σ from their A/A columns (both from
 // records of the same --cases first; unclean cells left out, report.ts `masked`; per case a robust
-// σ, stats.ts `noiseOf`; on the record's per-round value, report.ts `perRoundOf`), and the rounds a
-// target effect needs at 80% power, two-sided α = 5%: n = ((1.96 + 0.84)·σ / ln(1 + d))², + 2
-// rounds below 10 and + 1 above (t; per case at the robust σ, so fewer than the report's SD-based
-// ± needs where a process slowed), at least MIN_ROUNDS, up to the next count where `*` peaks
-// (stats.ts `isGood`: a run stops at its --rounds), and what the report's `*` rule catches at
-// those rounds (stats.ts rulePower: less, K of R being a sign test), or, when the budget cuts them,
-// at the largest round count where `*` peaks that fits (stats.ts `isGood`; none below MIN_ROUNDS);
-// a short budget also gets the smaller engine sets that fit (`subsetLines`). A smoke record's
-// walls become its printed full-size estimate (an upper bound), marked est.; an engine with no
-// record for a variant takes that variant's slowest known engine, marked; old engine names stand
-// in for new ones, marked. Rounds and the reach of `*` count the judged arms only (information arms
-// still count in the walls and the budget); an engine with no A/A record has no σ ("?"), never a
-// borrowed one.
-//   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:1%|case:3%[@p75]] [--budget=20m]
+// σ, stats.ts `noiseOf`; on the record's per-round value, report.ts `perRoundOf`), and the rounds
+// where the report's `*` rule catches a target effect 80% of the time (`roundsFor`: stats.ts
+// rulePower, the model of the report's resolving power, at the geomean's σ or the robust case σ;
+// only at counts where `*` peaks, stats.ts `isGood`: a run stops at its --rounds), and what `*`
+// catches at those rounds, or, when the budget cuts them, at the largest round count where `*`
+// peaks that fits (none below MIN_ROUNDS); a short budget also gets the smaller engine sets that
+// fit (`subsetLines`). A smoke record's walls become its printed full-size estimate (an upper
+// bound), marked est.; an engine with no record for a variant takes that variant's slowest known
+// engine, marked; old engine names stand in for new ones, marked. Rounds and the reach of `*`
+// count the judged arms only (information arms still count in the walls and the budget); an
+// engine with no A/A record has no σ ("?"), never a borrowed one.
+//   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:2%|case:5%[@p75]] [--budget=20m]
 
 // Records come from JSON, so lookups the types call total can miss
 // oxlint-disable node/no-sync typescript/no-unnecessary-condition no-continue oxclippy/similar-names
@@ -33,7 +31,6 @@ import {
   largestGood,
   median,
   MIN_ROUNDS,
-  nextGood,
   noiseOf,
   type Paired,
   paired,
@@ -271,10 +268,20 @@ export const sigmaOf = (runs: Loaded[], engine: string, cases: string): Sigma | 
 export const fitRounds = (budgetS: number, setupS: number, roundS: number): number =>
   Math.max(0, Math.floor((budgetS - setupS - 0.15 * roundS) / roundS));
 
-/** Rounds for 80% power at α = 5% two-sided (t interval, MWU), at least MIN_ROUNDS. */
-export const roundsFor = (sigma: number, effect: number): number => {
-  const normal = Math.ceil(((2.8 * sigma) / Math.log1p(effect)) ** 2);
-  return Math.max(MIN_ROUNDS, normal + (normal < 10 ? 2 : 1));
+/** The most rounds `roundsFor` searches: 100 rounds of the default engines take 70–90 min. */
+export const MAX_PLAN_ROUNDS = 100;
+
+/**
+ * The fewest rounds where `*` catches `effect` 80% of the time at per-round σ `sigma` (stats.ts
+ * rulePower, the reach line's model and the report's resolving power's), among the counts where
+ * its power peaks (stats.ts `isGood`) up to MAX_PLAN_ROUNDS; undefined past them, and at or below
+ * `floor`, where `*` marks a change at most about half the time.
+ */
+export const roundsFor = (sigma: number, effect: number, floor: number): number | undefined => {
+  if (effect <= floor) return undefined;
+  for (let count = MIN_ROUNDS; count <= MAX_PLAN_ROUNDS; count++)
+    if (isGood(count) && rulePower(sigma, effect, count, floor) >= 0.8) return count;
+  return undefined;
 };
 
 export interface Target {
@@ -361,29 +368,6 @@ const sigmaText = (engine: string, sigma: Sigma | undefined): string =>
     : `${engine} geo ${(sigma.geo * 100).toFixed(1)}% case robust ${(sigma.caseMed * 100).toFixed(1)}/${(sigma.caseP75 * 100).toFixed(1)}% (${sigma.from})`;
 
 /**
- * From how many rounds `*` catches the target with 80% power on every arm of `sigmas` (each with
- * a σ), within the `fit` rounds the budget fits, over the counts where its power peaks (stats.ts
- * `isGood`): " from N rounds" or " within the N rounds that fit: no".
- */
-const reachOf = (
-  sigmas: readonly (readonly [string, Sigma | undefined])[],
-  target: Target,
-  floor: number,
-  fit: number,
-): string => {
-  for (let count = MIN_ROUNDS; count <= fit; count++) {
-    if (!isGood(count)) continue;
-    const all = sigmas.every(
-      ([, sigma]) =>
-        sigma !== undefined
-        && rulePower(sigmaValue(sigma, target), target.effect, count, floor) >= 0.8,
-    );
-    if (all) return ` from ${count} rounds`;
-  }
-  return ` within the ${fit} rounds that fit: no`;
-};
-
-/**
  * Smaller engine sets for a budget too short for every listed one: each proper subset of the judged
  * engines (every listed one when none is judged) whose walls are all known and that fits
  * MIN_ROUNDS, more engines first, then faster: its s per round, the largest round count where `*`
@@ -430,13 +414,10 @@ interface Reach {
   target: Target;
   budgetS: number;
   sigmas: readonly (readonly [string, Sigma | undefined])[];
-  /** Whether `sigmas` are the judged arms (else every listed one). */
-  judged: boolean;
-  rounds: number;
+  /** The planned rounds (undefined: none reaches 80%, `roundsFor`). */
+  rounds: number | undefined;
   /** Rounds the budget fits (undefined: walls missing). */
   fit: number | undefined;
-  /** Arms with no σ. */
-  unknown: readonly string[];
 }
 
 /**
@@ -444,46 +425,39 @@ interface Reach {
  * planned, else the largest count where it peaks that the budget fits), or that no `*` is possible
  * below MIN_ROUNDS; and when the budget cuts the rounds, the smaller engine sets that fit.
  */
-const reachLines = ({
-  input,
-  target,
-  budgetS,
-  sigmas,
-  judged,
-  rounds,
-  fit,
-  unknown,
-}: Reach): string[] => {
+const reachLines = ({ input, target, budgetS, sigmas, rounds, fit }: Reach): string[] => {
   const out: string[] = [];
   const what = `${target.kind} ${(target.effect * 100).toFixed(0)}%${target.p75 ? " (p75 case)" : ""}`;
-  if (fit !== undefined)
+  if (fit !== undefined && rounds !== undefined)
     out.push(
       `unclean cells: a timed run goes on past --rounds until every (engine, group) cell has that many clean rounds, to at most the largest count where * peaks up to twice as many (${capOf(rounds, true)} with --rounds=${rounds}), as the budget allows`,
     );
   // What `*` itself catches: K of R + floor + band (stats.ts rulePower), at the rounds that will run
   const floor = target.kind === "geo" ? FLOOR_GEOMEAN : FLOOR_CASE;
-  const at = fit === undefined || rounds <= fit ? rounds : largestGood(fit);
+  const planned = rounds !== undefined && (fit === undefined || rounds <= fit);
+  const at = planned || fit === undefined ? rounds : largestGood(fit);
   if (at === undefined) {
-    out.push(
-      `no \`*\` possible: the ${(budgetS / 60).toFixed(0)}-min budget fits ${fit} rounds, fewer than the ${MIN_ROUNDS} the sign test needs`,
-    );
+    if (fit !== undefined)
+      out.push(
+        `no \`*\` possible: the ${(budgetS / 60).toFixed(0)}-min budget fits ${fit} rounds, fewer than the ${MIN_ROUNDS} the sign test needs`,
+      );
   } else {
     const powers = sigmas.map(([engine, sigma]) =>
       sigma === undefined
         ? `${engine} ?`
         : `${engine} ${(100 * rulePower(sigmaValue(sigma, target), target.effect, at, floor)).toFixed(0)}%`,
     );
-    let reachText = " within the budget: unknown (walls missing)";
-    if (fit !== undefined)
-      reachText =
-        unknown.length > 0
-          ? `: unknown (no A/A σ for ${unknown.join(", ")})`
-          : reachOf(sigmas, target, floor, fit);
     out.push(
-      `* (≥ ${(floor * 100).toFixed(0)}% floor, outside the A/A band, K of R rounds on its side by the 5% sign test: ${kOf(at)} of ${at}) catches ${what} at ${at} rounds: ${powers.join(", ")}; 80% on ${judged ? "every judged engine" : "every engine"}${reachText}${target.effect <= floor ? " (a change at the floor is marked at most about half the time)" : ""}`,
+      `* (≥ ${(floor * 100).toFixed(0)}% floor, outside the A/A band, K of R rounds on its side by the 5% sign test: ${kOf(at)} of ${at}) catches ${what} at ${at} rounds${planned ? "" : ", the most where it peaks that fit"}: ${powers.join(", ")}`,
     );
   }
-  if (fit === undefined || (at ?? 0) >= rounds || input.engines.length < 2) return out;
+  if (
+    fit === undefined
+    || target.effect <= floor
+    || (rounds !== undefined && (at ?? 0) >= rounds)
+    || input.engines.length < 2
+  )
+    return out;
   const subsets = subsetLines(input, target, budgetS);
   return [
     ...out,
@@ -517,45 +491,44 @@ export const planText = (input: PlanInput, target: Target, budgetS: number): str
         .map(([engine]) => engine)
         .join(", ")} not counted (information)`,
     );
-  const needed = sigmas.map(
-    ([engine, sigma]) =>
-      [
-        engine,
-        sigma === undefined ? undefined : roundsFor(sigmaValue(sigma, target), target.effect),
-      ] as const,
-  );
-  // An arm with no σ needs rounds no one knows: the others' (at least MIN_ROUNDS) are a floor
-  const unknown = needed.filter(([, count]) => count === undefined).map(([engine]) => engine);
-  const most = Math.max(MIN_ROUNDS, ...needed.map(([, count]) => count ?? MIN_ROUNDS));
-  // A count where `*` peaks (stats.ts `isGood`): a run stops at its --rounds
-  const rounds = nextGood(most - 1);
-  const minutes = (setupS + rounds * roundS) / 60;
+  const floor = target.kind === "geo" ? FLOOR_GEOMEAN : FLOOR_CASE;
+  const needed = sigmas.map(([engine, sigma]) => ({
+    engine,
+    sigma,
+    count:
+      sigma === undefined ? undefined : roundsFor(sigmaValue(sigma, target), target.effect, floor),
+  }));
+  // An arm with no σ needs rounds no one knows: the others' (at least MIN_ROUNDS) are a floor, but
+  // none reaches a target at the floor (`roundsFor`), arms with no σ included
+  const unknown = needed.filter(({ sigma }) => sigma === undefined).map(({ engine }) => engine);
+  const reached =
+    target.effect > floor
+    && needed.every(({ sigma, count }) => sigma === undefined || count !== undefined);
+  // Each a count where `*` peaks, so the most of them is one too
+  const rounds = reached
+    ? Math.max(MIN_ROUNDS, ...needed.map(({ count }) => count ?? MIN_ROUNDS))
+    : undefined;
   // A missing wall leaves the minutes and the budget's rounds unknown (its round would count as
   // free: hundreds of rounds would "fit", each searched below with rulePower)
   const fit = missing.length > 0 ? undefined : fitRounds(budgetS, setupS, roundS);
-  const per = needed.map(([engine, count]) => `${engine} ${count ?? "?"}`).join(", ");
+  const per = needed
+    .map(({ engine, sigma, count }) => `${engine} ${count ?? (sigma === undefined ? "?" : "none")}`)
+    .join(", ");
   const what = `${target.kind} ${(target.effect * 100).toFixed(0)}%${target.p75 ? " (p75 case)" : ""}`;
-  const noSigma = `no A/A σ for ${unknown.join(", ")}`;
+  let total = `none up to ${MAX_PLAN_ROUNDS} rounds${target.effect <= floor ? ` (at the ${(floor * 100).toFixed(0)}% floor or under it, * marks a change at most about half the time)` : ""}`;
+  if (rounds !== undefined) total = `${unknown.length > 0 ? "at least " : ""}${rounds} rounds`;
   let time = "minutes unknown (walls missing)";
   if (fit !== undefined) {
     const budget = `the ${(budgetS / 60).toFixed(0)}-min budget fits ${fit} rounds`;
-    time =
-      unknown.length > 0
-        ? `minutes unknown (${noSigma}; ${budget})`
-        : `≈ ${minutes.toFixed(1)} min: ${rounds <= fit ? "fits" : "over"} (${budget})`;
+    if (rounds === undefined) time = `(${budget})`;
+    else if (unknown.length > 0)
+      time = `minutes unknown (no A/A σ for ${unknown.join(", ")}; ${budget})`;
+    else
+      time = `≈ ${((setupS + rounds * roundS) / 60).toFixed(1)} min: ${rounds <= fit ? "fits" : "over"} (${budget})`;
   }
   out.push(
-    `rounds for ${what} at 80% power (${target.kind === "geo" ? "t interval / MWU" : "normal model at the robust σ; the report's ± reads an SD"}): ${per} -> ${unknown.length > 0 ? `at least ${rounds}` : rounds} rounds${rounds > most ? " (the next count where * peaks)" : ""} ${time}`,
-    ...reachLines({
-      input,
-      target,
-      budgetS,
-      sigmas,
-      judged: judged.length > 0,
-      rounds,
-      fit,
-      unknown,
-    }),
+    `rounds where * catches ${what} 80% of the time (stats.ts rulePower at the ${target.kind === "geo" ? "geomean's σ" : "robust case σ"}, as below and in the report's resolving power): ${per} -> ${total} ${time}`,
+    ...reachLines({ input, target, budgetS, sigmas, rounds, fit }),
   );
   return out.join("\n");
 };

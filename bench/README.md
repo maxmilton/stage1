@@ -52,8 +52,10 @@ harness's bundles.
    than all before, or a stop at a gate or the busy stop, can still leave it between those counts. A
    hard `timeout` kills it 60 s after the budget.
 4. **Smoke first, then plan, then time.** A smoke run checks the harness and prints full-size
-   estimates. `plan` turns measured walls and A/A noise into rounds and minutes, and says how often
-   `*` would mark the target change at those rounds (often far less than 80%: "Reading a report"),
+   estimates. `plan` turns measured walls and A/A noise into the rounds where `*` would mark the
+   target change 80% of the time (its own power, the model of the report's resolving power: none
+   for a target at the floor, which `*` marks at most about half the time; `--target` defaults to
+   geo:2%) and their minutes, and says how often `*` would mark it at the rounds that will run,
    or that no `*` is possible when the budget fits fewer than 6 rounds; a budget too short for the
    listed engines also gets the smaller engine sets that fit, with their rounds and `*`'s chance.
    Walls come from the newest record of the same `--cases` (a timed one before a smoke), and only
@@ -68,7 +70,7 @@ bench/ is a package of its own ("Config and code"): install the root, then bench
 ```sh
 T=bench/tool/bench.ts
 bun $T run store signals klass --mode=smoke      # harness check: sizes ÷20, 1+2 samples, 1 round
-bun $T plan store signals klass --target=geo:1%   # rounds and minutes from records
+bun $T plan store signals klass --target=geo:2%   # rounds and minutes from records
 bun $T run store signals klass --mode=confirm --rounds=9   # timed; adds signals~aa (A/A) itself
 bun $T report bench/records/store/<name>.json [--cases]
 bun $T compare <new>.json <old>.json [--engines=chrome:chromium,…]   # does a run reproduce another?
@@ -363,7 +365,7 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
   K(R − 1), which with 6 are the good ones: 6, 9, 12, 15, 17, 20, 23, 25, 28 (stats.ts `isGood`).
   At an A/A σ of 1.5% a 2% geomean change is caught 54% of the time in 6 rounds, 50% in 7, 46% in 8,
   79% in 9 and 76% in 10 (stats.ts `rulePower`). So `--rounds` defaults to 9, a timed run stops
-  where `*` peaks (rule 3), and `plan` rounds its count up to one and searches those only.
+  where `*` peaks (rule 3), and `plan` searches those only.
 
   In two A/A runs (2026-11-19) with injected shifts at 18 rounds, `*` fired falsely once in 288
   cases. It caught a 3% change in one case 39% of the time, 5% 84%, and a 1% geomean change 10
@@ -391,19 +393,20 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
   the min reads the fast one only. In the cloud chrome create16's per-round estimates on the min
   and on the median lay 21–25% apart in all five Claude Code sessions (on this desktop at most
   5%), and across cases at least 4% apart the min added 5 `*` and removed 7. So under the min a
-  case's `*` also needs its two per-round estimates within 3% (on either side), the engine's
-  `held back by the min guard (N): …` line lists the cases that lost theirs, with both estimates,
-  and the column's geomean reads such a case on the median. On those records the min alone gave
-  22 klass `*` that the median did not: the guard held back the 6 over 3% apart and kept 16 (at
-  most 2.8% apart). It also held back 47 of the 564 klass `*` the median gave (40 in the cloud;
-  bun read_poly's 2.11 in 20 of 20 rounds, 3.8% apart, among them): the guarded min marks fewer
-  cases than the median. On geomeans it took back the one `*` the min alone gave (chrome in one
-  of the five Claude Code sessions, from create16), so they marked as the median's did. Even
-  without the guard the two choices mark some cases differently (47 of 936 klass verdicts in the
-  cloud and desktop records, 28 of them under a 4% gap), and a change that only adds tail time
-  (GC pauses, deopts) can move the median and not the min. The resolving-power line (below)
-  leaves the guard out, which in the cloud held back 17% of the median's klass marks, and under
-  the min its per-case reach read about 1 point optimistic. Choose it before the run, never after
+  case's `*` that the median does not give also needs its two per-round estimates within 3% (on
+  either side), the engine's `held back by the min guard (N): …` line lists the cases that lost
+  theirs, with both estimates, and the column's geomean reads every case over 3% apart on the
+  median. On those records the min alone gave 22 klass `*` that the median did not: the guard
+  held back the 6 over 3% apart and kept 16 (at most 2.8% apart). A `*` that both give stays:
+  holding back every case over 3% apart would take 47 of the 539 klass `*` both gave (40 in the
+  cloud; bun read_poly's 2.11 in 20 of 20 rounds, 3.8% apart, among them), where the guarded min
+  marks 555 klass cases to the median's 564. On geomeans it took back the one `*` the min alone
+  gave (chrome in one of the five Claude Code sessions, from create16), so they marked as the
+  median's did. Even without the guard the two choices mark some cases differently (47 of 936
+  klass verdicts in the cloud and desktop records, 28 of them under a 4% gap), and a change that
+  only adds tail time (GC pauses, deopts) can move the median and not the min. The
+  resolving-power line (below) leaves the guard out (6 of the min's 561 klass marks there), and
+  under the min its per-case reach read about 1 point optimistic. Choose it before the run, never after
   reading its results; it is no default, also not in the cloud kit, until klass verdicts across
   sessions support it.
 - Unclean cells are left out of every statistic: the pooled medians and means, the paired ratios,
