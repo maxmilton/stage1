@@ -54,6 +54,7 @@ jq -e '
   index("dist/standalone.mjs.map") != null and
   index("dist/types.d.ts") != null and
   index("dist/types.d.ts.map") != null and
+  index("src/composables/task.ts") != null and
   index("src/dev.ts") != null and
   index("src/events.ts") != null and
   index("src/index.ts") != null and
@@ -61,7 +62,6 @@ jq -e '
   index("src/signal.ts") != null and
   index("src/reconcile.ts") != null and
   index("src/utils.ts") != null and
-  index("src/task.ts") != null and
   index("src/types.ts") != null and
   index("src/macro.ts") != null and
   index("src/lite/index.ts") != null and

@@ -6,8 +6,8 @@
 // oxlint-disable vitest/require-hook
 import { Profile } from "../../examples/once.ts";
 import { Search } from "../../examples/search.ts";
+import { task } from "../../src/composables/task.ts";
 import { effect, get, scope, signal } from "../../src/signal.ts";
-import { task } from "../../src/task.ts";
 import { poison } from "./async.ts";
 
 const reasons: string[] = [];

@@ -81,7 +81,7 @@
 //   never with one shared promise (it would keep every task that returned it reachable).
 //
 // Development builds check (each check sits behind `process.env.NODE_ENV`, so production builds
-// drop them, and this module's import of ./dev.ts with them):
+// drop them, and this module's import of ../dev.ts with them):
 // - a task that runs again inside its own landing, or inside a landing its own led to (A's
 //   landing runs B, and B's runs A; up to 11 tasks round): `fn` reads the task with `get`, or a
 //   reader writes what `fn` reads. Warns once per task, also for an intended reload (pagination,
@@ -99,13 +99,13 @@
 // cycle bound); writes moved out of a landing (a microtask, a timer).
 //
 // Dev checks read process.env, and their helpers and state sit after the code that uses them (as in
-// ./signal.ts); then(ok, err) is deliberate (above):
+// ../signal.ts); then(ok, err) is deliberate (above):
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 // oxlint-disable promise/prefer-await-to-then promise/prefer-await-to-callbacks
 // oxlint-disable promise/prefer-catch
 
-import { report } from "./dev.ts";
-import { effect, set, type Signal, signal } from "./signal.ts";
+import { report } from "../dev.ts";
+import { effect, set, type Signal, signal } from "../signal.ts";
 
 /** EXPERIMENTAL: a task's state kind (a const enum: a bundler inlines the members it reads). */
 export const enum TaskStatus {
@@ -208,7 +208,7 @@ export const WAIT: Pick<PromiseLike<never>, "then"> = { then: () => WAIT };
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
-// This module's own dev state; `report` is shared (./dev.ts).
+// This module's own dev state; `report` is shared (../dev.ts).
 
 /**
  * Dev builds only: a task's check state. `chain` is 0 for a task made outside a landing, else one

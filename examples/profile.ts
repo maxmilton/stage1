@@ -1,7 +1,7 @@
-// A keyed load with `task` (experimental, src/task.ts): the profile for `id`, loaded again when id
-// changes. While a load is pending the last profile stays, under a "loading" class; a failed load
-// shows "error: …". The latest id wins: a superseded load never lands, and one still in flight is
-// aborted. refresh() loads the same id again.
+// A keyed load with `task` (experimental, src/composables/task.ts): the profile for `id`, loaded
+// again when id changes. While a load is pending the last profile stays, under a "loading" class; a
+// failed load shows "error: …". The latest id wins: a superseded load never lands, and one still in
+// flight is aborted. refresh() loads the same id again.
 //
 //   const id = signal(1);
 //   const card = Profile(panel, id, (key, signal) =>

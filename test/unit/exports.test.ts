@@ -1,4 +1,5 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
+import type { Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
 import * as indexExports from "../../src/index.ts";
 import * as legacyExports from "../../src/legacy/index.ts";
 import * as keyedExports from "../../src/legacy/reconcile/keyed.ts";
@@ -11,7 +12,6 @@ import * as macroExports from "../../src/macro.ts";
 import type { Marked, Rows } from "../../src/reconcile.ts";
 import type { Computed, Effect, Scope, Signal } from "../../src/signal.ts";
 import * as standaloneExports from "../../src/standalone/index.ts";
-import type { Task, TaskState, TaskStatus } from "../../src/task.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
 import * as ultraliteExports from "../../src/ultralite/index.ts";
 import type {

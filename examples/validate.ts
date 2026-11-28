@@ -1,8 +1,8 @@
-// Validation as you type with `task` (experimental, src/task.ts), with no network: the text (the
-// starting text included) is checked once typing pauses for `ms`, and the check's message ("" when
-// valid) shows next to the input. The async source is a timer: typing again clears it, so a pause
-// cut short checks nothing. The check may also be async (a worker, IndexedDB): the latest text
-// wins, and the last message stays until the next lands.
+// Validation as you type with `task` (experimental, src/composables/task.ts), with no network: the
+// text (the starting text included) is checked once typing pauses for `ms`, and the check's message
+// ("" when valid) shows next to the input. The async source is a timer: typing again clears it, so
+// a pause cut short checks nothing. The check may also be async (a worker, IndexedDB): the latest
+// text wins, and the last message stays until the next lands.
 //
 //   const input = form.appendChild(document.createElement("input"));
 //   const v = Validate(input, (text) => (text.length < 3 ? "at least 3 characters" : ""), 300);

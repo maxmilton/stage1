@@ -1,13 +1,14 @@
-// What task promises (src/task.ts: header comment and JSDoc; README "Async data"). Loads are
-// settled by hand; `after` waits for the callbacks chained on a load's promise. bun test fails the
-// running test on an unhandled rejection (Bun 1.4.4), so every test also checks that it leaves
-// none; whether a reader's throw is reported as one is observed in a subprocess
+// What task promises (src/composables/task.ts: header comment and JSDoc; README "Async data").
+// Loads are settled by hand; `after` waits for the callbacks chained on a load's promise. bun test
+// fails the running test on an unhandled rejection (Bun 1.4.4), so every test also checks that it
+// leaves none; whether a reader's throw is reported as one is observed in a subprocess
 // (test/fixtures/reader-error.ts). Run in both modes: `bun test` (development checks on) and
 // `NODE_ENV=production bun test`.
 
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { type Task, task, type TaskState, TaskStatus, WAIT } from "../../src/composables/task.ts";
 import {
   computed,
   defer,
@@ -19,7 +20,6 @@ import {
   type Signal,
   signal,
 } from "../../src/signal.ts";
-import { type Task, task, type TaskState, TaskStatus, WAIT } from "../../src/task.ts";
 import { after, Caught, loader, noop, report } from "../fixtures/async.ts";
 
 // oxlint-disable-next-line node/no-process-env
@@ -1005,7 +1005,7 @@ describe("task in an app's build", () => {
   };
 
   // Unminified, Bun heads each bundled module's code with a comment naming its path
-  const TASK_MODULE = /^\/\/ (?:.*\/)?src\/task\.ts$/mu;
+  const TASK_MODULE = /^\/\/ (?:.*\/)?src\/composables\/task\.ts$/mu;
 
   test("a production build of stage1 keeps none of task's check messages", async () => {
     expect.assertions(2);
@@ -1022,13 +1022,13 @@ describe("task in an app's build", () => {
     expect(code).toContain("tasks in a row");
   });
 
-  test("a production app that uses no task bundles nothing of src/task.ts", async () => {
+  test("a production app that uses no task bundles nothing of src/composables/task.ts", async () => {
     expect.assertions(1);
     expect(TASK_MODULE.exec(await bundle("{ effect, get, set, signal }", "production"))).toBeNull();
   });
 
   // Guards the test above: the pattern finds the module when it is bundled
-  test("a production app that uses task bundles src/task.ts", async () => {
+  test("a production app that uses task bundles src/composables/task.ts", async () => {
     expect.assertions(1);
     expect(TASK_MODULE.test(await bundle("{ task }", "production"))).toBe(true);
   });
