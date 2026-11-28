@@ -77,6 +77,8 @@ set(selected, 2); // row 2 gets "danger"
 
 An effect, sub or scope owns the effects, subs, computeds, scopes and `defer` cleanups its run creates; disposing it disposes them, newest first. An effect also disposes them before each re-run; a sub keeps them across calls. `scope(fn)` runs `fn` once, untracked, as an owner, and does not batch: at top level a write in `fn` runs the effects it reaches before `set` returns (`scope(() => batch(() => …))` runs them once, after the body). A scope made where nothing owns it is a root: keep it and dispose it.
 
+To dispose a root with `using` (`using app = scope(() => …)`: disposed when the block ends), run the init code in [`examples/disposable/disposable.ts`](examples/disposable/disposable.ts) (tested, not exported; copy it) once at startup. It sets `Symbol.dispose` once on the prototype every node shares, so it costs nothing per node; a property on each node would change its shape and slow the core. Its `declare module "stage1"` augmentation types every effect, sub, scope and computed as `Disposable`, in the whole TypeScript program that includes it.
+
 Code that runs later (an event handler, a timer, a promise callback) runs with no owner, so a scope made there is a root. To make it the component's, keep `const parent = owner()` while the component's body runs and create inside `within(parent, fn)` later:
 
 ```ts
@@ -419,6 +421,8 @@ Some optional features require a higher browser version:
 - `html` tagged template literal function uses `String.raw`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/raw#browser_compatibility)
 - ~~`onRemove` utility function uses `for...of` and `MutationObserver`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/for...of#browser_compatibility), [requirements](https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver/)~~
   - NOTE: Moved to `stage2` package
+- `using` with `examples/disposable` needs `Symbol.dispose`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/dispose#browser_compatibility)
+  - Where it is missing, a bundler's `using` falls back to `Symbol.for("Symbol.dispose")`: run `Symbol.dispose ??= Symbol.for("Symbol.dispose")` before that init code
 - `store` uses `Proxy`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy/Proxy#browser_compatibility)
   - Also uses [logical nullish assignment](<(https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Logical_nullish_assignment#browser_compatibility)>) and [optional chaining operator](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Optional_chaining#browser_compatibility), however, build tools can transform these for old browser targets
 

@@ -1,0 +1,8 @@
+{
+  // A program of its own: disposable.ts's module augmentation applies to every file of the
+  // program that includes it, so the root tsconfig.json excludes this directory (`bun test --check`
+  // in the test scripts checks it).
+  "extends": "../../tsconfig.json",
+  "include": ["."],
+  "exclude": []
+}

@@ -206,6 +206,8 @@ describe("dispose", () => {
     expectTypeOf(dispose).parameters.toEqualTypeOf<[node: Effect | Scope | Computed<unknown>]>();
     expectTypeOf(dispose).returns.toBeVoid();
     expectTypeOf(dispose).returns.not.toBeUndefined();
+    // Opt-in (examples/disposable, typed in a program of its own): handles are not Disposable
+    expectTypeOf<Effect | Scope | Computed<number>>().not.toExtend<Disposable>();
     expectTypeOf((e: Effect, s: Scope, c: Computed<number>, v: Signal<number>) => {
       dispose(e);
       dispose(s);

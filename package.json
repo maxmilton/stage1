@@ -66,8 +66,8 @@
     "lint:fmt": "oxfmt --check",
     "lint:js": "oxlint",
     "lint:ts": "tsc --noEmit",
-    "test": "bun test --only-failures",
-    "test:ci": "bun test --coverage --randomize --parallel --no-isolate --rerun-each=30 --dots",
+    "test": "bun test --check --only-failures",
+    "test:ci": "bun test --check --coverage --randomize --parallel --no-isolate --rerun-each=30 --dots",
     "test:e2e": "playwright test",
     "test:prod": "NODE_ENV=production bun test",
     "test:v8": "playwright test -c test/v8"

@@ -141,18 +141,6 @@ class Node {
   }
 }
 
-// TODO: Consider supporting disposal via Symbol.dispose either for all Node or add with an optional function.
-// Node.prototype[Symbol.dispose] = function (this: Node): void {
-//   dispose(this as unknown as Effect | Scope | Computed<unknown>);
-// };
-// const disposer = function (this: Effect | Scope | Computed<unknown>) {
-//   dispose(this);
-// };
-// export const disposable = <T extends Effect | Scope | Computed<unknown>>(node: T): T & Disposable =>
-//   Object.defineProperty(node, Symbol.dispose, {
-//     value: disposer,
-//   }) as T & Disposable;
-
 declare const brand: unique symbol;
 export interface Signal<T> {
   /** The current value: the untracked read. Write with `set`. */
