@@ -21,11 +21,11 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `task` (experimental) | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
-All three export the same `list` and `mark`. They import no signals: wire them with the tier's `sub`.
+All three export the same `list`, `mark` and `lease`. They import no signals: wire `list` and `mark` with the tier's `sub` (see "Shared resources" for `lease`).
 
 ```ts
 import { list, mark, set, signal, sub } from "stage1"; // or a lite tier: the same code
@@ -304,6 +304,104 @@ effect(() => {
 Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows. With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
 
 **`task(fn)` (experimental: it may change or be removed in any release)** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready` or `TaskStatus.Error` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and `fn` returns `WAIT` to stay pending (while another task's value is not there yet). It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` and aborting stay with you. What stays with you (inputs, reading it, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
+
+### Shared resources (`lease`, `leaseScope`)
+
+`lease(start)` counts the holders of one resource: the returned `acquire` calls `start` when the count goes from 0 to 1, and `start` returns the cleanup that the release bringing it back to 0 calls. Every acquisition returns the same `release` and neither allocates; release each one exactly once (a development build throws on an extra release). The next acquisition after the last release starts a fresh generation. It needs no signals, so every tier exports it.
+
+```ts
+import { defer, effect, get, lease, scope, set, signal } from "stage1";
+
+const dark = signal(false); // stable: it outlives the generations
+const acquire = lease(() => {
+  const query = matchMedia("(prefers-color-scheme: dark)");
+  const onChange = () => set(dark, query.matches);
+  query.addEventListener("change", onChange);
+  set(dark, query.matches);
+  return () => query.removeEventListener("change", onChange);
+});
+
+const panel = scope(() => {
+  defer(acquire()); // first, so the effects below are disposed before it releases
+  effect(() => show(get(dark)));
+});
+const sidebar = scope(acquire); // holds a lease until disposed: acquire has a scope's shape
+```
+
+An owner makes the release idempotent: `defer(acquire())` in an owner that already exists, or `scope(acquire)` (a scope of its own; it costs a little more to create, and the same memory). Acquire in a stable owner, not in an effect that re-runs: each re-run releases before its body acquires again, so a sole holder would stop and restart the resource.
+
+What `start` creates with stage1 (an effect, a computed, a sub) belongs to the owner it runs under, the first acquirer's, so disposing that consumer would dispose it for everyone. **`leaseScope(provider, init)` (experimental: it may change or be removed in any release)** gives each generation a scope of its own under a provider you choose: the first acquisition runs `init` in a new scope under `provider` (untracked, as `scope(init)`), the last release disposes it, and consumers hold a count, never an ownership edge:
+
+```ts
+import { defer, dispose, effect, get, leaseScope, owner, scope, set, signal, within } from "stage1";
+
+const provider = scope(() => {}); // made before the consumers, so disposed after them
+const latest = signal<string | undefined>(undefined); // stable: consumers keep it across generations
+
+const acquire = leaseScope(provider, () => {
+  const generation = owner()!; // for later callbacks: within() skips it once it is disposed
+  const ws = new WebSocket(url);
+  ws.onmessage = (event) => {
+    set(latest, String(event.data));
+  };
+  ws.onopen = () => {
+    within(generation, () => {
+      // Producer work, made later: the generation owns it, not whichever consumer came first
+      effect(() => {
+        ws.send(JSON.stringify({ subscribe: get(topic) }));
+      });
+    });
+  };
+  return () => ws.close();
+});
+
+const a = scope(() => {
+  defer(acquire());
+  effect(() => render(get(latest)));
+});
+const b = scope(() => {
+  defer(acquire());
+  effect(() => log(get(latest)));
+});
+dispose(a); // the socket and its effect keep running for b
+dispose(b); // the last release: the generation's effect, then ws.close()
+// The next acquisition opens a new socket; `latest` keeps its readers throughout
+```
+
+- **The provider** bounds the resource: disposing it disposes the running generation with leases still held, after which every release and later acquisition does nothing. Use a scope made for it (before the consumers), not `owner()` at the call: that could be a consumer or an effect that re-runs. One provider may hold many resources.
+- **Teardown** is a scope's: the generation's work newest first, then the cleanup `init` returned, untracked and under the owner of the code that made the last release (create nothing there). A generation that uses another resource holds it with `defer(other())`; its own teardown that needs that resource goes in a `defer` made after it, not in the returned cleanup.
+- **Errors**: a `start` or `init` that throws leaves the lease stopped (what `init` made is disposed) and the acquisition throws; a cleanup that throws reaches the last release, which an owner logs in development builds and drops in production ones.
+- **Reentrancy**: a scope's body and `within` do not batch, so a write in `start` at rest may run a reader that acquires the same lease before `start` returns: it joins the generation being started. A `start` that then throws while that acquisition is held is unsupported (development builds throw). An acquisition during the last release's cleanup starts the next generation before the old cleanup returns. Two resources that hold each other are never released.
+- **Async**: acquiring and releasing are synchronous. A later callback creates under the generation with `within(owner-kept-in-init, fn)`, which does nothing once that generation is disposed; writes to stable signals from such callbacks need their own guard (a flag the cleanup clears). Compose async startup and stale results with `task` or the "Async data" pattern.
+
+**Cold computeds, explicitly.** stage1's computeds never go cold on their own: one nobody reads stays linked to its sources (each write still walks to it) until its owner disposes it. To make a shared derivation exist only while something needs it, build it in a `leaseScope` generation: the first lease makes it, consumers share one instance and one evaluation per change, and the last release disposes it, unlinking it from its sources and dropping its cache.
+
+```ts
+import { type Computed, computed, defer, effect, get, leaseScope, scope } from "stage1";
+
+const provider = scope(() => {});
+let filtered: Computed<readonly Item[]> | undefined; // the running generation's
+
+const acquire = leaseScope(provider, () => {
+  const c = computed(() => filterItems(get(items), get(query)));
+  filtered = c;
+  return () => {
+    if (filtered === c) filtered = undefined; // only its own: a reacquisition during teardown may have replaced it
+  };
+});
+
+scope(() => {
+  defer(acquire()); // the demand boundary is this scope, not the effect's reads
+  effect(() => render(get(filtered!)));
+});
+```
+
+- One lease can cover a whole subgraph (computeds, effects, subs and the resources they use): one count at a boundary you choose, instead of liveness kept on every node.
+- Demand is the lease, never the reads: a consumer whose effect stops reading the computed keeps it until its scope releases, and no `get`, tracked or not, acquires. Hold the lease in the smallest stable owner that matches real demand.
+- Each generation is built and evaluated afresh; nothing dormant is kept. That suits subgraphs whose sources keep changing while unused, or that hold costly resources; a computed that is toggled on and off quickly with no change in between is cheaper kept (persistent).
+- After the last release, the core's walk stack can keep the most recently revalidated generation reachable until a later walk of the same depth replaces it: one walk's worth, never an accumulation.
+
+The full contracts are in the headers of [`src/composables/lease.ts`](src/composables/lease.ts) and [`src/composables/lease-scope.ts`](src/composables/lease-scope.ts). `lease` adds about 150 B minified (140 B gzip) and `leaseScope` about 60 B more (plus `within`, if the app does not use it already); an app that imports neither ships none of either.
 
 ### Migrating from the previous API
 

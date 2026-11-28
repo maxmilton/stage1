@@ -69,6 +69,8 @@ describe("index", () => {
     // A const enum, yet an object at runtime: Bun emits it (and inlines the members code reads)
     ["TaskStatus", "Object"],
     ["WAIT", "Object"],
+    ["lease", "Function"],
+    ["leaseScope", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
     ["text", "Function"],
@@ -138,6 +140,7 @@ describe("lite", () => {
     ["dispose", "Function"],
     ["batch", "Function"],
     ["trigger", "Function"],
+    ["lease", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
     ["text", "Function"],
@@ -177,6 +180,10 @@ describe("lite", () => {
     expect(liteExports.list).toBe(indexExports.list);
     expect(liteExports.mark).toBe(indexExports.mark);
   });
+  test("shares lease with stage1 (it needs no signals)", () => {
+    expect.assertions(1);
+    expect(liteExports.lease).toBe(indexExports.lease);
+  });
 });
 
 describe("ultralite", () => {
@@ -212,6 +219,7 @@ describe("ultralite", () => {
     ["set", "Function"],
     ["sub", "Function"],
     ["dispose", "Function"],
+    ["lease", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
     ["text", "Function"],
@@ -250,6 +258,10 @@ describe("ultralite", () => {
     expect.assertions(2);
     expect(ultraliteExports.list).toBe(indexExports.list);
     expect(ultraliteExports.mark).toBe(indexExports.mark);
+  });
+  test("shares lease with stage1 (it needs no signals)", () => {
+    expect.assertions(1);
+    expect(ultraliteExports.lease).toBe(indexExports.lease);
   });
 });
 

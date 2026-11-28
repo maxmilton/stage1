@@ -114,6 +114,63 @@ describe.each([
   });
 });
 
+// An app's bundle holds only what it imports: the same bytes through an entry as from the module
+// that defines the imports. Fails if package.json's "sideEffects": false goes (other modules' top-level
+// code then rides along).
+describe.each([
+  ["src/index.ts", "src/signal.ts", "computed, effect, get, set, signal"],
+  ["src/index.ts", "src/composables/lease.ts", "lease"],
+  ["src/lite/index.ts", "src/composables/lease.ts", "lease"],
+  ["src/ultralite/index.ts", "src/composables/lease.ts", "lease"],
+])("%s, importing what %s defines", (entry, module, names) => {
+  const bundle = async (from: string, nodeEnv: string) => {
+    const file = JSON.stringify(Bun.resolveSync(`./${from}`, process.cwd()));
+    const result = await Bun.build({
+      entrypoints: ["/app.ts"],
+      files: { "/app.ts": `import { ${names} } from ${file};\nglobalThis.app = { ${names} };` },
+      target: "browser",
+      minify: true,
+      define: { "process.env.NODE_ENV": JSON.stringify(nodeEnv) },
+    });
+    return result.outputs[0].text();
+  };
+
+  test.each(["production", "development"])("bundles the same bytes in %s", async (nodeEnv) => {
+    expect.assertions(1);
+    expect(await bundle(entry, nodeEnv)).toBe(await bundle(module, nodeEnv));
+  });
+});
+
+describe("src/composables/lease.ts", () => {
+  const bundle = async (nodeEnv: string) => {
+    const result = await Bun.build({
+      entrypoints: ["src/composables/lease.ts"],
+      target: "browser",
+      minify: true,
+      define: { "process.env.NODE_ENV": JSON.stringify(nodeEnv) },
+    });
+    return result.outputs[0].text();
+  };
+
+  test("a production build has no dev checks", async () => {
+    expect.assertions(1);
+    expect(await bundle("production")).not.toMatch(/stage1: /u);
+  });
+
+  test("a development build has the dev checks", async () => {
+    expect.assertions(1);
+    expect(await bundle("development")).toMatch(/stage1: /u);
+  });
+
+  // No signal core: a few dozen bytes past the counter itself
+  test("a production build is within expected size limits", async () => {
+    expect.assertions(2);
+    const code = await bundle("production");
+    expect(code.length).toBeGreaterThan(100);
+    expect(code.length).toBeLessThan(200);
+  });
+});
+
 // Characterization (Bun 1.4.4), behind the README's advice: an inherited NODE_ENV beats the flag.
 describe("bun build --production", () => {
   const build = (nodeEnv?: string) => {
