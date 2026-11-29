@@ -22,13 +22,17 @@ export const sd = (xs: readonly number[]): number => {
   const m = mean(xs);
   return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1));
 };
+/** Croux and Rousseeuw's (1992) small-sample factors for the MAD at n = 2…9 (index n − 2). */
+const MAD_SMALL = [1.196, 1.495, 1.363, 1.206, 1.2, 1.14, 1.129, 1.107];
 /**
- * 1.4826 × the median absolute deviation: a normal sample's SD, which one or two outlying values
- * barely move.
+ * 1.4826 × the median absolute deviation × the small-sample factor (`MAD_SMALL`, n / (n − 0.8)
+ * above 9): a normal sample's SD, unbiased to within about 1% at any length (without the factor
+ * 0.91 of it at 9 values, 0.84 at 6), which one or two outlying values barely move.
  */
 export const robustSd = (xs: readonly number[]): number => {
   const m = median(xs);
-  return 1.4826 * median(xs.map((x) => Math.abs(x - m)));
+  const n = xs.length;
+  return 1.4826 * (MAD_SMALL[n - 2] ?? n / (n - 0.8)) * median(xs.map((x) => Math.abs(x - m)));
 };
 export const quantile = (xs: readonly number[], q: number): number => {
   const s = xs.toSorted((a, b) => a - b);
@@ -395,11 +399,13 @@ export interface Noise {
    * shifts injected into recorded A/A twins (2026-11-27/28), the change `*` caught 80% of the time
    * per case was 9.0% in Claude Code cloud sessions, 7.5% in chat sessions, 6.0% in Codex tasks
    * and 4.0% on this desktop, where `rulePower` over the cases, each at its own SD, put it at 14.5,
-   * 12.0, 9.5 and 4.5%, and each at its robust σ at 8.5, 6.5, 5.5 and 4.0% (about 0.5 points
-   * optimistic in the cloud). A cloud record's line (`detectable` at
-   * the median case's robust σ) lay −2.1 to +1.0 points from what injection into that record
-   * measured (0.6 on average). On geomeans an SD was as accurate (within about 0.25–0.75 points),
-   * so `geo` stays one.
+   * 12.0, 9.5 and 4.5%, and each at its robust σ at 9.0, 7.0, 6.0 and 4.0% (8.5, 6.5, 5.5 and 4.0
+   * without `robustSd`'s small-sample factor). The line (`detectable` at the median case's robust
+   * σ) against injection into the same 52 (record, engine) cells: ×0.98 of the truth at their 17–37
+   * rounds (×0.96 without the factor), a cloud record's within ±2.1 points; cut to 9 rounds ×0.88
+   * (×0.81), to 6 ×0.73 (×0.62). Short cloud runs stay optimistic (×0.78 at 9 rounds): their
+   * slowdowns are heavier-tailed than `rulePower`'s normal rounds. On geomeans the SD's line is
+   * already pessimistic (×1.05–1.13 of the truth at 6 to 37 rounds), so `geo` stays a plain SD.
    */
   caseMed: number;
   caseP75: number;

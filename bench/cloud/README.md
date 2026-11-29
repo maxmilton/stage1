@@ -356,8 +356,11 @@ intervals come from a cluster bootstrap over (session, run, engine).
   - The resolving-power line holds when the trials past its geomean figure, or past its case
     figure for the quieter half of cases, are caught 80% of the time or more. That is, the
     interval's upper bound is not below 80%.
-  - At the expected rounds, the normal model expects the median case to be caught 77–81% of the
-    time at its line (66–74% only at 6–9 rounds).
+  - At the expected rounds, the normal model expects the median case to be caught 77–82% of the
+    time at its line (77–79% at 6–9 rounds).
+  - Amended before any session's records were read: the tool's per-case robust σ gained a
+    small-sample factor (`tool/stats.ts` `robustSd`). These checks recompute every session's σ and
+    line from its records with the factor, whichever version printed its report.
 - **Coverage and accuracy.**
   - Coverage of the ±: the nominal coverage is 95%. It counts as under-covering when the upper
     bound lies below 90%.

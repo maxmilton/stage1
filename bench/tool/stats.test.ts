@@ -40,6 +40,7 @@ import {
   roundsRatio,
   rulePower,
   sd,
+  uniform,
 } from "./stats.ts";
 
 /** Rounds of 7 samples around each centre (±0.5%, deterministic). */
@@ -104,10 +105,22 @@ describe("paired", () => {
 });
 
 describe("robustSd", () => {
-  test("is 1.4826 × the median absolute deviation, whatever the outlier", () => {
+  test("is 1.4826 × the median absolute deviation × the small-sample factor, whatever the outlier", () => {
     expect.assertions(1);
-    // |x − 3|: 2 1 0 1 97, median 1
-    expect(robustSd([1, 2, 3, 4, 100])).toBeCloseTo(1.4826, 12);
+    // |x − 3|: 2 1 0 1 97, median 1; Croux and Rousseeuw's factor at n = 5: 1.206
+    expect(robustSd([1, 2, 3, 4, 100])).toBeCloseTo(1.4826 * 1.206, 12);
+  });
+  test.each([6, 9, 17, 40])("estimates a normal sample's SD without bias at %i values", (count) => {
+    expect.assertions(1);
+    const random = uniform(count);
+    const normal = (): number =>
+      Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    const draws = 20_000;
+    let sum = 0;
+    for (let draw = 0; draw < draws; draw++) sum += robustSd(Array.from({ length: count }, normal));
+    // the published factors leave ±1.1% with this median (even n averaged), 20 000 draws ±0.6% (2
+    // se at n = 6); without them the MAD reads 0.84, 0.91, 0.95 and 0.98
+    expect(Math.abs(sum / draws - 1)).toBeLessThan(0.015);
   });
 });
 
@@ -542,7 +555,7 @@ describe("plan", () => {
   test("calls the case σ robust", () => {
     expect.assertions(1);
     expect(builtInPlan("geo:1%")).toContain(
-      "σ (A/A): bun geo 1.4% case robust 3.7/4.9% (store A/A, built in)",
+      "σ (A/A): bun geo 1.4% case robust 3.9/5.1% (store A/A, built in)",
     );
   });
   test("sizes a target's rounds by * itself at the geomean's σ or the robust case σ, and says so", () => {
@@ -558,13 +571,13 @@ describe("plan", () => {
   });
   test("sizes a geomean target at its σ and 1% floor, a case target at its σ and 3% floor", () => {
     expect.assertions(1);
-    // The built-in bun σ (geo 1.4%, case 3.7/4.9%) by rulePower: geo 2% from 9 rounds (none at
-    // the 3% floor); case 4% from 17 (15 at the 1% floor, 6 at the geomean's σ), at the p75 from 28
+    // The built-in bun σ (geo 1.4%, case 3.9/5.1%) by rulePower: geo 2% from 9 rounds (none at
+    // the 3% floor); case 4% from 17 (15 at the 1% floor, 6 at the geomean's σ), at the p75 from 30
     expect(
       ["geo:2%", "case:4%", "case:4%@p75"].map(
         (target) => /: bun (?<count>\S+) -> /u.exec(builtInPlan(target))?.groups?.["count"],
       ),
-    ).toEqual(["9", "17", "28"]);
+    ).toEqual(["9", "17", "30"]);
   });
   // Regression: a missing wall counted as a free round, so 790 rounds "fit" the budget
   test("leaves the minutes open without a wall", () => {

@@ -413,16 +413,16 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
   (stats.ts `detectable`, the `rulePower` model `plan` uses), with how many cases have fewer than
   6 clean rounds (no `*` there). The geomean's σ is the SD of its per-round log ratios; a case's
   is robust (`case median … robust σ`, in `plan` too): 1.4826 × the median absolute deviation of
-  its per-round log ratios, which one or two slowed processes barely move, as the rule (the sign
-  test, the pooled median) is barely moved by them. With shifts injected into the A/A twins of
-  the records of 2026-11-27/28, a case's SD put the median case's reach at 1.3–3× what `*` caught
-  in cloud sessions (one Claude Code cloud session read 14–15%, where resampling its own rounds
-  gave 3.6–6.0%), the robust σ within about 0.5 points over an environment's records (slightly
-  optimistic), and a single cloud record's line within −2.1 to +1.0 points (0.6 on average) of
-  what injection into that record measured; on this desktop it moved the line by at most 1.2
-  points at 16 CPUs and pinned to one core's two threads, and by up to 5.1 pinned to one thread of
-  each of two cores, where the injected shifts sided with it (caught 80% from 5.0%; the SD said
-  8.0%, the robust σ 4.5%). On geomeans the SD was as accurate.
+  its per-round log ratios times a small-sample factor (stats.ts `robustSd`), which one or two
+  slowed processes barely move, as the rule (the sign test, the pooled median) is barely moved by
+  them. With shifts injected into the A/A twins of the records of 2026-11-27/28, a case's SD put
+  the median case's reach at 1.3–3× what `*` caught in cloud sessions (one Claude Code cloud
+  session read 14–15%, where resampling its own rounds gave 3.6–6.0%). The robust σ matched what
+  `*` caught over each environment's records (Claude Code cloud 9.0%, chat 7.0 against 7.5, Codex
+  6.0, this desktop 4.0–5.0 at 16 CPUs and pinned to two), and a single record's line lay within
+  ±2.1 points of what injection into it measured (×0.98 on average, at 17–37 rounds). A shorter
+  run's line is optimistic: cut to 9 rounds it read ×0.88 of the truth (a cloud run's ×0.78), to
+  6 ×0.73. On geomeans the SD's line was slightly pessimistic (×1.05–1.13).
   Below 6 rounds with a clean case it says ``no `*` possible`` (with
   or without the twin), and below 6 clean rounds of the median case
   ``case median no `*` possible``: half the cases or more get none, while the geomean's `*` still

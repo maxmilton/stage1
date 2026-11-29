@@ -70,11 +70,11 @@ export interface Sigma {
  * prelude), which replaced an older harness's SD-based σ.
  */
 const FALLBACK_SIGMA: Record<string, Sigma> = {
-  bun: { geo: 0.014, caseMed: 0.037, caseP75: 0.049, from: "store A/A, built in" },
-  node: { geo: 0.016, caseMed: 0.034, caseP75: 0.059, from: "store A/A, built in" },
-  chrome: { geo: 0.008, caseMed: 0.019, caseP75: 0.037, from: "store A/A, built in" },
-  "chrome-maglev": { geo: 0.012, caseMed: 0.016, caseP75: 0.024, from: "store A/A, built in" },
-  chromium: { geo: 0.011, caseMed: 0.021, caseP75: 0.031, from: "store A/A, built in" },
+  bun: { geo: 0.014, caseMed: 0.039, caseP75: 0.051, from: "store A/A, built in" },
+  node: { geo: 0.016, caseMed: 0.035, caseP75: 0.061, from: "store A/A, built in" },
+  chrome: { geo: 0.008, caseMed: 0.02, caseP75: 0.039, from: "store A/A, built in" },
+  "chrome-maglev": { geo: 0.012, caseMed: 0.016, caseP75: 0.025, from: "store A/A, built in" },
+  chromium: { geo: 0.011, caseMed: 0.022, caseP75: 0.032, from: "store A/A, built in" },
 };
 
 export interface Loaded {
