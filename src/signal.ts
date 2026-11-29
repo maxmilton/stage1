@@ -722,6 +722,20 @@ const getOwner = (): Effect | Scope | undefined => {
 export { getOwner as owner };
 
 /**
+ * The effect, sub or scope that owns `node`, if any: undefined for a root, and for a node disposed
+ * (and out of its owner's list: during its own teardown it is still in it). Not its climb target
+ * (`o`, I3): that skips scopes. Walks the newer siblings (I3: the owner is the `p` whose newest
+ * child is the node walked from), so it takes one step for its owner's newest child and one more
+ * per newer sibling, however they were made.
+ */
+export const ownerOf = (node: Effect | Scope | Computed<unknown>): Effect | Scope | undefined => {
+  let n = node as unknown as Node;
+  let p = n.p;
+  while (p !== undefined && p.s !== n) p = (n = p).p;
+  return p as unknown as Effect | Scope | undefined;
+};
+
+/**
  * Runs `fn` untracked as the owner `target`: what it creates belongs to `target`, as if its run had
  * created it (an effect disposes it before its next run). Not batched, as a scope's body. Gives
  * back the owner and tracker it found, even if `fn` throws, and returns what `fn` returns. A
@@ -915,6 +929,71 @@ export const scheduledSub = <T>(
   );
   state = 0;
   return n as unknown as Effect;
+};
+
+// ── Context ──────────────────────────────────────────────────────────────────
+// A value found by ownership position rather than passed down: `provide` registers it on the
+// current owner, `inject` returns the one of the nearest owner, from the current one up (ownerOf's
+// walk, inlined: interpreters pay for the call). Not reactive: inject subscribes nothing, and a
+// provide reaches only later injects (provide a signal for a value that changes). A key is a
+// WeakMap from owner to a box `{ v }`: an explicit undefined shadows, and a replace (a sub's later
+// call) is a field write that adds no cleanup. The first provide on an owner defers the delete: an
+// effect's before its re-run, a scope's or sub's at disposal. Weak: a key keeps no owner alive.
+
+/** A context key: `provide` registers a `T` by it, `inject` finds one. */
+export interface Context<T> {
+  readonly [brand]: "context";
+  /** Type only: `T` is written and read, so a key is invariant in it. */
+  readonly t?: (value: T) => T;
+}
+type Registry = WeakMap<Node, { v: unknown }>;
+
+/** A new context key: two keys never share registrations, whatever their `T`. */
+export const context = <T>(): Context<T> => new WeakMap() as unknown as Context<T>;
+
+/**
+ * Registers `value` for `key` on the current owner, for it and what it owns (the nearest one wins);
+ * again on the same owner, replaces it for later injects. An explicit undefined shadows an
+ * ancestor's value. Goes with the owner's disposal (an effect's: before its re-run). Makes no
+ * owner.
+ */
+export const provide = <T>(key: Context<T>, value: NoInfer<T>): void => {
+  if (process.env.NODE_ENV !== "production") {
+    if (inComputed()) report("critical", "provide inside a computed");
+    // Production builds throw too: the WeakMap's TypeError for an undefined key
+    if (owner === undefined) report("critical", "provide outside an effect, sub, or scope");
+  }
+  const o = owner as Node;
+  const m = key as unknown as Registry;
+  const e = m.get(o);
+  if (e !== undefined) e.v = value;
+  else {
+    // Before the set: a defer that throws leaves nothing registered
+    defer(() => {
+      m.delete(o);
+    });
+    m.set(o, { v: value });
+  }
+};
+
+/**
+ * The value of `key` the current owner or the nearest owner above it registered, or undefined if
+ * none did (or nothing owns). Subscribes nothing: resolve once, while the owner is built, and keep
+ * the result. One WeakMap get per owner climbed, plus ownerOf's steps over newer siblings.
+ */
+export const inject = <T>(key: Context<T>): T | undefined => {
+  if (process.env.NODE_ENV !== "production" && inComputed()) {
+    report("critical", "inject inside a computed");
+  }
+  const m = key as unknown as Registry;
+  for (let n = owner; n !== undefined;) {
+    const e = m.get(n);
+    if (e !== undefined) return e.v as T;
+    let p = n.p;
+    while (p !== undefined && p.s !== n) p = (n = p).p;
+    n = p;
+  }
+  return undefined;
 };
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────

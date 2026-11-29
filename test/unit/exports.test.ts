@@ -14,7 +14,7 @@ import type {
 } from "../../src/lite/signal.ts";
 import * as macroExports from "../../src/macro.ts";
 import type { Marked, Rows } from "../../src/reconcile.ts";
-import type { Computed, Effect, Scheduler, Scope, Signal } from "../../src/signal.ts";
+import type { Computed, Context, Effect, Scheduler, Scope, Signal } from "../../src/signal.ts";
 import * as standaloneExports from "../../src/standalone/index.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
 import * as ultraliteExports from "../../src/ultralite/index.ts";
@@ -35,6 +35,7 @@ describe("index", () => {
     expectTypeOf<indexExports.Effect>().toEqualTypeOf<Effect>();
     expectTypeOf<indexExports.Scope>().toEqualTypeOf<Scope>();
     expectTypeOf<indexExports.Scheduler>().toEqualTypeOf<Scheduler>();
+    expectTypeOf<indexExports.Context<number>>().toEqualTypeOf<Context<number>>();
     expectTypeOf<indexExports.Rows<number, string, Element>>().toEqualTypeOf<
       Rows<number, string, Element>
     >();
@@ -68,7 +69,11 @@ describe("index", () => {
     ["batch", "Function"],
     ["untracked", "Function"],
     ["owner", "Function"],
+    ["ownerOf", "Function"],
     ["within", "Function"],
+    ["context", "Function"],
+    ["provide", "Function"],
+    ["inject", "Function"],
     ["trigger", "Function"],
     ["scheduledEffect", "Function"],
     ["scheduledSub", "Function"],

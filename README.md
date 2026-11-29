@@ -21,7 +21,7 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `scheduledEffect`, `scheduledSub`, `when`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
@@ -127,6 +127,40 @@ sub(items, rows);
 ```
 
 A row that owns several things makes them in a scope of its own, `tr.s = scope(() => { … })`, and `drop` disposes `tr.s` (without that `drop` the scope lives until the sub is disposed, and nothing warns). Make row effects in `create`: what `update` makes belongs to the sub. On clear and replace the list calls `rows.forEach(drop)`, so write `drop` to use only its first parameter.
+
+### Context (`stage1`)
+
+`provide(key, value)` registers a value on the current owner; `inject(key)` returns the value of the nearest owner, from the current one up, that registered one for that key, or `undefined`. Use it when the value depends on where code sits in the owner tree, not on who calls it: separate app roots with their own services, nested theme or locale overrides, form-local state, a component library whose parts find a common ancestor without every caller in between passing it on. Otherwise pass an argument or import a module-level value: both are simpler and cost nothing.
+
+```ts
+import { context, effect, get, inject, provide, scope, set, type Signal, signal } from "stage1";
+
+const Theme = context<Signal<string>>();
+
+scope(() => {
+  const theme = signal("dark");
+  provide(Theme, theme);
+  scope(() => {
+    const t = inject(Theme)!; // resolve once, while the owner is built
+    effect(() => {
+      document.body.className = get(t);
+    });
+  });
+  set(theme, "light"); // the effect re-runs: a provided signal is an ordinary signal
+});
+```
+
+- `context<T>()` makes a key: two keys never share values, whatever their `T`. `provide` makes no owner of its own: the value applies to the current owner, what it owns, and code run `within` it; not to its siblings or above it.
+- `provide` again on the same owner replaces the value for later injects (a sub's later calls do this without adding cleanups). An explicit `undefined` shadows an ancestor's value. The registration goes with the owner: at disposal, and for an effect before each re-run, so a re-run that provides again gives what it makes the new value. Outside an owner `provide` throws (development builds say so; production builds throw the `WeakMap`'s `TypeError`).
+- Not reactive: `inject` reads and subscribes nothing, and a later `provide` does not reach what already injected. To share a value that changes, provide a signal, as above, rather than providing again. Re-providing from an effect also costs its re-runs a cleanup and a `WeakMap` write each.
+- Resolve once and keep the result: `const s = inject(Service)!; effect(() => use(s));`, not `effect(() => use(inject(Service)!))`.
+- Lookup follows owners, never the DOM: a portal sees its owner's values wherever its nodes go. A list's rows see what the sub running the list sees; a row that provides its own makes a scope for it (as `tr.s` above).
+- Code that runs later (an event, a timer, after an `await`) has no owner, so `inject` there returns `undefined`: inject while the component's body runs and keep the value, or keep `owner()` and call `within(parent, () => inject(key))`. A cleanup runs under the owner that disposes it (none, for a `dispose` at top level), not its own: resolve before.
+- Provide before making children: a value provided first is still registered while those children's cleanups run (newest first), one provided after them is already gone.
+- `inject` and `provide` inside a computed's getter are errors (development builds throw): a computed has no owner of its own, so resolve outside it and read the result inside.
+- Cost: nothing when unused (an app that does not import them ships none of it). The first `provide` on an owner adds a cleanup and a small entry; a replace is a lookup and a field write. `inject` does one `WeakMap` lookup per owner it climbs, and owners keep their children newest first with no parent pointer, so climbing from an owner also steps over every sibling made after it. While a tree is built each owner is its owner's newest child, so inject during building is cheap. Later, from an old owner with many newer siblings, it is not: `within` the first of 10,000 rows steps over the other 9,999 (tens of microseconds even in optimized code).
+- `ownerOf(node)` returns the owner of an effect, sub, scope or computed, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
+- Context needs `WeakMap` (Chrome 36, Edge 12, Firefox 6, Safari 8).
 
 ### Events
 
@@ -642,6 +676,7 @@ Some optional features require a higher browser version:
   - NOTE: Moved to `stage2` package
 - `using` with `examples/disposable` needs `Symbol.dispose`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Symbol/dispose#browser_compatibility)
   - Where it is missing, a bundler's `using` falls back to `Symbol.for("Symbol.dispose")`: run `Symbol.dispose ??= Symbol.for("Symbol.dispose")` before that init code
+- `context`, `provide` and `inject` use `WeakMap`; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/WeakMap#browser_compatibility)
 - `scheduledEffect` and `scheduledSub` default to `queueMicrotask` (Chrome 71, Firefox 69, Safari 12.1); [requirements](https://developer.mozilla.org/en-US/docs/Web/API/Window/queueMicrotask#browser_compatibility)
   - On older engines, pass a scheduler, e.g. `(run) => Promise.resolve().then(run)` (an error it throws then surfaces as an unhandled rejection)
 - `listen`'s options object needs Chrome 49, Firefox 49, Safari 10; older engines read any object as `capture: true` (its cleanup still matches); [requirements](https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener#browser_compatibility)
