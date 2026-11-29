@@ -210,6 +210,32 @@ export const RUSH_GRACE_S = KILL_AFTER_S / 2;
 export const MEMORY_MAX = "6G";
 /** Smi-safe gate: the TF tier ~4.3 ms, Maglev ~7, baseline ~40+. */
 export const GATE_MS = 10;
+/**
+ * A Chromium timed browser's Smi-safe gate passes within this many times its own version gate's
+ * reading (same host, build and flags, the tier proven there by natives) where that is above the
+ * arm's limit. The limits leave this desktop ×2.3–2.4 (TF tier) and ×2.8–2.9 (Maglev), a slower
+ * host less: a Codex task (2026-11-29) ran the TF tier in 6.7–6.8 ms, Maglev in 12.2–12.6, and its
+ * timed browser read 11.5/10.4 ms, every loop of the gate ×1.5–1.8 (host contention: the round
+ * that followed measured 0.79 cores of steal), a drop at 10 ms. Sparkplug runs ×5.7 Maglev's time
+ * and ×9 the TF tier's, and TIMED_GATE_MAX_MS keeps it out whatever the version gate read.
+ */
+export const TIMED_GATE_RATIO = 2.5;
+/**
+ * The most that TIMED_GATE_RATIO may raise a timed gate's bound to, ms, whatever the version gate
+ * read: a reference may itself be slowed and still pass (chrome-maglev's up to 20 ms). Chrome 159's
+ * Sparkplug runs the gate's loop in 38.9–41 ms (the whole gate 40.9–41.2) on this desktop, the
+ * fastest host known (10 launches, full Chrome and the headless shell), so it stays ×1.30 out;
+ * Codex's Maglev keeps ×2.4.
+ */
+export const TIMED_GATE_MAX_MS = 30;
+/**
+ * Re-runs of a check suite that fails on the gate's time alone (engines.ts `judgeRuns`): the limits
+ * stay absolute and contention only adds time, so a passing re-run is a real reading (on every arm
+ * but Firefox's, the other checks also prove the tier), and host contention passes in seconds: a
+ * Codex task's slowed two consecutive suites, node's and chrome's, by ×1.6–1.9, and not the next,
+ * chrome-maglev's.
+ */
+export const GATE_RERUNS = 2;
 /** Process or page timeout, s (--timeout). */
 export const PROCESS_TIMEOUT_S = 300;
 

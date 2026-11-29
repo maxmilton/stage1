@@ -564,5 +564,15 @@ Six runs of the kit (2026-11-28):
   the two flagged `build changed` on both chrome arms, their klass geomeans within (1.007 against
   1.013, 1.444 against 1.448).
 
+Another Codex task (2026-11-29, the same machine type) ran the chrome arms on Chrome's headless
+shell 159.0.8154.6: it started there, and both chrome arms passed their version gates. chrome's and
+node's had failed in `engines` on the gate's time alone (×1.6–1.9 slow), and passed when the smoke
+checked them again seconds later. The smoke then dropped chrome at its timed browser's 10-ms gate:
+it read 11.5/10.4 ms against its version gate's 6.7/6.8, TurboFan code slowed ×1.5–1.8 by host
+contention (every loop of the gate, the `| 0` witness too; the round that followed measured 0.79
+cores of steal), so `run.sh` left both chrome arms out and timed bun and node alone. A timed
+browser's bound is now relative to its version gate's reading, and a suite that fails on the gate's
+time alone runs again (bench/README.md "Version gate").
+
 Still open: whether a background command survives a session's pause (`run.sh`'s clock line flags a
-gap), and whether the headless shell starts in a Codex task itself (in the mirror only, so far).
+gap).

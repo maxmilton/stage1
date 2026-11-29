@@ -2,13 +2,14 @@
 // V8 arm names its top tier explicitly. Before timing, checks.ts passes every engine through the
 // version gate (a check suite cached per engine, version, and flag set); a page arm then gets its
 // timed browser, gated again: a Chromium arm's renderers' flag dumps are counted for the whole run,
-// and its timed browser runs the Smi-safe gate; a Firefox or WebKit arm's (hosts/browsers.ts) runs
-// its gate page (isolation, timers, the gate, the sink loop, GC, heap, scheduling). A failed check
-// drops that engine, not the run. bun and node always start through the bench-bun / bench-node
-// symlinks (lock.ts `bins`).
+// and its timed browser runs the Smi-safe gate (at the arm's limit, or within TIMED_GATE_RATIO of
+// the version gate's reading, at most TIMED_GATE_MAX_MS); a Firefox or WebKit arm's
+// (hosts/browsers.ts) runs its gate page (isolation, timers, the gate, the sink loop, GC, heap,
+// scheduling). A failed check drops that engine, not the run. bun and node always start through
+// the bench-bun / bench-node symlinks (lock.ts `bins`).
 
 import type { Browser, Page } from "@playwright/test";
-import { GATE_MS, TOOL } from "./config.ts";
+import { GATE_MS, GATE_RERUNS, TIMED_GATE_MAX_MS, TIMED_GATE_RATIO, TOOL } from "./config.ts";
 import {
   type BrowserName,
   gatePage,
@@ -357,13 +358,34 @@ export const traceProblems = (tier: TopTier, trace?: Trace): string[] => {
   return problems;
 };
 
-/** The Smi-safe gate against the arm's limit (recorded only when the limit is Infinity). */
-export const gateProblems = (engine: Engine, tier: Tier): string[] => {
+/**
+ * The Smi-safe gate against the arm's limit (recorded only when the limit is Infinity), or, given
+ * the version gate's reading on this host (`checked`: a Chromium timed browser), against
+ * TIMED_GATE_RATIO times that reading, at most TIMED_GATE_MAX_MS, where this is higher.
+ */
+export const gateProblems = (engine: Engine, tier: Tier, checked?: Tier): string[] => {
   const limit = engine.gateMs ?? GATE_MS;
-  return Math.max(tier.loopMs, tier.callsMs) > limit
-    ? [`gate loop ${tier.loopMs} / calls ${tier.callsMs} ms > ${limit}`]
-    : [];
+  const reading = checked === undefined ? 0 : Math.max(checked.loopMs, checked.callsMs);
+  const ratio = Math.round(TIMED_GATE_RATIO * reading * 100) / 100;
+  const scaled = Math.min(ratio, TIMED_GATE_MAX_MS);
+  if (Math.max(tier.loopMs, tier.callsMs) <= Math.max(limit, scaled)) return [];
+  const bound =
+    scaled > limit
+      ? `${scaled} (${TIMED_GATE_RATIO}× the version gate's ${reading}${ratio > scaled ? ", capped" : ""})`
+      : limit;
+  return [`gate loop ${tier.loopMs} / calls ${tier.callsMs} ms > ${bound}`];
 };
+
+/** A Chromium timed browser's verdict: the checked build, and its gate against the version gate's. */
+export const timedProblems = (
+  engine: Engine,
+  check: Check,
+  gate: Tier,
+  version: string,
+): string[] => [
+  ...gateProblems(engine, gate, check.suite?.tier),
+  ...(check.version.includes(version) ? [] : [`version ${version}, gate checked ${check.version}`]),
+];
 
 /** The `| 0` witness, read for Chromium's optimizing arms only (V8 15.8's TurboFan is slow there). */
 export const tierNotes = (engine: Engine, tier: Tier | undefined): string[] => {
@@ -481,6 +503,30 @@ export const judge = (engine: Engine, raw: Raw): { problems: string[]; notes: st
   };
 };
 
+/**
+ * The check suite's verdict, the suite run again (`run`) up to GATE_RERUNS times while it fails on
+ * the gate's time alone (every other check passed). Each earlier reading stays as a note.
+ */
+export const judgeRuns = async <T extends Raw>(
+  engine: Engine,
+  run: () => Promise<T> | T,
+): Promise<{ raw: T; problems: string[]; notes: string[] }> => {
+  const earlier: string[] = [];
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- one suite at a time, after the last one failed
+    const raw = await run();
+    const { problems, notes } = judge(engine, raw);
+    const gate = gateProblems(engine, raw.tier);
+    if (
+      earlier.length === GATE_RERUNS
+      || gate.length === 0
+      || problems.some((text) => !gate.includes(text))
+    )
+      return { raw, problems, notes: [...earlier, ...notes] };
+    earlier.push(`suite re-run after ${gate[0]} (| 0: ${raw.tier.wrapMs ?? "-"})`);
+  }
+};
+
 /** A page engine's timed browser for the whole run. */
 export interface Timed {
   browser: Browser;
@@ -505,7 +551,7 @@ const fail = (check: Check, problems: string[]): void => {
   check.pass = false;
 };
 
-/** Chromium: the Smi-safe tier.js times (no natives) at the arm's limit, the gate's version. */
+/** Chromium: the Smi-safe tier.js times (no natives), the gate's version (`timedProblems`). */
 const launchTimedChrome = async (engine: Engine, check: Check): Promise<Timed | undefined> => {
   let chrome: Chrome;
   try {
@@ -521,13 +567,7 @@ const launchTimedChrome = async (engine: Engine, check: Check): Promise<Timed | 
   const gate = await evaluateIn<Tier>(chrome.browser, PAGE_TIER);
   check.gate = gate;
   check.notes.push(...tierNotes(engine, gate).map((text) => `timed browser: ${text}`));
-  const version = chrome.browser.version();
-  const problems = [
-    ...gateProblems(engine, gate),
-    ...(check.version.includes(version)
-      ? []
-      : [`version ${version}, gate checked ${check.version}`]),
-  ];
+  const problems = timedProblems(engine, check, gate, chrome.browser.version());
   if (problems.length > 0) {
     await chrome.close();
     fail(check, problems);

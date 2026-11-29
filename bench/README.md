@@ -187,13 +187,34 @@ check suite runs (cold, all 10 arms with their timed browsers: 33 s) and is cach
   runs without it, as a note (`unflagged default: turbofan` for Chrome 159), never a failure.
 - Firefox and WebKit have a gate of their own (below).
 
-A failing suite is not cached, because load or efficiency mode can be transient. The run drops that
-arm as `UNSUPPORTED` with the reasons, and the next run checks it again. An arm is never relabelled.
+A suite that fails on the gate's time alone, every other check passing, runs again, up to twice
+(config.ts `GATE_RERUNS`), and passes when a re-run does. Its notes keep each earlier reading
+(`suite re-run after gate loop 10.9 / calls 12.7 ms > 10 (| 0: 125)`); a re-run that fails to
+launch fails the check as `check suite failed`, without them. The limits stay absolute (this
+reading is the timed browser's reference) and contention only adds time, so a passing re-run is a
+real reading; on every arm but Firefox's, the other checks also prove the tier. Host contention
+passes in seconds: in a Codex task (2026-11-29) it slowed node's and chrome's suites ×1.6–1.9, and
+not chrome-maglev's, which ran next. A failing suite is not cached, because load or efficiency mode
+can be transient. The run drops that arm as `UNSUPPORTED` with the reasons, and the next run checks
+it again. An arm is never relabelled.
+
 Then, per run, each page arm gets a timed browser. A Chromium arm's must report the checked version
-and pass the Smi-safe gate at the arm's limit, and its renderers' flag dumps are re-checked every
-round; a Firefox or WebKit arm's runs its gate page again. A browser that exits or disconnects (a
-page fails and the browser is gone within 2 s) drops its arm with one problem line. A Chromium
-launch that fails (the check suite's, a timed browser's) puts on its problem line, from
+and pass the Smi-safe gate at the arm's limit or within 2.5× its version gate's reading, at most 30
+ms, whichever is higher (config.ts `TIMED_GATE_RATIO`, `TIMED_GATE_MAX_MS`), and its renderers' flag
+dumps are re-checked every round; a Firefox or WebKit arm's runs its gate page again. The limits are
+this desktop's, where they leave ×2.3–2.4 over the TF tier and ×2.8–2.9 over Maglev. A slower host
+leaves less: in that Codex task the TF tier ran the gate in 6.7–6.8 ms and Maglev in 12.2–12.6, and
+a timed browser read 11.5/10.4 ms seconds after its version gate's 6.7/6.8, every loop of the gate
+×1.5–1.8 (the `| 0` loop too: host contention, not another tier; the round that followed measured
+0.79 cores of steal). The 30-ms ceiling keeps a Sparkplug browser out whatever the version gate
+read, since a slowed one can still pass (chrome-maglev's up to 20 ms): Chrome 159's Sparkplug runs
+the gate's loop in 38.9–41 ms (the whole gate 40.9–41.2) on this desktop, the fastest host known,
+so chrome's bound is at most 25 ms (×1.56 below that) and chrome-maglev's 30 (×1.30), which still
+leaves Maglev ×2.4 on Codex. Telling the TF tier from Maglev (×1.6–1.9) is the version gate's tier
+cap and compiler proof, never a time, so chrome's timed bound admits Maglev's time on every host:
+contention there slowed the TF tier to Maglev's time. A browser that exits or disconnects (a page
+fails and the browser is gone within 2 s) drops its arm with one problem line.
+A Chromium launch that fails (the check suite's, a timed browser's) puts on its problem line, from
 Playwright's browser log (its last 150 lines), the browser's stderr lines there without a crash
 dump's stack frames and registers (the cause, such as a FATAL line, comes before the dump), at most
 10 (the first ones and the last 3), its exit and the launch argv, which the log and the record keep (hosts/chromium.ts `launchText`). Every
@@ -1005,7 +1026,7 @@ read both headers (`report`) first.
 
 - `tool/config.ts` is the one config: lock, symlink and check-cache dirs, the CPU accounting
   (`BENCH_ACCOUNTING`), the terser/swc entry files and options, budgets, idle, loud and clean
-  thresholds, the busy stop, default gate limit.
+  thresholds, the busy stop, the gate's default limit, timed ratio, ceiling, and re-runs.
 - `tool/`:
   - `bench.ts` CLI;
   - `run.ts` runner;

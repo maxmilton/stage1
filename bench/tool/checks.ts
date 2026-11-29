@@ -17,9 +17,11 @@
 // launch's flag dumps, which compiler the same Chrome runs without it (a note). Firefox and WebKit
 // (hosts/browsers.ts): the identity is the selected path (host build, or image Id) at the client's
 // pinned revision, and the suite is one launch on that path and its gate page (engines.ts
-// pageProblems); with no usable path the arm is unsupported. A failing suite is not cached (load
-// or efficiency mode can be transient): the run drops the arm as unsupported and the next run
-// checks it again.
+// pageProblems); with no usable path the arm is unsupported. A suite that fails on the gate's time
+// alone runs again, up to config.ts GATE_RERUNS times (engines.ts judgeRuns: host contention passes
+// in seconds and only adds time, and the limits stay absolute), each earlier reading kept as a
+// note. A failing suite is not cached (load or efficiency mode can be transient): the run drops the
+// arm as unsupported and the next run checks it again.
 
 // oxlint-disable node/no-sync -- one-off reads at run start
 
@@ -35,7 +37,7 @@ import {
   type Engine,
   ENGINES,
   hostArgv,
-  judge,
+  judgeRuns,
   pageFamily,
   PROBE_FLAG,
   type Raw,
@@ -340,8 +342,11 @@ export const versionGate = async (
   let check: VersionCheck;
   let dump = "";
   try {
-    const { launches, dump: text, ...raw } = await gather(engine, browser);
-    const { problems, notes } = judge(engine, raw);
+    const {
+      raw: { launches, dump: text, ...raw },
+      problems,
+      notes,
+    } = await judgeRuns(engine, () => gather(engine, browser));
     dump = text;
     check = { ...base, ...raw, launches, pass: problems.length === 0, problems, notes };
   } catch (error) {

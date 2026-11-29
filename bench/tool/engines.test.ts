@@ -9,16 +9,21 @@ import {
   armNotes,
   canonical,
   capsProblems,
+  type Check,
   DEFAULT_ENGINES,
   type Engine,
   ENGINES,
   flagProblems,
   gateProblems,
   judge,
+  judgeRuns,
   NO_GC_NOTE,
   NO_THREADS,
   pageProblems,
   PROBE_FLAG,
+  type Raw,
+  type Tier,
+  timedProblems,
   traceProblems,
   unflaggedNote,
   unknownProblems,
@@ -363,6 +368,129 @@ describe("gateProblems", () => {
     expect.assertions(1);
     expect(gateProblems(ENGINES["chrome-sparkplug"], { loopMs: 39, callsMs: 41 })).toEqual([]);
   });
+  // Regression: a Codex task (Xeon Platinum 8573C, Chrome 159's headless shell, 2026-11-29). The
+  // version gate read 6.7/6.8 ms, the timed browser seconds later 11.5/10.4 (its `| 0` loop 56.6
+  // then 103.7: every loop ×1.5–1.8, so TurboFan slowed by host contention, not another tier), and
+  // chrome was dropped at 10 ms
+  test("passes a timed TurboFan reading within 2.5× its version gate's on a slower host", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 6.7, callsMs: 6.8 };
+    expect(gateProblems(ENGINES["chrome"], { loopMs: 11.5, callsMs: 10.4 }, checked)).toEqual([]);
+  });
+  test("passes a timed reading of exactly 2.5× its version gate's", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 6.7, callsMs: 6.8 };
+    expect(gateProblems(ENGINES["chrome"], { loopMs: 17, callsMs: 17 }, checked)).toEqual([]);
+  });
+  test("fails a timed reading past 2.5× its version gate's, naming that bound", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 6.7, callsMs: 6.8 };
+    expect(gateProblems(ENGINES["chrome"], { loopMs: 17.01, callsMs: 10.4 }, checked)).toEqual([
+      "gate loop 17.01 / calls 10.4 ms > 17 (2.5× the version gate's 6.8)",
+    ]);
+  });
+  // This desktop's recorded readings (Chrome 158): chrome 4.2/4.2 ms, chrome-sparkplug 39/41
+  test("fails Sparkplug's time in a timed TurboFan browser", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 4.2, callsMs: 4.2 };
+    expect(gateProblems(ENGINES["chrome"], { loopMs: 39, callsMs: 41 }, checked)).toEqual([
+      "gate loop 39 / calls 41 ms > 10.5 (2.5× the version gate's 4.2)",
+    ]);
+  });
+  // The Codex task's chrome-maglev version gate (12.6/12.2 ms); Sparkplug at this desktop's ×5.7
+  test("fails Sparkplug's time in a timed Maglev browser on a slower host", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 12.6, callsMs: 12.2 };
+    expect(gateProblems(ENGINES["chrome-maglev"], { loopMs: 70, callsMs: 74 }, checked)).toEqual([
+      "gate loop 70 / calls 74 ms > 30 (2.5× the version gate's 12.6, capped)",
+    ]);
+  });
+  // Modelled: the Codex task's chrome-maglev version gate, slowed ×1.87 as its chrome one was
+  test("passes a timed Maglev reading slowed by contention on a slower host", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 12.6, callsMs: 12.2 };
+    expect(
+      gateProblems(ENGINES["chrome-maglev"], { loopMs: 23.6, callsMs: 22.8 }, checked),
+    ).toEqual([]);
+  });
+  // Regression: 2.5× a slowed but passing version gate admitted Sparkplug (Chrome 159, this desktop)
+  test("fails Sparkplug's time in a timed Maglev browser against a slowed version gate", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 17.5, callsMs: 17.4 };
+    expect(gateProblems(ENGINES["chrome-maglev"], { loopMs: 39, callsMs: 40.9 }, checked)).toEqual([
+      "gate loop 39 / calls 40.9 ms > 30 (2.5× the version gate's 17.5, capped)",
+    ]);
+  });
+  test("passes a timed reading within the arm's limit though past 2.5× its version gate's", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 6.8, callsMs: 7.1 };
+    expect(gateProblems(ENGINES["chrome-maglev"], { loopMs: 19, callsMs: 7 }, checked)).toEqual([]);
+  });
+  // tier() keeps two decimals, and 2.5 × 4.22 is 10.549999999999999 in floating point
+  test("bounds at 2.5× a two-decimal version gate's reading exactly", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 4.22, callsMs: 4.2 };
+    expect({
+      at: gateProblems(ENGINES["chrome"], { loopMs: 10.55, callsMs: 4.2 }, checked),
+      past: gateProblems(ENGINES["chrome"], { loopMs: 10.56, callsMs: 4.2 }, checked),
+    }).toEqual({
+      at: [],
+      past: ["gate loop 10.56 / calls 4.2 ms > 10.55 (2.5× the version gate's 4.22)"],
+    });
+  });
+  test("records Sparkplug's time without a limit, whatever its version gate read", () => {
+    expect.assertions(1);
+    const checked = { loopMs: 39, callsMs: 41 };
+    expect(
+      gateProblems(ENGINES["chrome-sparkplug"], { loopMs: 120, callsMs: 130 }, checked),
+    ).toEqual([]);
+  });
+});
+
+/** The Codex task's passing chrome version gate (2026-11-29), its timed browser judged against it. */
+const CODEX_CHROME: Check = {
+  label: ENGINES["chrome"].label,
+  role: "judged",
+  version: "Google Chrome for Testing 159.0.8154.6 headless shell (Playwright 1.65.1)",
+  launch: "",
+  suite: {
+    engine: "chrome",
+    version: "Google Chrome for Testing 159.0.8154.6 headless shell (Playwright 1.65.1)",
+    hash: "b797dba80122",
+    date: "2026-11-29T05:16:43.965Z",
+    launches: [],
+    pass: true,
+    problems: [],
+    notes: [],
+    tier: { loopMs: 6.7, callsMs: 6.8, wrapMs: 56.6, efficiency: false },
+  },
+  flags: {},
+  pass: true,
+  problems: [],
+  notes: [],
+};
+
+describe("timedProblems", () => {
+  test("passes the Codex task's timed browser against its version gate's reading", () => {
+    expect.assertions(1);
+    const gate = { loopMs: 11.5, callsMs: 10.4, wrapMs: 103.7 };
+    expect(timedProblems(ENGINES["chrome"], CODEX_CHROME, gate, "159.0.8154.6")).toEqual([]);
+  });
+  // This desktop's Sparkplug reading (Chrome 158), below any slower host's
+  test("fails Sparkplug's time in the Codex task's timed browser", () => {
+    expect.assertions(1);
+    const gate = { loopMs: 39, callsMs: 41 };
+    expect(timedProblems(ENGINES["chrome"], CODEX_CHROME, gate, "159.0.8154.6")).toEqual([
+      "gate loop 39 / calls 41 ms > 17 (2.5× the version gate's 6.8)",
+    ]);
+  });
+  test("fails a timed browser of another version than the checked one", () => {
+    expect.assertions(1);
+    const gate = { loopMs: 6.7, callsMs: 6.8 };
+    expect(timedProblems(ENGINES["chrome"], CODEX_CHROME, gate, "160.0.8200.0")).toEqual([
+      `version 160.0.8200.0, gate checked ${CODEX_CHROME.version}`,
+    ]);
+  });
 });
 
 describe("judge", () => {
@@ -377,6 +505,20 @@ describe("judge", () => {
       trace: { turbofan: 0, turbolev: 0, maglev: 2 },
     };
     expect(judge(ENGINES["chrome-maglev"], raw).problems).toEqual([]);
+  });
+  // The version gate has no reading to scale by: its own is the timed browser's reference
+  test("fails a version gate past the arm's limit", () => {
+    expect.assertions(1);
+    const raw = {
+      flags: MAGLEV_DUMPS,
+      unknown: [PROBE_FLAG],
+      tier: { loopMs: 21, callsMs: 7, wrapMs: 35.8, efficiency: false },
+      caps: { status: 25, active: "maglev" },
+      trace: { turbofan: 0, turbolev: 0, maglev: 2 },
+    };
+    expect(judge(ENGINES["chrome-maglev"], raw).problems).toEqual([
+      "gate loop 21 / calls 7 ms > 20",
+    ]);
   });
   test("fails a V8 arm whose efficiency mode is unknown", () => {
     expect.assertions(1);
@@ -395,6 +537,85 @@ describe("judge", () => {
       problems: ["no DFG/FTL compile of the gate function (dfg 0)"],
       notes: [],
     });
+  });
+});
+
+/** chrome-maglev's passing Chrome 158 checks (the judge characterization) with `tier`'s times. */
+const maglevRaw = (tier: Tier, active = "maglev"): Raw => ({
+  flags: MAGLEV_DUMPS,
+  unknown: [PROBE_FLAG],
+  tier: { ...tier, wrapMs: 35.8, efficiency: false },
+  caps: { status: 25, active },
+  trace: { turbofan: 0, turbolev: 0, maglev: 2 },
+});
+
+/** A fake check suite: each run returns the next of `raws`, then the last one, at most 10 runs. */
+const fakeSuite = (...raws: Raw[]): { runs: () => number; run: () => Raw } => {
+  let runs = 0;
+  return {
+    runs: () => runs,
+    run: () => {
+      if (runs === 10) throw new Error("suite ran 10 times: no re-run bound");
+      return raws[Math.min(runs++, raws.length - 1)];
+    },
+  };
+};
+
+describe("judgeRuns", () => {
+  test("passes a gate-only failure on a passing re-run, with that run's readings", async () => {
+    expect.assertions(1);
+    const suite = fakeSuite(
+      maglevRaw({ loopMs: 21, callsMs: 7 }),
+      maglevRaw({ loopMs: 7, callsMs: 7 }),
+    );
+    const { raw, problems } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    expect({ tier: raw.tier, problems }).toEqual({
+      tier: { loopMs: 7, callsMs: 7, wrapMs: 35.8, efficiency: false },
+      problems: [],
+    });
+  });
+  test("notes each failed reading before the passing one", async () => {
+    expect.assertions(1);
+    const suite = fakeSuite(
+      maglevRaw({ loopMs: 21, callsMs: 7 }),
+      maglevRaw({ loopMs: 7, callsMs: 22 }),
+      maglevRaw({ loopMs: 7, callsMs: 7 }),
+    );
+    const { notes } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    expect(notes).toEqual([
+      "suite re-run after gate loop 21 / calls 7 ms > 20 (| 0: 35.8)",
+      "suite re-run after gate loop 7 / calls 22 ms > 20 (| 0: 35.8)",
+    ]);
+  });
+  test("fails on the first run when a tier check fails with the gate", async () => {
+    expect.assertions(1);
+    const suite = fakeSuite(
+      maglevRaw({ loopMs: 21, callsMs: 7 }, "turbofan"),
+      maglevRaw({ loopMs: 7, callsMs: 7 }),
+    );
+    const { problems } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    expect({ runs: suite.runs(), problems }).toEqual({
+      runs: 1,
+      problems: [
+        "gate loop 21 / calls 7 ms > 20",
+        "tier cap: stage1Work runs turbofan after 200k calls (status 25), expected maglev",
+      ],
+    });
+  });
+  test("fails after two re-runs that all fail on the gate's time", async () => {
+    expect.assertions(1);
+    const suite = fakeSuite(maglevRaw({ loopMs: 21, callsMs: 7 }));
+    const { problems } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    expect({ runs: suite.runs(), problems }).toEqual({
+      runs: 3,
+      problems: ["gate loop 21 / calls 7 ms > 20"],
+    });
+  });
+  test("runs a passing suite once", async () => {
+    expect.assertions(1);
+    const suite = fakeSuite(maglevRaw({ loopMs: 7, callsMs: 7 }));
+    await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    expect(suite.runs()).toBe(1);
   });
 });
 
