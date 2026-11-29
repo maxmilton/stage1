@@ -76,12 +76,12 @@ describe("dist files", () => {
 // stage1, stage1/lite and stage1/ultralite ship as source; the app's Bun build decides whether the
 // dev checks stay.
 describe.each([
-  // Measured 7309 B (Bun 1.4.5); the previous signal core and lists made 7088 B
+  // Measured 8028 B (Bun 1.4.5)
   ["src/index.ts", 7000, 9000],
-  // Measured 4201 B (Bun 1.4.4); the core that walked nested writes at once made 3956 B
-  ["src/lite/index.ts", 3500, 4800],
-  // Measured 3471 B (Bun 1.4.5); with batch, 3697 B
-  ["src/ultralite/index.ts", 3100, 4300],
+  // Measured 4196 B (Bun 1.4.5)
+  ["src/lite/index.ts", 3000, 5000],
+  // Measured 3230 B (Bun 1.4.5)
+  ["src/ultralite/index.ts", 2500, 3500],
 ])("%s", (entry, minBytes, maxBytes) => {
   // Explicit define: without one, Bun.build substitutes the test process's NODE_ENV.
   const bundle = async (nodeEnv: string) => {

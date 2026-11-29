@@ -172,9 +172,8 @@ export const checkRow = (owner: unknown, unscoped: boolean): void => {
 // - Sticky: every call throws while the array the list holds differs from its copy (a clear
 //   included), and the rows stay as last rendered.
 // - Not checked: items changed in place (an item keeps its identity, so its row is kept as
-//   rendered: `update` runs only for a new object); mark lookups between rows calls; a change to
-//   the old array during a reconcile that returns (one to the new array is reported at the list's
-//   next call).
+//   rendered: `update` runs only for a new object); a change to the old array during a reconcile
+//   that returns (one to the new array is reported at the list's next call).
 // - Compares are by identity, so a Proxy whose index reads return a new object each time fails the
 //   check with its array unchanged. A non-iterable items value (an array-like included) throws the
 //   copy's TypeError, not the list's error.

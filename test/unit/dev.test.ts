@@ -10,7 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as lite from "../../src/lite/signal.ts";
-import { list, mark, type Rows } from "../../src/reconcile.ts";
+import { list } from "../../src/reconcile.ts";
 import { set, signal, sub } from "../../src/signal.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
@@ -31,7 +31,7 @@ const mount = (
   create: (it: Item) => void = () => {},
   update: (it: Item) => void = () => {},
   drop?: (li: Row) => void,
-): { rows: Rows<Item, string, Row>; text: () => string } => {
+): { rows: (next: readonly Item[]) => void; text: () => string } => {
   const ul = document.createElement("ul");
   const rows = list(
     ul,
@@ -495,22 +495,6 @@ describe("legitimate use", () => {
     expect(seen).toEqual(["abc", "", "abc", "xyz", "xyz", ""]);
   });
 
-  test("mark lookups, scanned and through the key map, around a new array", () => {
-    expect.assertions(1);
-    const { rows, text } = mount();
-    const lit: string[] = [];
-    const show = mark(rows, (li, on) => {
-      if (on) lit.push(li.textContent);
-    });
-    const first = items("abcdefghij");
-    rows(first);
-    // Past SCANS (8) lookups: the last ones go through the map
-    for (const id of "abcdefghij") show(id);
-    rows([...first.slice(5), item("k")]);
-    for (const id of "fgk") show(id);
-    expect([lit.join(""), text()]).toEqual(["abcdefghijfgk", "fghijk"]);
-  });
-
   test("stage1: a create that writes the items (a new array)", () => {
     expect.assertions(1);
     const s = signal<readonly Item[]>([]);
@@ -546,22 +530,6 @@ describe("legitimate use", () => {
     sub(s, rows);
     set(s, s.v.slice(1));
     expect(text()).toBe("b");
-  });
-
-  test("stage1: a mark callback that writes the items (a new array)", () => {
-    expect.assertions(1);
-    const s = signal<readonly Item[]>(items("abc"));
-    const selected = signal("");
-    const { rows, text } = mount();
-    sub(s, rows);
-    sub(
-      selected,
-      mark(rows, (li, on) => {
-        if (on && li.item.id === "b") set(s, [...s.v, item("m")]);
-      }),
-    );
-    set(selected, "b");
-    expect(text()).toBe("abcm");
   });
 
   // A false-positive guard: the copy of an array whose reconcile threw is not the one checked

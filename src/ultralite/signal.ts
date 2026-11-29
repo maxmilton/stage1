@@ -1,8 +1,7 @@
 // The ultralite tier's signals: lite's subs (no graph, no owners) with at most one sub per signal,
-// for apps whose signals each have one sub at a time, as list and mark wiring does; fan-out goes
-// inside that sub. Its yardstick is a hand-written callback beside a mutable value, not lite: a
-// signal is two fields, its sub allocates nothing, and the module holds no state (no batch, queue
-// or scheduler).
+// for apps whose signals each have one sub at a time, as list wiring does; fan-out goes inside that
+// sub. Its yardstick is a hand-written callback beside a mutable value, not lite: a signal is two
+// fields, its sub allocates nothing, and the module holds no state (no batch, queue or scheduler).
 //
 // A signal holds its value `v` and its sub's callback `g` (undefined while it has none). A sub's
 // handle is its signal, so `dispose(h)` stops the sub that signal holds at that time.

@@ -1,5 +1,5 @@
 // Type contracts of the signal core's public API (the runtime behaviour is in signal.test.ts and
-// signal-mechanisms.test.ts; list's and mark's types are in reconcile.test.ts).
+// signal-mechanisms.test.ts; list's types are in reconcile.test.ts).
 // oxlint-disable typescript/no-invalid-void-type
 
 import { describe, expect, expectTypeOf, test } from "bun:test";

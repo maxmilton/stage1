@@ -25,10 +25,10 @@ An app imports its signals from one of three tiers, each with its own core:
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
-All three export the same `list`, `mark`, `lease`, and `listen`. They import no signals: wire `list` and `mark` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
+All three export the same `list`, `lease`, and `listen`. Wire `list` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
 
 ```ts
-import { list, mark, set, signal, sub } from "stage1"; // or a lite tier: the same code
+import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code
 
 interface Item {
   readonly id: number;
@@ -36,7 +36,6 @@ interface Item {
 }
 
 const items = signal<readonly Item[]>([]);
-const selected = signal(0);
 const tbody = document.createElement("tbody");
 
 const rows = list(
@@ -52,26 +51,81 @@ const rows = list(
   },
 );
 sub(items, rows);
-sub(
-  selected,
-  mark(rows, (tr, on) => {
-    tr.className = on ? "danger" : "";
-  }),
-);
 
 set(items, [
   { id: 1, label: "one" },
   { id: 2, label: "two" },
 ]);
-set(selected, 2); // row 2 gets "danger"
 ```
 
-- `list(parent, key, create, update?, drop?)` returns the rows function. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and moves as few rows as it can. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM.
-- `mark(rows, fn)` returns the show function: shown a key, it calls `fn(row, true)` for that key's row and `fn(row, false)` for the row shown before. It also takes any map from key to element with `get`, such as a `Map`.
-- The sub is the handle: dispose it, or its owner, to stop following the signal. The rows stay in the DOM, and a mark stays attached to its list.
+- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and moves as few rows as it can. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. The list keeps nothing per row but the row, and exposes nothing: selecting a row is the app's (see "Selecting a row").
+- The sub is the handle: dispose it, or its owner, to stop following the signal. The rows stay in the DOM.
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
-- The lite tiers have no owners: a sub lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update`, `drop`, or a mark callback the reconcile calls) reconciles again after it when a `stage1` or `stage1/lite` sub runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
+- The lite tiers have no owners: a sub lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1` or `stage1/lite` sub runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
 - Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` a signal with no sub to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
+
+### Selecting a row
+
+The list does not track selection: the app already holds what it needs, so a list that never selects pays nothing for it. Two compositions cover most apps, and neither registers anything per row.
+
+**By node.** A click hands its handler the row, so marking it takes two writes and one reference (js-framework-benchmark's "select row"):
+
+```ts
+let lit: HTMLTableRowElement | undefined;
+tbody.addEventListener("click", (event) => {
+  const tr = (event.target as Element).closest("tr");
+  if (!tr || tr === lit) return;
+  if (lit) lit.className = "";
+  (lit = tr).className = "danger";
+});
+```
+
+A removed row stays referenced until the next selection unmarks it, out of the DOM. The selection is a row, not a key: a row the list makes later is never marked.
+
+**By key.** When the selection is state (written by a click, the keyboard, the URL), a sub follows it. A row made for the key shown starts marked; otherwise the key's row is found by scanning the items the rows show, row `i` being child `i` of a parent that holds only the rows:
+
+```ts
+let id: number | undefined; // the key shown: not selected.v, see below
+let lit: HTMLTableRowElement | undefined;
+let shown: readonly Item[] = []; // the items the rows show: not items.v
+const paint = (tr: HTMLTableRowElement, on: boolean): void => {
+  tr.className = on ? "danger" : "";
+};
+const rows = list(
+  tbody,
+  "id",
+  (item: Item) => {
+    const tr = createRow(item);
+    if (item.id === id) paint((lit = tr), true);
+    return tr;
+  },
+  updateRow,
+);
+sub(items, (next) => {
+  rows(next);
+  shown = next;
+  if (lit && !lit.parentNode) lit = undefined; // removed: let it go
+});
+sub(selected, (next) => {
+  id = next;
+  const data = shown; // locals: cheaper per item in interpreters and baseline JITs
+  const { length } = data;
+  let i = 0;
+  while (i < length && data[i].id !== next) i++;
+  const tr = tbody.children[i] as HTMLTableRowElement | undefined; // undefined past the last row
+  if (tr === lit) return;
+  if (lit) paint(lit, false);
+  lit = tr;
+  if (tr) paint(tr, true);
+});
+```
+
+- It keeps its own copies of the key and the items because a batch that writes both signals may run either sub first: `lit` stays the row for `id`, and the scan matches the rows in the DOM.
+- A selection change scans the items: O(n), about 1 µs per thousand rows in Chromium's optimising tiers and 12 µs without a JIT, against nothing per row created or removed. To select often in a large list, or in a parent that holds other elements, keep a `Map` from key to row instead (`set` in `create`, `delete` in `drop`): every row created and removed then pays for it.
+- Keys compare with `===`, as the list matches them. Several selections over one list (selected, focused) are independent subs.
+- On `stage1/ultralite`, a write to the selection from a list callback runs its sub inside the reconcile, against rows that are half done: unsupported.
+
+[`examples/select.ts`](examples/select.ts) is this composition, tested.
 
 ### Owners (`stage1`)
 
@@ -252,7 +306,7 @@ sub(items, (value) => {
 
 `stage1/lite`'s `sub` keeps the timing of `stage1`'s: a write made while a callback runs is delivered after that callback returns (a callback that writes its own signal is called again then), and the first call is held the same way, so at rest the writes it makes are delivered before `sub` returns (inside a callback or batch, when that callback returns or the batch ends). No write calls a sub back inside a callback, so a chain of subs that each write the next signal runs in one loop at any length. If the first call throws, the sub is disposed and the error rethrown; at rest, the same happens when the delivery of the first call's writes throws (inside a callback or batch, that error reaches the write or batch delivering them, and the sub stays). Every callback a write reaches runs even when some throw; then one of their errors reaches the writer (which one is unspecified). `batch` defers delivery to the end of the outermost batch, or, inside a callback, until that callback returns.
 
-`stage1/ultralite` is a callback beside a value: it holds at most one sub per signal (a development build throws on a second, and a production build replaces the first), and has no `batch`, queue or other module state. The sub's handle is its signal, so a signal is two fields and its sub allocates nothing; fan-out goes inside the one sub, as list and mark wiring does. Every write that changes the value calls the sub at once, before `set` returns, inside a callback too, and the sub's error reaches the writer as thrown. So a callback that writes another signal nests that signal's sub inside it, one that writes its own signal is called again inside itself (`stage1/lite` calls it again after it returns), and a chain of such writes recurses once per link (a stack overflow after several thousand links on V8, tens of thousands on JSC). Where a sub reads other signals, write those first and the one it watches last. When a list's `create`, `update` or `drop`, or a mark callback the reconcile calls, writes the list's items, the rows function runs again inside the reconcile: a development build throws, and a production build duplicates rows. A write to the selection made there shows its key against the rows as they were before the reconcile.
+`stage1/ultralite` is a callback beside a value: it holds at most one sub per signal (a development build throws on a second, and a production build replaces the first), and has no `batch`, queue or other module state. The sub's handle is its signal, so a signal is two fields and its sub allocates nothing; fan-out goes inside the one sub. Every write that changes the value calls the sub at once, before `set` returns, inside a callback too, and the sub's error reaches the writer as thrown. So a callback that writes another signal nests that signal's sub inside it, one that writes its own signal is called again inside itself (`stage1/lite` calls it again after it returns), and a chain of such writes recurses once per link (a stack overflow after several thousand links on V8, tens of thousands on JSC). Where a sub reads other signals, write those first and the one it watches last. When a list's `create`, `update` or `drop` writes the list's items, the rows function runs again inside the reconcile: a development build throws, and a production build duplicates rows.
 
 On both lite tiers:
 
@@ -458,7 +512,7 @@ effect(() => {
 - **`untracked`**: what the loader reads synchronously would otherwise subscribe the effect.
 - Never `effect(async () => …)`: an effect returns its cleanup or nothing (development builds throw). Read a signal the effect itself writes with `.v`, not `get`, or a landing that writes a value other than the one the effect read runs it again. Refresh with a tick the effect reads (see "Mutable data").
 
-Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows. With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
+Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows; [`examples/select.ts`](examples/select.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
 
 **`task(fn)` (experimental: it may change or be removed in any release)** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready` or `TaskStatus.Error` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and `fn` returns `WAIT` to stay pending (while another task's value is not there yet). It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` and aborting stay with you. What stays with you (inputs, reading it, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
 
@@ -564,9 +618,9 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
 | before | now |
 | --- | --- |
 | `list(parent, items, key, create, update?)` | `const rows = list(parent, key, create, update?, drop?)`, then `sub(items, rows)` |
-| `mark(selected, list, fn)`, `mark(selected, map, fn)` | `sub(selected, mark(rows, fn))`, `sub(selected, mark(map, fn))` |
-| `dispose(list)`, `dispose(mark)` | dispose the sub, or its owner (`stage1`: a mark no longer detaches from its list) |
-| type `List` | `Rows` (the rows function), `Marked` (what `mark` takes) |
+| `mark(selected, list, fn)`, `mark(selected, map, fn)` | removed: compose the selection beside the list (see "Selecting a row"; [`examples/select.ts`](examples/select.ts)); with a map, `sub(selected, fn)` over its `get` |
+| `dispose(list)`, `dispose(mark)` | dispose the sub, or its owner |
+| type `List` | none: the rows function is `(items: readonly T[]) => void` |
 | `stage1`: rows own what `create` makes | rows own nothing unless `drop` disposes it (see "Owners") |
 | `stage1`: `effect(() => { const v = get(s); untracked(() => fn(v)); })` | `sub(s, fn)`: batched, run after its owners; keeps what `fn` makes; a write to `s` in `fn` calls it again after `fn` |
 | `scope(fn)` batched its body | not batched: `scope(() => batch(() => …))` keeps the old timing |
@@ -657,9 +711,9 @@ Minimum browser version required:
 - Safari 8
 - Opera 15
 
-If using the standalone mode, synthetic click events, or `list`/`mark`:
+If using the standalone mode, synthetic click events, or `list`:
 
-<!-- Note: The limiting factor is use of Symbol (and Map, for list/mark). -->
+<!-- Note: The limiting factor is use of Symbol (and Map, for list). -->
 
 - Chrome 38
 - Edge 13

@@ -62,15 +62,20 @@ const ROOT_EXPORTS = [
   "WAIT",
   "batch",
   "computed",
+  "context",
   "defer",
   "dispose",
   "effect",
   "get",
+  "inject",
   "lease",
   "leaseScope",
   "list",
-  "mark",
   "owner",
+  "ownerOf",
+  "provide",
+  "scheduledEffect",
+  "scheduledSub",
   "scope",
   "set",
   "signal",
@@ -78,21 +83,21 @@ const ROOT_EXPORTS = [
   "task",
   "trigger",
   "untracked",
+  "when",
   "within",
 ];
-/** stage1/ultralite's; stage1/lite also has `batch` and `trigger`. */
+/** stage1/ultralite's; stage1/lite also has `batch`, `scheduledSub`, and `trigger`. */
 const ULTRALITE_EXPORTS = [
   ...DOM_EXPORTS,
   "dispose",
   "get",
   "lease",
   "list",
-  "mark",
   "set",
   "signal",
   "sub",
 ];
-const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "batch", "trigger"];
+const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "batch", "scheduledSub", "trigger"];
 const PRECOMPILED_EXPORTS = [
   "ONCLICK",
   "append",

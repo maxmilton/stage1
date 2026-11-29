@@ -1,14 +1,13 @@
-// stage1/lite's and stage1/ultralite's list and mark: the same module as stage1's (its behaviour,
-// wired with each tier's sub, is in reconcile.test.ts), here what only the lite tiers show: what a
-// lite app bundles, and stage1/ultralite's sub calling back at once (it has no batch), so a write to
-// the items or the selection from a create re-enters the reconcile (stage1/lite's sub queues it, as
-// stage1's does). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
+// stage1/lite's and stage1/ultralite's list: the same module as stage1's (its behaviour, wired
+// with each tier's sub, is in reconcile.test.ts), here what only the lite tiers show: what a lite
+// app bundles, and stage1/ultralite's sub calling back at once (it has no batch), so a write to the
+// items from a create re-enters the reconcile (stage1/lite's sub queues it, as stage1's does). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
 // oxlint-disable node/no-process-env
 
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { list, mark, set, signal, sub } from "../../src/ultralite/index.ts";
+import { list, set, signal, sub } from "../../src/ultralite/index.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
 /** This run's mode, as an app's build would define it. */
@@ -52,7 +51,7 @@ describe.each([
     expect.assertions(1);
     // Unminified, so calls to the full tier's functions would show (a call, not a name: paths in
     // the bundle's comments may contain them)
-    const code = await bundle(entry, "{ signal, set, sub, dispose, list, mark }", NODE_ENV);
+    const code = await bundle(entry, "{ signal, set, sub, dispose, list }", NODE_ENV);
     expect(/\b(?:effect|scope|refresh|recompute|track|kill|climb)\(/u.exec(code)).toBeNull();
   });
 });
@@ -82,28 +81,5 @@ describe("list on stage1/ultralite", () => {
     expect(error?.cause?.message ?? error?.message).toBe(
       "stage1: a list's rows were called again during their reconcile: a write to its items from a list callback was delivered at once (stage1/ultralite, or rows called outside every callback and batch)",
     );
-  });
-});
-
-describe("mark on stage1/ultralite", () => {
-  // Characterization: the show call runs inside the reconcile and finds the rows from before it
-  test("a show call a create makes marks no row the reconcile is making", () => {
-    expect.assertions(1);
-    const items = signal<readonly Item[]>([]);
-    const selected = signal("");
-    const parent = document.createElement("div");
-    const rows = list(parent, "id", (item: Item) => {
-      if (item.id === "b") set(selected, "a");
-      return span(item);
-    });
-    sub(items, rows);
-    sub(
-      selected,
-      mark(rows, (node, on) => {
-        node.className = on ? "on" : "";
-      }),
-    );
-    set(items, [{ id: "a" }, { id: "b" }]);
-    expect([...parent.children].map((node) => node.className)).toEqual(["", ""]);
   });
 });

@@ -13,7 +13,6 @@ import type {
   Signal as LiteSignal,
 } from "../../src/lite/signal.ts";
 import * as macroExports from "../../src/macro.ts";
-import type { Marked, Rows } from "../../src/reconcile.ts";
 import type { Computed, Context, Effect, Scheduler, Scope, Signal } from "../../src/signal.ts";
 import * as standaloneExports from "../../src/standalone/index.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
@@ -36,10 +35,6 @@ describe("index", () => {
     expectTypeOf<indexExports.Scope>().toEqualTypeOf<Scope>();
     expectTypeOf<indexExports.Scheduler>().toEqualTypeOf<Scheduler>();
     expectTypeOf<indexExports.Context<number>>().toEqualTypeOf<Context<number>>();
-    expectTypeOf<indexExports.Rows<number, string, Element>>().toEqualTypeOf<
-      Rows<number, string, Element>
-    >();
-    expectTypeOf<indexExports.Marked<string, Element>>().toEqualTypeOf<Marked<string, Element>>();
     expectTypeOf<indexExports.Task<number, string>>().toEqualTypeOf<Task<number, string>>();
     expectTypeOf<indexExports.TaskState<number, string>>().toEqualTypeOf<
       TaskState<number, string>
@@ -56,7 +51,6 @@ describe("index", () => {
     ["removeSyntheticClick", "Function"],
     ["listen", "Function"],
     ["list", "Function"],
-    ["mark", "Function"],
     ["signal", "Function"],
     ["computed", "Function"],
     ["effect", "Function"],
@@ -130,11 +124,6 @@ describe("lite", () => {
     expectTypeOf<liteExports.Signal<number>>().toEqualTypeOf<LiteSignal<number>>();
     expectTypeOf<liteExports.Effect>().toEqualTypeOf<LiteEffect>();
     expectTypeOf<liteExports.Scheduler>().toEqualTypeOf<LiteScheduler>();
-    // One list module serves every tier
-    expectTypeOf<liteExports.Rows<number, string, Element>>().toEqualTypeOf<
-      Rows<number, string, Element>
-    >();
-    expectTypeOf<liteExports.Marked<string, Element>>().toEqualTypeOf<Marked<string, Element>>();
   });
 
   const publicExports = [
@@ -146,7 +135,6 @@ describe("lite", () => {
     ["removeSyntheticClick", "Function"],
     ["listen", "Function"],
     ["list", "Function"],
-    ["mark", "Function"],
     ["signal", "Function"],
     ["get", "Function"],
     ["set", "Function"],
@@ -190,10 +178,9 @@ describe("lite", () => {
     expect.assertions(1);
     expect(liteExports).not.toHaveProperty("default");
   });
-  test("shares list and mark with stage1 (one list module for every tier)", () => {
-    expect.assertions(2);
+  test("shares list with stage1 (one list module for every tier)", () => {
+    expect.assertions(1);
     expect(liteExports.list).toBe(indexExports.list);
-    expect(liteExports.mark).toBe(indexExports.mark);
   });
   test("shares lease with stage1 (it needs no signals)", () => {
     expect.assertions(1);
@@ -210,13 +197,6 @@ describe("ultralite", () => {
     expectTypeOf<ultraliteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
     expectTypeOf<ultraliteExports.Signal<number>>().toEqualTypeOf<UltraliteSignal<number>>();
     expectTypeOf<ultraliteExports.Effect>().toEqualTypeOf<UltraliteEffect>();
-    // One list module serves every tier
-    expectTypeOf<ultraliteExports.Rows<number, string, Element>>().toEqualTypeOf<
-      Rows<number, string, Element>
-    >();
-    expectTypeOf<ultraliteExports.Marked<string, Element>>().toEqualTypeOf<
-      Marked<string, Element>
-    >();
   });
 
   const publicExports = [
@@ -228,7 +208,6 @@ describe("ultralite", () => {
     ["removeSyntheticClick", "Function"],
     ["listen", "Function"],
     ["list", "Function"],
-    ["mark", "Function"],
     ["signal", "Function"],
     ["get", "Function"],
     ["set", "Function"],
@@ -269,10 +248,9 @@ describe("ultralite", () => {
     expect.assertions(1);
     expect(ultraliteExports).not.toHaveProperty("default");
   });
-  test("shares list and mark with stage1 (one list module for every tier)", () => {
-    expect.assertions(2);
+  test("shares list with stage1 (one list module for every tier)", () => {
+    expect.assertions(1);
     expect(ultraliteExports.list).toBe(indexExports.list);
-    expect(ultraliteExports.mark).toBe(indexExports.mark);
   });
   test("shares lease with stage1 (it needs no signals)", () => {
     expect.assertions(1);

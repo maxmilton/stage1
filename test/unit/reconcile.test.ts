@@ -1,8 +1,7 @@
-// list and mark: one signal-free module for every tier. `list` returns the rows function and `mark`
-// the show function; the "on <tier>" groups wire them with that tier's sub, which decides what
-// becomes of a write to the items or the selection made inside a callback: stage1's and
-// stage1/lite's subs deliver it after the callback returns, stage1/ultralite's calls back at once
-// (nested). stage1/ultralite holds one sub per signal and has no batch, so tests that sub a signal
+// list: one signal-free module for every tier. `list` returns the rows function; the "on <tier>"
+// groups wire it with that tier's sub, which decides what becomes of a write to the items made
+// inside a callback: stage1's and stage1/lite's subs deliver it after the callback returns,
+// stage1/ultralite's calls back at once (nested). stage1/ultralite holds one sub per signal and has no batch, so tests that sub a signal
 // twice or batch skip it. Then the full tier's own behaviour (rows that own effects through drop,
 // parent-first, re-entrancy, components, dev row warnings), and the diff's paths, called directly.
 // The lite tiers' own checks are in lite-reconcile.test.ts.
@@ -11,7 +10,7 @@
 
 import { afterEach, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
-import { list, mark, type Marked, type Rows } from "../../src/reconcile.ts";
+import { list } from "../../src/reconcile.ts";
 import {
   batch,
   computed,
@@ -180,31 +179,6 @@ const thrownBy = (fn: () => void): unknown => {
   return undefined;
 };
 
-/** The data ids of the nodes `fn` marked, in order. */
-const markedIds = (nodes: Iterable<Element>): readonly string[] =>
-  [...nodes]
-    .filter((node) => node.className === "on")
-    .map((node) => (node as HTMLElement).dataset["id"] ?? "");
-
-/** A mark callback that sets a class on the node and records each call as [data id, on]. */
-const recorder = (): [calls: [string, boolean][], fn: (node: HTMLElement, on: boolean) => void] => {
-  const calls: [string, boolean][] = [];
-  return [
-    calls,
-    (node, on) => {
-      calls.push([node.dataset["id"] ?? "", on]);
-      node.className = on ? "on" : "";
-    },
-  ];
-};
-
-/** A map from each letter to an element with that data id, all in one parent unless `detached`. */
-const elements = (ids: string, detached = false): Map<string, HTMLSpanElement> => {
-  const nodes = new Map(ids.split("").map((id) => [id, createItemNode({ id, label: id })]));
-  if (!detached) document.createElement("div").append(...nodes.values());
-  return nodes;
-};
-
 /** The warnings' first arguments. */
 const texts = (warn: { mock: { calls: unknown[][] } }): string[] =>
   warn.mock.calls.map((call) => String(call[0]));
@@ -225,7 +199,7 @@ describe("list", () => {
         drop?: ((row: ChildNode) => void) | undefined,
       ]
     >();
-    // Characterization: the erased return indexes `unknown` with `never`, which TypeScript makes any
+    // Characterization: through ReturnType, TypeScript erases the generic return to any
     expectTypeOf<ReturnType<typeof list>>().toBeAny();
     expectTypeOf(list<Item, "id", HTMLSpanElement>).parameters.toEqualTypeOf<
       [
@@ -237,14 +211,10 @@ describe("list", () => {
       ]
     >();
     expectTypeOf(list<Item, "id", HTMLSpanElement>).returns.not.toBeAny();
+    // The rows function: a plain function of the items
     expectTypeOf(list<Item, "id", HTMLSpanElement>).returns.toEqualTypeOf<
-      Rows<Item, string, HTMLSpanElement>
-    >();
-    // The rows function takes the items, and mark takes it
-    expectTypeOf<Rows<Item, string, HTMLSpanElement>>().toExtend<
       (items: readonly Item[]) => void
     >();
-    expectTypeOf<Rows<Item, string, HTMLSpanElement>>().toExtend<Marked<string, HTMLSpanElement>>();
     expectTypeOf((parent: Element) => {
       const rows = list(
         parent,
@@ -261,7 +231,7 @@ describe("list", () => {
           expectTypeOf(row).toEqualTypeOf<HTMLSpanElement>();
         },
       );
-      expectTypeOf(rows).toEqualTypeOf<Rows<Item, string, HTMLSpanElement>>();
+      expectTypeOf(rows).toEqualTypeOf<(items: readonly Item[]) => void>();
       // Any tier's sub wires it
       sub(signal<readonly Item[]>([]), rows);
       lite.sub(lite.signal<readonly Item[]>([]), rows);
@@ -274,47 +244,7 @@ describe("list", () => {
   });
 });
 
-describe("mark", () => {
-  test("types", () => {
-    expect.assertions(0);
-    expectTypeOf(mark).not.toBeAny();
-    expectTypeOf(mark).toBeFunction();
-    // Erased: `K` -> `unknown`, `N` -> `ChildNode`.
-    expectTypeOf(mark).parameters.toEqualTypeOf<
-      [
-        // oxlint-disable-next-line typescript/method-signature-style -- as declared, like Map's
-        nodes: Marked<unknown, ChildNode> | { get(key: unknown): ChildNode | undefined },
-        fn: (node: ChildNode, on: boolean) => void,
-      ]
-    >();
-    expectTypeOf(mark).returns.toEqualTypeOf<(key: unknown) => void>();
-    expectTypeOf(mark<string, HTMLSpanElement>).parameters.toEqualTypeOf<
-      [
-        // oxlint-disable-next-line typescript/method-signature-style -- as declared, like Map's
-        nodes: Marked<string, HTMLSpanElement> | { get(key: string): HTMLSpanElement | undefined },
-        fn: (node: HTMLSpanElement, on: boolean) => void,
-      ]
-    >();
-    expectTypeOf(mark<string, HTMLSpanElement>).returns.toEqualTypeOf<(key: string) => void>();
-    expectTypeOf((parent: Element) => {
-      const rows = list(parent, "id", createItemNode);
-      const show = mark(rows, (node, on) => {
-        expectTypeOf(node).toEqualTypeOf<HTMLSpanElement>();
-        expectTypeOf(on).toEqualTypeOf<boolean>();
-      });
-      expectTypeOf(show).toEqualTypeOf<(key: string) => void>();
-      const byMap = mark(new Map([["x", document.createElement("b")]]), (node) => {
-        expectTypeOf(node).toEqualTypeOf<HTMLElement>();
-      });
-      expectTypeOf(byMap).toEqualTypeOf<(key: string) => void>();
-      sub(signal("a"), show);
-      // @ts-expect-error - the selection must hold the list's keys
-      sub(signal(0), show);
-    }).toBeFunction();
-  });
-});
-
-/** A tier's signals and sub, loosely typed, as the list and mark tests drive them. */
+/** A tier's signals and sub, loosely typed, as the list tests drive them. */
 interface Source<T> {
   readonly v: T;
 }
@@ -394,14 +324,6 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       get: (): readonly Item[] => source.v,
     };
   };
-  /** The rows of a list of `items`, for marks that need only its rows. */
-  const rowsOf = (items: readonly Item[]) => render(items).rows;
-  /** `mark(nodes, fn)` wired to `selected`; returns the wiring's handle. */
-  const marked = <K>(
-    selected: Source<K>,
-    nodes: Marked<K, HTMLElement> | Map<K, HTMLElement>,
-    fn: (node: HTMLElement, on: boolean) => void,
-  ): unknown => w.sub(selected, mark(nodes, fn));
 
   describe("list", () => {
     test("renders the initial items in order", () => {
@@ -892,434 +814,6 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       },
     );
   });
-
-  describe("mark", () => {
-    test("marks the selected key's row at once", () => {
-      expect.assertions(1);
-      const [calls, fn] = recorder();
-      marked(w.signal("b"), rowsOf(ITEMS), fn);
-      expect(calls).toEqual([["b", true]]);
-    });
-
-    test("unmarks the old row and marks the new one when the selection changes", () => {
-      expect.assertions(1);
-      const selected = w.signal("b");
-      const [calls, fn] = recorder();
-      marked(selected, rowsOf(ITEMS), fn);
-      calls.length = 0;
-      w.set(selected, "c");
-      expect(calls).toEqual([
-        ["b", false],
-        ["c", true],
-      ]);
-    });
-
-    test("marks nothing when no row has the selected key", () => {
-      expect.assertions(1);
-      const [calls, fn] = recorder();
-      marked(w.signal("z"), rowsOf(ITEMS), fn);
-      expect(calls).toEqual([]);
-    });
-
-    test("calls nothing for rows created with unselected keys", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      const [calls, fn] = recorder();
-      marked(w.signal("z"), rendered.rows, fn);
-      rendered.set([...ITEMS, ...lettered("xy")]);
-      expect(calls).toEqual([]);
-    });
-
-    test("marks a row created while its key is selected", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      const [calls, fn] = recorder();
-      marked(w.signal("e"), rendered.rows, fn);
-      rendered.set([...ITEMS, ...lettered("e")]);
-      expect(calls).toEqual([["e", true]]);
-    });
-
-    test("marks a row the first build creates while its key is selected", () => {
-      expect.assertions(1);
-      const rendered = render([]);
-      const [calls, fn] = recorder();
-      marked(w.signal("b"), rendered.rows, fn);
-      rendered.set(ITEMS);
-      expect(calls).toEqual([["b", true]]);
-    });
-
-    test.if(w.subs === "many")("marks a row of a list whose items signal already had a sub", () => {
-      expect.assertions(1);
-      const items = w.signal(ITEMS);
-      w.sub(items, () => {});
-      const rows = list(document.createElement("div"), "id", createItemNode);
-      w.sub(items, rows);
-      const [calls, fn] = recorder();
-      marked(w.signal("c"), rows, fn);
-      expect(calls).toEqual([["c", true]]);
-    });
-
-    test("unmarks a row marked as it was created when the selection moves", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      const selected = w.signal("e");
-      const [, fn] = recorder();
-      marked(selected, rendered.rows, fn);
-      rendered.set([...ITEMS, ...lettered("e")]);
-      w.set(selected, "a");
-      expect(markedIds(rendered.parent.children)).toEqual(["a"]);
-    });
-
-    test("never passes a removed row to fn", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      const selected = w.signal("b");
-      const [calls, fn] = recorder();
-      marked(selected, rendered.rows, fn);
-      rendered.set(ITEMS.filter((item) => item.id !== "b"));
-      calls.length = 0;
-      w.set(selected, "c");
-      expect(calls).toEqual([["c", true]]);
-    });
-
-    test.if(hasBatch && w.subs === "many")(
-      "calls nothing when a batch restores the value, even with a reader made in the batch",
-      () => {
-        expect.assertions(1);
-        const selected = w.signal("a");
-        const [calls, fn] = recorder();
-        marked(selected, rowsOf(ITEMS), fn);
-        calls.length = 0;
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
-        w.batch!(() => {
-          w.set(selected, "b");
-          w.sub(selected, () => {});
-          w.set(selected, "a");
-        });
-        expect(calls).toEqual([]);
-      },
-    );
-
-    test("marks the right row after many selections and then a list change", () => {
-      expect.assertions(1);
-      const rendered = render(lettered("abcdefghijklmnop"));
-      const selected = w.signal("a");
-      const [, fn] = recorder();
-      marked(selected, rendered.rows, fn);
-      // More selections than mark answers by scanning, while the list stays the same
-      for (const id of "bcdefghijklm") w.set(selected, id);
-      rendered.set([...rendered.get().filter((item) => item.id !== "c"), ...lettered("q")]);
-      w.set(selected, "q");
-      expect(markedIds(rendered.parent.children)).toEqual(["q"]);
-    });
-
-    test("marks the right row after many selections, an update that keeps every row, and a reorder", () => {
-      expect.assertions(2);
-      const rendered = render(lettered("abcdefghijklmnop"));
-      const selected = w.signal("a");
-      const [, fn] = recorder();
-      marked(selected, rendered.rows, fn);
-      for (const id of "bcdefghijklm") w.set(selected, id);
-      // A new array with every key in place, one item replaced: the rows stay
-      rendered.set(
-        rendered.get().map((item) => (item.id === "d" ? { id: "d", label: "D" } : item)),
-      );
-      w.set(selected, "d");
-      expect(markedIds(rendered.parent.children)).toEqual(["d"]);
-      rendered.set([
-        ...rendered
-          .get()
-          .filter((item) => item.id !== "e")
-          .toReversed(),
-        ...lettered("q"),
-      ]);
-      w.set(selected, "q");
-      expect(markedIds(rendered.parent.children)).toEqual(["q"]);
-    });
-
-    test.if(hasBatch)(
-      "leaves only the new row marked when a batch adds a row and then selects it",
-      () => {
-        expect.assertions(1);
-        const rendered = render(ITEMS);
-        const selected = w.signal("a");
-        const [, fn] = recorder();
-        marked(selected, rendered.rows, fn);
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
-        w.batch!(() => {
-          rendered.set([...ITEMS, ...lettered("e")]);
-          w.set(selected, "e");
-        });
-        expect(markedIds(rendered.parent.children)).toEqual(["e"]);
-      },
-    );
-
-    test.if(hasBatch && w.subs === "many")(
-      "marks the restored key's row when created during a batch that restores the value",
-      () => {
-        expect.assertions(1);
-        const rendered = render(ITEMS);
-        const selected = w.signal("a");
-        w.sub(selected, () => {});
-        const [, fn] = recorder();
-        // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
-        w.batch!(() => {
-          w.set(selected, "b");
-          marked(selected, rendered.rows, fn);
-          w.set(selected, "a");
-        });
-        expect(markedIds(rendered.parent.children)).toEqual(["a"]);
-      },
-    );
-
-    test("leaves only the final row marked when fn changes the selection mid-change", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      const selected = w.signal("a");
-      const [, paint] = recorder();
-      marked(selected, rendered.rows, (node, on) => {
-        paint(node, on);
-        if (node.dataset["id"] === "a" && !on) w.set(selected, "c");
-      });
-      w.set(selected, "b");
-      expect(markedIds(rendered.parent.children)).toEqual(["c"]);
-    });
-
-    test("marks a row its list makes while the mark's first call runs", () => {
-      expect.assertions(1);
-      const rendered = render(ITEMS);
-      let once = true;
-      marked(w.signal("b"), rendered.rows, (node, on) => {
-        node.className = on ? "on" : "";
-        if (once) {
-          once = false;
-          // A new row for "b": cleared, then made again
-          rendered.set([]);
-          rendered.set(lettered("ab"));
-        }
-      });
-      expect(markedIds(rendered.parent.children)).toEqual(["b"]);
-    });
-
-    test("a mark callback that removes the previously marked row: fn sees no removed row and the new row ends marked", () => {
-      expect.assertions(1);
-      const rendered = render(lettered("abc"));
-      const selected = w.signal("");
-      const calls: string[] = [];
-      w.sub(
-        selected,
-        mark(rendered.rows, (node, on) => {
-          calls.push(
-            `${node.dataset["id"]} ${on}${node.parentNode === rendered.parent ? "" : " removed"}`,
-          );
-          node.className = on ? "on" : "";
-          if (on && node.dataset["id"] === "c") rendered.set(lettered("bc"));
-        }),
-      );
-      w.set(selected, "a");
-      w.set(selected, "c");
-      expect([itemOrder(rendered.parent), markedIds(rendered.parent.children), calls]).toEqual([
-        ["b", "c"],
-        ["c"],
-        ["a true", "a false", "c true"],
-      ]);
-    });
-
-    test("a drop that moves the selection off its removed row: fn sees no removed row and the new key ends marked", () => {
-      expect.assertions(1);
-      const parent = document.createElement("div");
-      const items = w.signal<readonly Item[]>(lettered("abc"));
-      const selected = w.signal("b");
-      const calls: string[] = [];
-      const rows = list(parent, "id", createItemNode, undefined, (row) => {
-        if (row.dataset["id"] === selected.v) w.set(selected, "c");
-      });
-      w.sub(items, rows);
-      w.sub(
-        selected,
-        mark(rows, (node, on) => {
-          calls.push(`${node.dataset["id"]} ${on}${node.parentNode === parent ? "" : " removed"}`);
-          node.className = on ? "on" : "";
-        }),
-      );
-      w.set(items, lettered("ac"));
-      expect([
-        markedIds(parent.children),
-        calls.filter((call) => call.endsWith("removed")),
-      ]).toEqual([["c"], []]);
-    });
-
-    test("stops following the selection once its wiring is disposed", () => {
-      expect.assertions(1);
-      const selected = w.signal("a");
-      const [calls, fn] = recorder();
-      const handle = marked(selected, rowsOf(ITEMS), fn);
-      w.dispose(handle);
-      calls.length = 0;
-      w.set(selected, "b");
-      expect(calls).toEqual([]);
-    });
-
-    test.if(w.subs === "many")(
-      "disposing a mark's wiring twice leaves a later mark on its selection following it",
-      () => {
-        expect.assertions(1);
-        const selected = w.signal("a");
-        const handle = marked(selected, rowsOf(ITEMS), () => {});
-        w.dispose(handle);
-        const [calls, fn] = recorder();
-        marked(selected, rowsOf(ITEMS), fn);
-        w.dispose(handle);
-        w.set(selected, "b");
-        expect(calls).toEqual([
-          ["a", true],
-          ["a", false],
-          ["b", true],
-        ]);
-      },
-    );
-
-    // Nothing detaches a mark from its list but a later mark (documented; a check would cost
-    // bytes). On stage1/lite the wiring is the selection's first sub or a later one: both
-    // (stage1/ultralite holds one sub per signal: the first only)
-    test.each(
-      (
-        [
-          ["the selection's only sub", false],
-          ["a later sub of the selection", true],
-        ] as const
-      ).filter(([, shared]) => !shared || w.subs === "many"),
-    )(
-      "Accepted tradeoff: a mark whose wiring is disposed still marks rows the list creates later with its last key (%s)",
-      (_label, shared) => {
-        expect.assertions(1);
-        const rendered = render([]);
-        const selected = w.signal("b");
-        if (shared) w.sub(selected, () => {});
-        const [calls, fn] = recorder();
-        w.dispose(marked(selected, rendered.rows, fn));
-        rendered.set(ITEMS);
-        expect(calls).toEqual([["b", true]]);
-      },
-    );
-
-    test("a live mark next to a disposed one on the same selection still marks new rows", () => {
-      expect.assertions(1);
-      const rendered = render([]);
-      const selected = w.signal("b");
-      const [old, oldFn] = recorder();
-      w.dispose(marked(selected, rowsOf([]), oldFn));
-      const [calls, fn] = recorder();
-      marked(selected, rendered.rows, fn);
-      rendered.set(ITEMS);
-      expect([old, calls]).toEqual([[], [["b", true]]]);
-    });
-
-    test("keeps none of the rows a list change removed (its map and marked row)", async () => {
-      expect.assertions(1);
-      // The list and mark stay alive (held here); the rows are held only weakly. In a function,
-      // so no frame of this test holds the rows
-      const removed = (): [refs: WeakRef<Element>[], held: unknown[]] => {
-        const rendered = render(lettered("abcdefghijklmnopqrstuvwxyz"));
-        const selected = w.signal("a");
-        const handle = marked(selected, rendered.rows, () => {});
-        // More lookups than mark answers by scanning: it builds its key map
-        for (const id of "bcdefghijklm") w.set(selected, id);
-        const refs = Array.from(rendered.parent.children, (node) => new WeakRef(node));
-        rendered.set([]);
-        return [refs, [rendered.source, rendered.rows, rendered.handle, selected, handle]];
-      };
-      const [refs, held] = removed();
-      // GC from fresh event-loop turns until most are gone, at most 10: the stack is scanned
-      // conservatively, so a stray row may stay; a mark that kept the old rows keeps all 26
-      let alive = refs.length;
-      for (let turn = 0; turn < 10 && alive >= refs.length / 2; turn++) {
-        // oxlint-disable-next-line no-await-in-loop -- each turn ends before the next collection
-        await Bun.sleep(0);
-        Bun.gc(true);
-        alive = refs.filter((ref) => ref.deref() !== undefined).length;
-      }
-      // Reading `held` keeps the list and mark alive until here
-      expect([alive < refs.length / 2, held.length]).toEqual([true, 5]);
-    });
-
-    test("marks a map's element for the selected key at once", () => {
-      expect.assertions(1);
-      const [calls, fn] = recorder();
-      marked(w.signal("b"), elements("abc"), fn);
-      expect(calls).toEqual([["b", true]]);
-    });
-
-    test("unmarks the old map element and marks the new one when the selection changes", () => {
-      expect.assertions(1);
-      const selected = w.signal("b");
-      const [calls, fn] = recorder();
-      marked(selected, elements("abc"), fn);
-      calls.length = 0;
-      w.set(selected, "c");
-      expect(calls).toEqual([
-        ["b", false],
-        ["c", true],
-      ]);
-    });
-
-    test("only unmarks when the map lacks the selected key", () => {
-      expect.assertions(1);
-      const selected = w.signal("a");
-      const [calls, fn] = recorder();
-      marked(selected, elements("abc"), fn);
-      calls.length = 0;
-      w.set(selected, "z");
-      expect(calls).toEqual([["a", false]]);
-    });
-
-    test.if(w.subs === "many")("lets several marks share one map and one signal", () => {
-      expect.assertions(1);
-      const tabs = elements("ab");
-      const selected = w.signal("a");
-      const seen: string[] = [];
-      marked(selected, tabs, (node, on) => {
-        seen.push(`first ${node.dataset["id"]} ${on}`);
-      });
-      marked(selected, tabs, (node, on) => {
-        seen.push(`second ${node.dataset["id"]} ${on}`);
-      });
-      seen.length = 0;
-      w.set(selected, "b");
-      expect(seen.toSorted()).toEqual([
-        "first a false",
-        "first b true",
-        "second a false",
-        "second b true",
-      ]);
-    });
-
-    test("unmarks a map's element that has no parent", () => {
-      expect.assertions(1);
-      const selected = w.signal("a");
-      const [calls, fn] = recorder();
-      marked(selected, elements("ab", true), fn);
-      calls.length = 0;
-      w.set(selected, "b");
-      expect(calls).toEqual([
-        ["a", false],
-        ["b", true],
-      ]);
-    });
-
-    test("leaves only the final map element marked when fn changes the selection mid-change", () => {
-      expect.assertions(1);
-      const tabs = elements("abc");
-      const selected = w.signal("a");
-      const [, paint] = recorder();
-      marked(selected, tabs, (node, on) => {
-        paint(node, on);
-        if (node.dataset["id"] === "a" && !on) w.set(selected, "c");
-      });
-      w.set(selected, "b");
-      expect(markedIds(tabs.values())).toEqual(["c"]);
-    });
-  });
 });
 
 describe("list on stage1 (owners)", () => {
@@ -1479,7 +973,7 @@ describe("list on stage1 (owners)", () => {
   );
 });
 
-/** A row's scope, on rows made by `inScope` (a described symbol, unlike a list's own). */
+/** A row's scope, on rows made by `inScope`. */
 const ROW_SCOPE = Symbol("row scope");
 type ScopedRow = HTMLSpanElement & { [ROW_SCOPE]?: Scope };
 /** Rows that own what create makes: create runs in a scope of the row's own (pattern 2). */
@@ -2226,20 +1720,40 @@ describe("rows that own effects (through drop)", () => {
       log: string[],
     ): HTMLElement => {
       const root = document.createElement("main");
+      // Selection by key, as README "Selecting a row" composes it: nothing registered per row
+      const paint = (node: HTMLElement, on: boolean): void => {
+        node.className = on ? "on" : "";
+      };
+      let id: string | undefined;
+      let lit: HTMLElement | undefined;
+      let shown: readonly Item[] = [];
       const rows = list(
         root,
         "id",
-        inScope((item) => Row(item, selected)),
+        inScope((item) => {
+          const node = Row(item, selected);
+          if (item.id === id) paint((lit = node), true);
+          return node;
+        }),
         undefined,
         dropScope,
       );
-      sub(items, rows);
-      sub(
-        selected,
-        mark(rows, (node, on) => {
-          node.className = on ? "on" : "";
-        }),
-      );
+      sub(items, (next) => {
+        rows(next);
+        shown = next;
+        if (lit && !lit.parentNode) lit = undefined;
+      });
+      sub(selected, (next) => {
+        id = next;
+        const data = shown;
+        let i = 0;
+        while (i < data.length && data[i].id !== next) i++;
+        const node = root.children[i] as HTMLElement | undefined;
+        if (node === lit) return;
+        if (lit) paint(lit, false);
+        lit = node;
+        if (node) paint(node, true);
+      });
       defer(() => {
         log.push("page cleanup");
       });
@@ -2267,10 +1781,11 @@ describe("rows that own effects (through drop)", () => {
       return [old, log];
     };
 
-    test("a page swap stops the old page's list, rows' effects and mark", () => {
+    test("a page swap stops the old page's list, rows' effects and selection", () => {
       expect.assertions(1);
       const [old] = swapPages();
-      // The old rows still show the old selection (title: row effect; class: mark), and no new row came
+      // The old rows still show the old selection (title: row effect; class: the selection's sub),
+      // and no new row came
       expect(
         [...old.children].map((node) => `${(node as HTMLElement).title}/${node.className}`),
       ).toEqual(["selected/on", "/", "/", "/"]);
@@ -2830,52 +2345,31 @@ describe("rows called directly", () => {
     ]);
   });
 
-  test("a key shown while its row is cleared is marked again on the row made for it, and the removed row is never unmarked", () => {
+  // The list keeps no selection or other per-row state, so its rows function carries nothing
+  test("the rows function is a plain function, with no properties of its own", () => {
     expect.assertions(1);
-    const calls: [string, boolean, HTMLSpanElement][] = [];
-    const rows = list(document.createElement("div"), "id", createItemNode);
-    const show = mark(rows, (node, on) => {
-      calls.push([node.dataset["id"] ?? "", on, node]);
-    });
-    rows(lettered("abc"));
-    show("b");
-    rows([]);
-    rows(lettered("cb"));
-    show("c");
-    // The unmark reaches the row made after the clear, not the cleared one
-    expect([
-      calls.map(([key, on]) => `${key} ${on}`),
-      calls[2][2] === calls[1][2],
-      calls[2][2] !== calls[0][2],
-    ]).toEqual([["b true", "b true", "b false", "c true"], true, true]);
-  });
-
-  // A sub never repeats a value, so only a direct call reaches the show function's own check
-  test("a show call with the key it showed last calls nothing", () => {
-    expect.assertions(1);
-    const [calls, fn] = recorder();
     const rows = list(document.createElement("div"), "id", createItemNode);
     rows(ITEMS);
-    const show = mark(rows, fn);
-    show("b");
-    show("b");
-    expect(calls).toEqual([["b", true]]);
+    expect(Reflect.ownKeys(rows)).toEqual(["length", "name"]);
   });
 
-  test.serial("a rows call that keeps every row in place keeps the mark's key map", () => {
-    expect.assertions(2);
-    const ids = "abcdefghijklmnopqrst";
-    const rows = list(document.createElement("ul"), "id", createItemNode);
-    rows(lettered(ids));
-    const show = mark(rows, () => {});
-    using sets = spyOn(Map.prototype, "set");
-    // The first lookups scan the rows; a later one builds the map, a set per row
-    for (const id of "abcdefghi") show(id);
-    expect(sets).toHaveBeenCalledTimes(ids.length);
-    // New objects with the same keys in place: updates only
-    rows(lettered(ids));
-    for (const id of "jklmnopqr") show(id);
-    expect(sets).toHaveBeenCalledTimes(ids.length);
+  // `create` takes one argument: a list never passes it map's index and array, on any path
+  test("create gets only the item on every path that makes rows", () => {
+    expect.assertions(1);
+    const counts: number[] = [];
+    const rows = list(
+      document.createElement("div"),
+      "id",
+      // A rest parameter, so a second argument would show
+      (...args: [Item, ...unknown[]]) => {
+        counts.push(args.length);
+        return createItemNode(args[0]);
+      },
+    );
+    // First build; append at the end; insert before a kept row; a move with new rows (LIS path);
+    // replace every key (rebuild)
+    for (const ids of ["ab", "abc", "dabc", "cbae", "xy"]) rows(lettered(ids));
+    expect(counts).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 });
 
