@@ -31,14 +31,49 @@
   <body>
     <h1>Shopping cart · full</h1>
     <p>Change quantities or empty the cart.</p>
-    <fieldset>
-      <legend>Quantities</legend>
+    <fieldset id="products">
+      <legend>Products</legend>
       <label
-        >Notebook ($12.00) <input id="notebooks" type="number" min="0" max="99" value="0"
+        >Notebook ($12.00)
+        <input
+          id="notebooks"
+          data-name="Notebook"
+          data-cents="1200"
+          type="number"
+          min="0"
+          max="99"
+          value="0"
       /></label>
-      <label>Pen ($2.50) <input id="pens" type="number" min="0" max="99" value="0" /></label>
+      <label
+        >Pen ($2.50)
+        <input id="pens" data-name="Pen" data-cents="250" type="number" min="0" max="99" value="0"
+      /></label>
+      <label
+        >Desk pad ($18.00)
+        <input
+          id="pads"
+          data-name="Desk pad"
+          data-cents="1800"
+          type="number"
+          min="0"
+          max="99"
+          value="0"
+      /></label>
+      <label
+        >File folder ($4.00)
+        <input
+          id="folders"
+          data-name="File folder"
+          data-cents="400"
+          type="number"
+          min="0"
+          max="99"
+          value="0"
+      /></label>
     </fieldset>
     <button id="reset" type="button">Empty cart</button>
+    <h2>Cart lines</h2>
+    <ul id="lines"></ul>
     <p>Items: <output id="items">0</output> · Total: <output id="total">$0.00</output></p>
     <script type="module" src="./main.ts"></script>
   </body>

@@ -78,6 +78,7 @@ jobs:
           - run: bun playwright install --no-shell chromium firefox webkit
           - run: bun run build
       - run: bun run test:e2e --reporter=github,html --project='*' --workers=100%
+      - run: bun run test:examples --reporter=github
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -99,3 +100,4 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run lint
+      - run: bun examples/gallery/readme.ts --check

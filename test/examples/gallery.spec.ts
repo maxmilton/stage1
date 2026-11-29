@@ -25,18 +25,19 @@ test("catalogue, deep links, navigation and build metadata", async ({ page }, in
   await page.goto("./");
   const heading = page.getByRole("heading", { name: "Stage1 examples" });
   await expect(heading).toBeVisible();
-  await expect(page.getByRole("main").getByRole("link")).toHaveCount(catalogue.length);
+  await expect(page.getByRole("main").locator("h3 a")).toHaveCount(catalogue.length);
   if (info.project.name === "production") {
     await expect(page.getByRole("contentinfo")).toContainText("Brotli quality 11");
     const sizes = await page.request.get("sizes.json");
     expect(sizes.ok()).toBe(true);
     const report: unknown = await sizes.json();
     expect(report).toHaveProperty("counter-ultralite.js", expect.any(Number));
+    expect(report).toHaveProperty("islands.initialBrotli", expect.any(Number));
   }
 
   await page.getByRole("link", { name: catalogue[0].title, exact: true }).click();
   const navigation = page.getByRole("navigation", { name: "Stage1 examples" });
-  await expect(navigation.getByRole("link", { name: "Source" })).toHaveAttribute(
+  await expect(navigation.getByRole("link", { name: /^Source for /u })).toHaveAttribute(
     "href",
     /\/tree\/[a-f0-9]{40}\/examples\/async-once$/u,
   );
@@ -77,6 +78,10 @@ for (const tier of ["full", "lite", "ultralite"]) {
     await pens.fill("101");
     await pens.press("Tab");
     await expect(pens).toHaveValue("99");
+    await page.getByRole("button", { name: "Remove Pen" }).click();
+    await expect(pens).toHaveValue("0");
+    await expect(page.locator("#lines li")).toHaveCount(1);
+    await expect(page.locator("#total")).toHaveText("$24.00");
     await page.getByRole("button", { name: "Empty cart" }).click();
     await expect(notebooks).toHaveValue("0");
     await expect(pens).toHaveValue("0");
@@ -202,16 +207,26 @@ test("Tic-Tac-Toe winner and alternate history", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Redo" })).toBeDisabled();
 });
 
-test("Hacker News supports direct story URLs and feed navigation", async ({ page }) => {
+test("Hacker News paginates feeds and cancels comments when the route changes", async ({
+  page,
+}) => {
   await page.goto("hacker-news/#item/2");
   await expect(page.getByRole("heading", { name: "The Zig language reference" })).toBeVisible();
+  await expect(page.locator("#loading")).toHaveText("Loading comments…");
+  await page.getByRole("link", { name: "grace", exact: true }).click();
+  await expect(page.getByText("Works on compilers and developer tools.")).toBeVisible();
+  await expect(page.locator("#view").getByRole("listitem")).toHaveCount(0);
+  await page.goBack();
   await expect(page.locator("#view").getByRole("listitem")).toHaveCount(2);
   await page.getByRole("link", { name: "New", exact: true }).click();
-  await expect(page.locator("#view").getByRole("listitem")).toHaveCount(3);
-  await page.getByRole("link", { name: "1 comments" }).click();
+  await page.getByRole("link", { name: "Next page" }).click();
+  await expect(page).toHaveURL(/#new\/2$/u);
+  await page.getByRole("link", { name: "1 comment", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "A field guide to modern web performance" }),
   ).toBeVisible();
+  await page.goto("hacker-news/#item/999");
+  await expect(page.locator("#loading")).toHaveText("Story not found");
 });
 
 test("mutable object and typed array recipes update their views", async ({ page }) => {
@@ -222,6 +237,13 @@ test("mutable object and typed array recipes update their views", async ({ page 
   await expect(page.locator("#quantity")).toHaveText("0");
   await page.getByRole("slider", { name: "Fill count" }).press("End");
   await expect(page.locator("#buffer")).toHaveText("1 1 1 1 1 1 1 1 1 1 1 1");
+  await page.getByRole("button", { name: "Append row" }).click();
+  await expect(page.locator("#rows li")).toHaveText("Sample 1");
+  await page.getByRole("checkbox", { name: "Include priority tag" }).check();
+  await expect(page.locator("#tags")).toHaveText("priority");
+  await page.getByRole("button", { name: "Update A" }).click();
+  await expect(page.locator("#map-a")).toHaveText("A: 1");
+  await expect(page.locator("#map-b")).toHaveText("B: 0");
 });
 
 test("particle simulation updates the count while paused", async ({ page }) => {
@@ -264,6 +286,10 @@ test("storefront loads its stock island only after opening the details", async (
   await page.getByRole("button", { name: "Refresh stock" }).click();
   await expect(page.getByText("Current stock: 5 notebooks and 12 pens.")).toBeVisible();
   expect(scripts.length).toBeGreaterThan(initial);
+  await page.getByText("Check stock", { exact: true }).click();
+  await expect(page.locator("#stock output")).toBeEmpty();
+  await page.getByText("Check stock", { exact: true }).click();
+  await expect(page.getByText("Current stock: 5 notebooks and 12 pens.")).toBeVisible();
 });
 
 test("storefront catalogue and stock snapshot work with scripts disabled", async ({
@@ -290,6 +316,7 @@ test("dialog inherits context across the portal and disposes on close", async ({
   await expect(dialog).toHaveText(/Slate/u);
   await dialog.getByRole("button", { name: "Switch dialog theme" }).click();
   await expect(dialog).toHaveText(/Amber/u);
+  await expect(dialog.locator("#nested-theme")).toHaveText("Indigo");
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(page.locator("#portal")).toBeEmpty();
   await expect(page.locator("#lifetime")).toHaveText("Dialog scope disposed");
@@ -357,4 +384,33 @@ test("Preact and RxJS adapters publish updates and detach cleanly", async ({ pag
   await page.getByRole("button", { name: "Connect adapters" }).click();
   await expect(page.locator("#preact")).toHaveText("2");
   await expect(page.locator("#rxjs")).toHaveText("2");
+  await page.getByLabel("Write through").selectOption("angular");
+  await page.getByRole("button", { name: "+1 through selected API" }).click();
+  await expect(page.locator("#stage")).toHaveText("3");
+});
+
+test("full readiness tracks two dependencies and respects cancellation", async ({ page }) => {
+  await page.goto("full-readiness/");
+  const account = page.getByRole("checkbox", { name: "Account ready" });
+  const settings = page.getByRole("checkbox", { name: "Settings loaded" });
+  await account.check();
+  await expect(page.locator("#status")).toHaveText("Waiting for dependencies");
+  await page.getByRole("button", { name: "Cancel gate" }).click();
+  await settings.check();
+  await expect(page.locator("#status")).toHaveText("Gate cancelled");
+  await page.getByRole("button", { name: "Arm gate" }).click();
+  await expect(page.locator("#status")).toHaveText("Started 1 time(s)");
+  await account.uncheck();
+  await account.check();
+  await expect(page.locator("#status")).toHaveText("Started 1 time(s)");
+});
+
+test("bundled standalone and build-time macro both bind their refs", async ({ page }) => {
+  await page.goto("standalone-bundled/");
+  await page.getByRole("button", { name: "Add runtime card" }).click();
+  await expect(page.getByText("Runtime card 1")).toBeVisible();
+  await page.getByRole("button", { name: "Reveal message" }).click();
+  await expect(
+    page.getByText("The macro compiled ref paths before the browser loaded."),
+  ).toBeVisible();
 });

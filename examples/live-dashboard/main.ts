@@ -1,4 +1,14 @@
-import { defer, dispose, leaseScope, type Scope, scope, set, signal, sub } from "stage1";
+import {
+  defer,
+  dispose,
+  get,
+  leaseScope,
+  scheduledEffect,
+  type Scope,
+  scope,
+  set,
+  signal,
+} from "stage1";
 
 const feedStatus = document.querySelector<HTMLOutputElement>("#feed")!;
 const target = document.querySelector<HTMLElement>("#panels")!;
@@ -42,9 +52,9 @@ function panel(button: HTMLButtonElement, title: string, format: (tick: number) 
         node.remove();
         button.setAttribute("aria-pressed", "false");
       });
-      sub(tick, (value) => {
-        output.value = format(value);
-      });
+      scheduledEffect(() => {
+        output.value = format(get(tick));
+      }, requestAnimationFrame);
     });
   };
 }

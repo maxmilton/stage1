@@ -17,8 +17,8 @@
 // rejection; the value is kept while pending and after an error; each state is one record, so no
 // reader sees a value of one load with the status of another; `fn` may be async.
 //
-// Examples: examples/profile.ts (a keyed load with abort and refresh), todos.ts (a list with an
-// optimistic add), posts.ts (one task waiting for another), validate.ts (a debounced check).
+// Examples: examples/async-profile (keyed loading and refresh), optimistic-todos (optimistic
+// writes), dependent-requests (a task waiting for another), and debounced-validation.
 //
 // Rules:
 // - Inputs: what `fn` reads before it returns its promise (before its first `await`) is tracked;

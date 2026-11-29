@@ -4,6 +4,7 @@ import {
   dispose,
   inject,
   listen,
+  owner,
   provide,
   type Scope,
   scope,
@@ -33,7 +34,7 @@ function mountDialog(): Scope {
     const dialog = template.content.querySelector("dialog")!.cloneNode(true) as HTMLDialogElement;
     const themeButton = dialog.querySelector<HTMLButtonElement>("#dialog-theme")!;
     defer(listen(themeButton, "click", switchTheme));
-    const output = dialog.querySelector("output")!;
+    const output = dialog.querySelector<HTMLOutputElement>("#inherited-theme")!;
     portal.append(dialog);
     defer(() => {
       dialog.remove();
@@ -48,15 +49,27 @@ function mountDialog(): Scope {
     sub(inherited, (value) => {
       output.value = value;
     });
+    scope(() => {
+      provide(themeKey, signal("Indigo"));
+      const nested = inject(themeKey)!;
+      const nestedOutput = dialog.querySelector<HTMLOutputElement>("#nested-theme")!;
+      sub(nested, (value) => {
+        nestedOutput.value = value;
+      });
+    });
     dialog.showModal();
     lifetime.value = "Dialog scope active";
   });
 }
 
-const app = scope(() => {
+scope(() => {
   provide(themeKey, theme);
+  const app = owner()!;
+  const open = document.querySelector<HTMLButtonElement>("#open")!;
+  defer(
+    listen(open, "click", () => {
+      opened ??= within(app, mountDialog);
+    }),
+  );
 });
-document.querySelector<HTMLButtonElement>("#open")!.onclick = () => {
-  opened ??= within(app, mountDialog);
-};
 document.querySelector<HTMLButtonElement>("#theme")!.onclick = switchTheme;

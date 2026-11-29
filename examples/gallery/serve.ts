@@ -5,7 +5,8 @@ const preview = Bun.argv.includes("--preview");
 const port = Number(Bun.argv.find((argument) => argument.startsWith("--port="))?.slice(7) ?? 3000);
 const examples = new Map(catalogue.map((example) => [example.slug, example]));
 const assets = new Map<string, Map<string, Blob>>();
-const prefix = "/examples/";
+const prefix = Bun.argv.find((arg) => arg.startsWith("--prefix="))?.slice(9) ?? "/examples/";
+if (!/^\/(?:[a-z0-9-]+\/)+$/u.test(prefix)) throw new Error("Expected a prefix like /examples/");
 const notFound = () => new Response("Not found", { status: 404 });
 
 async function serveFile(path: string): Promise<Response> {
@@ -18,7 +19,7 @@ const server = Bun.serve({
   port,
   async fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "/examples") {
+    if (url.pathname === "/" || url.pathname === prefix.slice(0, -1)) {
       return Response.redirect(new URL(prefix, url));
     }
     if (url.pathname === prefix) {
@@ -30,8 +31,9 @@ const server = Bun.serve({
     }
     if (preview && url.pathname === `${prefix}sizes.json`) return serveFile("sizes.json");
 
-    const route = /^\/examples\/(?<slug>[a-z0-9-]+)(?<suffix>\/[\w.-]*)?$/u.exec(
-      url.pathname,
+    if (!url.pathname.startsWith(prefix)) return notFound();
+    const route = /^(?<slug>[a-z0-9-]+)(?<suffix>\/[\w.-]*)?$/u.exec(
+      url.pathname.slice(prefix.length),
     )?.groups;
     const slug = route?.["slug"];
     if (!slug) return notFound();

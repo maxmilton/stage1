@@ -1,17 +1,29 @@
-import { set, signal, sub } from "stage1/lite";
+import { defer, listen, type Scope, scope, set, signal, sub } from "stage1";
 
-export function mountStock(stock: HTMLDetailsElement): void {
+const remaining = signal(7);
+
+export function mountStock(stock: HTMLDetailsElement): Scope {
   const refresh = stock.querySelector("button");
   const output = stock.querySelector("output");
-  if (!refresh || !output) throw new Error("Stock controls missing from the storefront shell");
-  const remaining = signal(7);
-  sub(remaining, (notebooks) => {
-    output.value = `Current stock: ${notebooks} notebooks and 12 pens.`;
-  });
-  refresh.onclick = () => {
-    set(remaining, (remaining.v + 6) % 8);
-  };
-  refresh.hidden = false;
   const snapshot = stock.querySelector("p");
-  if (snapshot) snapshot.hidden = true;
+  if (!refresh || !output || !snapshot)
+    throw new Error("Stock controls missing from the storefront shell");
+
+  return scope(() => {
+    sub(remaining, (notebooks) => {
+      output.value = `Current stock: ${notebooks} notebooks and 12 pens.`;
+    });
+    defer(
+      listen(refresh, "click", () => {
+        set(remaining, (remaining.v + 6) % 8);
+      }),
+    );
+    refresh.hidden = false;
+    snapshot.hidden = true;
+    defer(() => {
+      output.value = "";
+      refresh.hidden = true;
+      snapshot.hidden = false;
+    });
+  });
 }

@@ -41,6 +41,17 @@
       <legend>Mutable typed array</legend>
       <label>Fill count <input id="fill" type="range" min="0" max="12" value="0" /></label>
       <pre id="buffer" aria-live="polite"></pre>
+      <p>Array <output id="array"></output></p>
+      <button id="push" type="button">Append row</button>
+      <label><input id="tag" type="checkbox" /> Include priority tag</label>
+      <p>Set <output id="tags"></output></p>
+      <p>Map <output id="map-a"></output> · <output id="map-b"></output></p>
+      <button id="bump-a" type="button">Update A</button
+      ><button id="bump-b" type="button">Update B</button>
+      <p>
+        Each list append publishes a new array. The numeric buffer and Map values stay in place.
+      </p>
+      <ul id="rows"></ul>
     </fieldset>
     <script type="module" src="./main.ts"></script>
   </body>

@@ -31,6 +31,11 @@
   <body>
     <h1>Transactional order editor</h1>
     <p>Apply both order lines together. A failed order leaves the previous totals visible.</p>
+    <p>
+      Use a batch when you can validate the complete draft before writing. Here a savepoint lets the
+      order commit even when its optional gift box exceeds the budget. Run external effects after
+      the synchronous transaction returns.
+    </p>
     <form id="order">
       <label
         >Notebooks ($12 each)

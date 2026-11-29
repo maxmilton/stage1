@@ -4,6 +4,7 @@
   "scripts": {
     "build": "bun gallery/build.ts",
     "preview": "bun gallery/serve.ts --preview",
+    "readme": "bun gallery/readme.ts",
     "start": "bun gallery/serve.ts"
   },
   "dependencies": {

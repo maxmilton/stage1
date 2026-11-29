@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Bundled Stage1 templates</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button {
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Bundled Stage1 templates</h1>
+    <section aria-labelledby="runtime">
+      <h2 id="runtime">Runtime compilation</h2>
+      <button id="add" type="button">Add runtime card</button>
+      <ul id="cards"></ul>
+    </section>
+    <section aria-labelledby="compiled">
+      <h2 id="compiled">Build-time macro</h2>
+      <div id="macro"></div>
+    </section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

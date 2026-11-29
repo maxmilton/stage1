@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Start when dependencies are ready</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button {
+        font: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Start when dependencies are ready</h1>
+    <p>Start once each time the gate is armed and both dependencies are ready.</p>
+    <label><input type="checkbox" id="account" /> Account ready</label>
+    <label><input type="checkbox" id="settings" /> Settings loaded</label>
+    <button type="button" id="arm">Arm gate</button
+    ><button type="button" id="cancel">Cancel gate</button>
+    <p><output id="status"></output></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

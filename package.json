@@ -65,6 +65,7 @@
   },
   "scripts": {
     "build": "bun build.ts",
+    "examples": "bun examples/gallery/serve.ts",
     "lint": "bun lint:fmt && bun lint:js && bun lint:ts",
     "lint:fmt": "oxfmt --check",
     "lint:js": "oxlint",

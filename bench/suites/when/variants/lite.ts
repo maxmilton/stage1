@@ -1,4 +1,4 @@
-// stage1/lite, examples/when-lite.ts's recipe: the signal's own value checked first (no sub when it
+// stage1/lite, examples/one-shot-condition/one-shot-condition.ts's recipe: the signal's own value checked first (no sub when it
 // holds already), else a sub that disposes itself (a pure test never holds in the sub's first call,
 // which sees the same value, so the handle is never read unassigned).
 import { dispose, type Effect, type Signal, sub } from "stage1/src/lite/signal.ts";

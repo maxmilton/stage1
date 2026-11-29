@@ -1,29 +1,32 @@
-import { dispose, type Effect, set, signal, sub } from "stage1/ultralite";
-
-const count = signal(0);
+import { defer, dispose, listen, type Scope, scope, set, signal, sub } from "stage1";
 
 class Stage1Counter extends HTMLElement {
   readonly #button = document.createElement("button");
-  #subscription: Effect | undefined;
+  readonly #count = signal(0);
+  #lifetime: Scope | undefined;
 
   public constructor() {
     super();
     this.#button.type = "button";
-    this.#button.onclick = () => {
-      set(count, count.v + 1);
-    };
     this.attachShadow({ mode: "open" }).append(this.#button);
   }
 
   public connectedCallback(): void {
-    this.#subscription ??= sub(count, (value) => {
-      this.#button.textContent = `Component count: ${value}`;
+    this.#lifetime ??= scope(() => {
+      sub(this.#count, (value) => {
+        this.#button.textContent = `Component count: ${value}`;
+      });
+      defer(
+        listen(this.#button, "click", () => {
+          set(this.#count, this.#count.v + 1);
+        }),
+      );
     });
   }
 
   public disconnectedCallback(): void {
-    if (this.#subscription) dispose(this.#subscription);
-    this.#subscription = undefined;
+    if (this.#lifetime) dispose(this.#lifetime);
+    this.#lifetime = undefined;
   }
 }
 

@@ -2,23 +2,23 @@
 
 What a one-shot reactive condition costs in each form stage1 can write it: `when`
 (`src/composables/when.ts`), the designs weighed with it, and the lite recipe
-(`examples/when-lite.ts`). Columns are `variants/*.ts` (variants/README.md has the adapter
+(`examples/one-shot-condition/one-shot-condition.ts`). Columns are `variants/*.ts` (variants/README.md has the adapter
 contract):
 
-| column      | tier   | form      | what it is                                                               |
-| ----------- | ------ | --------- | ------------------------------------------------------------------------ |
-| `when`      | stage1 | predicate | stage1's `when` (the base)                                               |
-| `self`      | stage1 | predicate | Option A: fn under the disposed observer                                 |
-| `restore`   | stage1 | predicate | Option B: fn under the caller's owner; with none, as `self`              |
-| `captured`  | stage1 | predicate | a captured handle and a completion flag                                  |
-| `guarded`   | stage1 | predicate | an effect testing the condition: keeps observing                         |
-| `flagged`   | stage1 | predicate | a completion flag only: the effect stays                                 |
-| `preflight` | stage1 | predicate | an untracked check first, else `self`                                    |
-| `computed`  | stage1 | predicate | a computed predicate and a sub in a scope                                |
-| `sub`       | stage1 | source    | a self-disposing sub of one signal                                       |
-| `sub-v`     | stage1 | source    | `sub` with the signal's `.v` checked first                               |
-| `lite`      | lite   | source    | examples/when-lite.ts: `.v` first, else a self-disposing sub (lite base) |
-| `lite-flag` | lite   | source    | a lite sub with a completion flag                                        |
+| column      | tier   | form      | what it is                                                                                           |
+| ----------- | ------ | --------- | ---------------------------------------------------------------------------------------------------- |
+| `when`      | stage1 | predicate | stage1's `when` (the base)                                                                           |
+| `self`      | stage1 | predicate | Option A: fn under the disposed observer                                                             |
+| `restore`   | stage1 | predicate | Option B: fn under the caller's owner; with none, as `self`                                          |
+| `captured`  | stage1 | predicate | a captured handle and a completion flag                                                              |
+| `guarded`   | stage1 | predicate | an effect testing the condition: keeps observing                                                     |
+| `flagged`   | stage1 | predicate | a completion flag only: the effect stays                                                             |
+| `preflight` | stage1 | predicate | an untracked check first, else `self`                                                                |
+| `computed`  | stage1 | predicate | a computed predicate and a sub in a scope                                                            |
+| `sub`       | stage1 | source    | a self-disposing sub of one signal                                                                   |
+| `sub-v`     | stage1 | source    | `sub` with the signal's `.v` checked first                                                           |
+| `lite`      | lite   | source    | examples/one-shot-condition/one-shot-condition.ts: `.v` first, else a self-disposing sub (lite base) |
+| `lite-flag` | lite   | source    | a lite sub with a completion flag                                                                    |
 
 `bun $T run when` runs `when self restore guarded sub`, the decision's columns (timed modes add
 `when~aa`). The multi group's predicate cases are n/a for the source form, and the multi and owned

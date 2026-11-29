@@ -28,7 +28,7 @@
 // - `predicate` must be pure: it reads, and writes, disposes and creates nothing (unchecked); it
 //   returns a boolean, not a promise (the types reject one).
 //
-// Lite tiers (no tracking, no owners): examples/when-lite.ts follows one signal. A scheduled form
+// Lite tiers (no tracking, no owners): examples/one-shot-condition/one-shot-condition.ts follows one signal. A scheduled form
 // (`scheduledEffect` for the observer) is not this function: it would observe at the scheduler's
 // boundaries instead of each flush's.
 

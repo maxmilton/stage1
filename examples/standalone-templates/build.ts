@@ -3,7 +3,9 @@ import { fileURLToPath } from "node:url";
 const directory = import.meta.dirname;
 const standalone = fileURLToPath(new URL("../../src/standalone/index.ts", import.meta.url));
 
-export async function buildModules(production: boolean): Promise<{ path: string; blob: Blob }[]> {
+export async function buildModules(
+  production: boolean,
+): Promise<{ path: string; blob: Blob; initial: boolean }[]> {
   const result = await Bun.build({
     entrypoints: [standalone],
     target: "browser",
@@ -13,9 +15,9 @@ export async function buildModules(production: boolean): Promise<{ path: string;
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
   });
   return [
-    { path: "index.html", blob: Bun.file(`${directory}/index.html`) },
-    { path: "main.js", blob: Bun.file(`${directory}/main.js`) },
-    { path: "stage1.mjs", blob: result.outputs[0] },
+    { initial: true, path: "index.html", blob: Bun.file(`${directory}/index.html`) },
+    { initial: true, path: "main.js", blob: Bun.file(`${directory}/main.js`) },
+    { initial: true, path: "stage1.mjs", blob: result.outputs[0] },
   ];
 }
 
@@ -27,7 +29,8 @@ if (import.meta.main) {
       assets.map(({ path, blob }) => [`/${path}`, new Response(blob)]),
     );
     routes["/"] = new Response(assets[0].blob);
-    const server = Bun.serve({ hostname: "127.0.0.1", routes });
+    const port = Number(Bun.argv.find((arg) => arg.startsWith("--port="))?.slice(7) ?? 3000);
+    const server = Bun.serve({ hostname: "127.0.0.1", port, routes });
     console.info(server.url.href);
   } else {
     await Promise.all(assets.map(({ path, blob }) => Bun.write(`${directory}/dist/${path}`, blob)));

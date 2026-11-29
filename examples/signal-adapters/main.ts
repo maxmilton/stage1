@@ -1,6 +1,7 @@
 import { effect } from "@preact/signals-core";
 import { set, signal, sub } from "stage1/lite";
 import { toObservable, toPreact } from "./adapters.ts";
+import { callable, shallowRef, State, tuple, vanillaStore, writable } from "./shapes.ts";
 
 const count = signal(0);
 const stageOutput = document.querySelector<HTMLOutputElement>("#stage")!;
@@ -46,4 +47,36 @@ toggle.onclick = () => {
 };
 document.querySelector<HTMLButtonElement>("#increment")!.onclick = () => {
   set(count, count.v + 1);
+};
+
+const alien = callable(count);
+const [readSolid, writeSolid] = tuple(count);
+const angular = writable(count);
+const vue = shallowRef(count);
+const state = new State(count);
+const zustand = vanillaStore(count);
+const writes: Record<string, () => void> = {
+  alien: () => {
+    alien(alien() + 1);
+  },
+  solid: () => {
+    writeSolid(readSolid() + 1);
+  },
+  angular: () => {
+    angular.update((value) => value + 1);
+  },
+  vue: () => {
+    vue.value++;
+  },
+  state: () => {
+    state.value++;
+  },
+  zustand: () => {
+    zustand.setState(zustand.getState() + 1);
+  },
+};
+
+const shape = document.querySelector<HTMLSelectElement>("#shape")!;
+document.querySelector<HTMLButtonElement>("#increment-shape")!.onclick = () => {
+  writes[shape.value]();
 };

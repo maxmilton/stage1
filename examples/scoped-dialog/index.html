@@ -42,8 +42,12 @@
     <template id="dialog"
       ><dialog>
         <h2>Account settings</h2>
-        <p>Theme from context: <output></output></p>
+        <p>Theme from context: <output id="inherited-theme"></output></p>
         <button id="dialog-theme" type="button">Switch dialog theme</button>
+        <section>
+          <h3>Override in a child scope</h3>
+          <p>Nested theme: <output id="nested-theme"></output></p>
+        </section>
         <form method="dialog"><button>Close</button></form>
       </dialog></template
     >

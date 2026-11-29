@@ -31,11 +31,23 @@
   <body>
     <h1>Signal API adapters</h1>
     <p>
-      Bridge a Stage1 signal to Preact Signals and RxJS using two different subscription contracts.
+      Compare familiar signal and store APIs over one Stage1 source with live Preact Signals and
+      RxJS bridges.
     </p>
     <button id="increment" type="button">+1 in Stage1</button
     ><button id="external" type="button">+1 through Preact</button
     ><button id="toggle" type="button">Disconnect adapters</button>
+    <label
+      >Write through
+      <select id="shape">
+        <option value="alien">Alien Signals style</option>
+        <option value="solid">Solid style</option>
+        <option value="angular">Angular style</option>
+        <option value="vue">Vue shallow-ref style</option>
+        <option value="state">MobX / Svelte-style accessor</option>
+        <option value="zustand">Zustand style</option>
+      </select></label
+    ><button id="increment-shape" type="button">+1 through selected API</button>
     <p>Stage1: <output id="stage"></output></p>
     <p>Preact Signals: <output id="preact"></output></p>
     <p>RxJS: <output id="rxjs"></output></p>
