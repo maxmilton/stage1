@@ -5,7 +5,6 @@
 import type { Check } from "./engines.ts";
 import type { Idle, RoundLoad } from "./lock.ts";
 import type { MachineState, Preflight } from "./machine.ts";
-import type { PerRound } from "./stats.ts";
 import type { TreeStats } from "./tree.ts";
 
 export type Mode = "smoke" | "screen" | "confirm";
@@ -168,11 +167,6 @@ export interface RunRecord {
   plainNames?: boolean;
   /** The seed of the per-round column shuffle: `--seed=<seed>` repeats the order. */
   seed?: number;
-  /**
-   * `run --per-round=min`: a process's per-round value is its fastest timed sample (stats.ts
-   * `PerRound`); absent: its median (every record before it, and the default).
-   */
-  perRound?: PerRound;
   /** The hosts' whole environment and their cwd (config.ts HOST_ENV, HOST_CWD). */
   hostEnv?: Record<string, string>;
   hostCwd?: string;

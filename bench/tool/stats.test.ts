@@ -26,14 +26,12 @@ import {
   detectable,
   disagree,
   geomeanOf,
-  guarded,
   halfWidth,
   isGood,
   isReal,
   kOf,
   largestGood,
   mannWhitney,
-  minGap,
   nextGood,
   noiseOf,
   type Paired,
@@ -99,17 +97,9 @@ describe("paired", () => {
     expect.assertions(1);
     expect(paired([[1, 2]], [undefined, [1, 2]])).toBeUndefined();
   });
-  test("pairs each process's median sample by default", () => {
+  test("pairs each process's median sample", () => {
     expect.assertions(1);
     expect(paired([[10, 12, 14]], [[9, 13, 13]])?.byRound).toEqual([13 / 12]);
-  });
-  test("pairs each process's fastest sample under the per-round min", () => {
-    expect.assertions(1);
-    expect(paired([[10, 12, 14]], [[9, 13, 13]], "min")?.byRound).toEqual([0.9]);
-  });
-  test("keeps the pooled medians' ratio under the per-round min", () => {
-    expect.assertions(1);
-    expect(paired([[10, 12, 14]], [[9, 13, 13]], "min")?.ratio).toBe(13 / 12);
   });
 });
 
@@ -118,22 +108,6 @@ describe("robustSd", () => {
     expect.assertions(1);
     // |x − 3|: 2 1 0 1 97, median 1
     expect(robustSd([1, 2, 3, 4, 100])).toBeCloseTo(1.4826, 12);
-  });
-});
-
-describe("guarded", () => {
-  test("holds a case whose two per-round estimates lie over 3% apart, on either side", () => {
-    expect.assertions(1);
-    expect([guarded(0.0301), guarded(-0.0301)]).toEqual([true, true]);
-  });
-  test("leaves a case exactly 3% apart", () => {
-    expect.assertions(1);
-    expect([guarded(0.03), guarded(-0.03)]).toEqual([false, false]);
-  });
-  test("leaves a case without paired rounds", () => {
-    expect.assertions(1);
-    const none = minGap(compared(1, 0, 0), compared(1, 0, 0));
-    expect(guarded(none)).toBe(false);
   });
 });
 
@@ -515,17 +489,17 @@ describe("sigmaOf", () => {
     const runs = [aaRun("full", "2026-11-26T12:00:00.000Z", ".")];
     expect(sigmaOf(runs, "bun", "^read4$")?.from).toBe("store/full, cases /./");
   });
-  test("reads a record of the per-round min on its fastest samples, marked", () => {
-    expect.assertions(2);
+  test("reads a record of the removed per-round min on its medians, unmarked", () => {
+    expect.assertions(1);
     const loaded = aaRun("min", "2026-11-26T12:00:00.000Z", ".");
-    const run: RunRecord = { ...loaded.run, perRound: "min" };
+    const run = Object.assign(loaded.run, { perRound: "min" });
     // The twin's first sample twice as fast in every other round: its fastest samples spread, its
     // medians not
     const twin = run.results["bun"]["read4"].columns["signals~aa"]?.rounds ?? [];
     for (const [round, samples] of twin.entries()) if (round % 2 === 0) samples[0] /= 2;
     const sigma = sigmaOf([{ ...loaded, run }], "bun", ".");
-    expect(sigma?.from).toBe("store/min, per-round min");
-    expect(sigma?.geo).toBeGreaterThan(0.3);
+    // The SD of the twin's per-round log ratios: ln 1, 1.02, 0.98, 1.03, 0.99, and 1
+    expect([sigma?.from, sigma?.geo.toFixed(4)]).toEqual(["store/min", "0.0185"]);
   });
 });
 
@@ -703,133 +677,14 @@ describe("analyse", () => {
     // The twin's 4% on `off` bands next's 2.5% geomean (no band at all before)
     expect(analyse(run).geomeans["bun"]["next"].real).toBe(false);
   });
-});
-
-/**
- * `next` 5% slower on two cases under the per-round min; in `split` the base's processes (and its
- * twin's) each have one fast sample at 7 ms (a mode within the process), so there the min-based
- * per-round ratio reads ~1.49 where the median-based one reads 1.05.
- */
-const minRun = (): RunRecord => {
-  const run: RunRecord = {
-    ...record({ split: [10, 10, 10.5], plain: [10, 10, 10.5] }),
-    perRound: "min",
-  };
-  const { columns } = run.results["bun"]["split"];
-  for (const column of ["base", "base~aa"])
-    for (const samples of columns[column]?.rounds ?? []) samples[0] = 7;
-  return run;
-};
-
-/**
- * One case `led` under the per-round min: `next` at `first` ms in rounds 1–5 and `last` in 6–10
- * against a base (and its twin) at 10, so its median-based per-round ratios split 5/5 around 1
- * (too few rounds on its side for a `*`), and in rounds 6–10 one sample at `fast` ms in each
- * process of `fastIn` (the base and its twin, or `next`), which puts every min-based ratio on one
- * side.
- */
-const led = (first: number, last: number, fastIn: "base" | "next", fast: number): RunRecord => {
-  const run: RunRecord = { ...record({ led: [10, 10, 10] }), perRound: "min" };
-  const { columns } = run.results["bun"]["led"];
-  columns["next"] = {
-    ops: 1000,
-    rounds: rounds(...[first, last].flatMap((at) => [at, at, at, at, at])),
-  };
-  for (const column of fastIn === "base" ? ["base", "base~aa"] : ["next"])
-    for (const samples of columns[column]?.rounds.slice(5) ?? []) samples[0] = fast;
-  return run;
-};
-/**
- * `led` 1.5% slower by its pooled medians (1.04, 0.99 per round: no geomean `*` on the median), the
- * base's fast samples at `fast`: every min-based ratio above 1, at 7 19% above the median-based
- * estimate, at 9.5 2.3%.
- */
-const noiseLed = (fast: number): RunRecord => led(10.4, 9.9, "base", fast);
-/** `run`'s verdicts on `led`: on the median (the record without perRound), and on the min. */
-const ledVerdicts = (run: RunRecord): Record<string, unknown> => {
-  const { perRound: _, ...median } = run;
-  const stat = analyse(run).summary["bun"]["led"]["next"];
-  return {
-    median: analyse(median).summary["bun"]["led"]["next"]?.real,
-    real: stat?.real,
-    held: stat?.held,
-    past: guarded(stat?.minGap),
-  };
-};
-
-describe("analyse (per-round min)", () => {
-  test("holds back a * the median does not give where its two per-round estimates lie over 3% apart", () => {
+  test("reads a record of the removed per-round min on its medians", () => {
     expect.assertions(1);
-    // Pooled 1.035; per round 1.08 and 0.99 on the median, 1.08 and 1.41 on the min
-    expect(ledVerdicts(led(10.8, 9.9, "base", 7))).toEqual({
-      median: false,
-      real: false,
-      held: true,
-      past: true,
-    });
-  });
-  test("holds back such a * whose min-based estimate lies over 3% below its median-based one", () => {
-    expect.assertions(2);
-    // A speed-up: pooled 0.963; per round 0.96 and 1.01 on the median, 0.96 and 0.70 on the min
-    const run = led(9.6, 10.1, "next", 7);
-    expect(ledVerdicts(run)).toEqual({ median: false, real: false, held: true, past: true });
-    expect(analyse(run).summary["bun"]["led"]["next"]?.minGap).toBeLessThan(-0.03);
-  });
-  // Regression: the guard also took 47 of 539 klass marks both gave (bun read_poly 2.11 in 20 of 20)
-  test("keeps the * the median gives, its two per-round estimates over 3% apart", () => {
-    expect.assertions(1);
-    const stat = analyse(minRun()).summary["bun"]["split"]["next"];
-    expect([stat?.real, stat?.held, guarded(stat?.minGap)]).toEqual([true, undefined, true]);
-  });
-  test("gives no * where only the median marks a case past the guard: the min's own verdict stands", () => {
-    expect.assertions(1);
-    // next 5% slower on the median every round; in rounds 6–10 one of its samples at 7 ms puts
-    // half the min-based ratios at 0.7
-    expect(ledVerdicts(led(10.5, 10.5, "next", 7))).toEqual({
-      median: true,
-      real: false,
-      held: undefined,
-      past: true,
-    });
-  });
-  test("marks a case whose two per-round estimates agree", () => {
-    expect.assertions(1);
-    expect(analyse(minRun()).summary["bun"]["plain"]["next"]?.real).toBe(true);
-  });
-  // Regression: the geomean read the held case's min, which marked it (a Claude Code session's chrome)
-  test("reads a case over 3% apart on the median in its column's geomean", () => {
-    expect.assertions(1);
-    expect(analyse(noiseLed(7)).geomeans["bun"]["next"].real).toBe(false);
-  });
-  test("reads a case whose two per-round estimates agree on the min in its column's geomean", () => {
-    expect.assertions(1);
-    expect(analyse(noiseLed(9.5)).geomeans["bun"]["next"].real).toBe(true);
-  });
-  test("pairs each process's fastest sample, as the record says", () => {
-    expect.assertions(1);
-    expect(analyse(minRun()).summary["bun"]["split"]["next"]?.ratioRounds).toBeCloseTo(
-      (10.5 * 0.995) / 7,
-      6,
-    );
-  });
-  test("marks the split case on the median, a record without perRound", () => {
-    expect.assertions(1);
-    const { perRound: _, ...median } = minRun();
-    expect(analyse(median).summary["bun"]["split"]["next"]?.real).toBe(true);
-  });
-  test("lists the cases the guard held back, both estimates beside the pooled median", () => {
-    expect.assertions(1);
-    const run = led(10.8, 9.9, "base", 7);
-    expect(render(run, analyse(run))).toContain(
-      "held back by the min guard (no `*` on the median, and min and median per-round estimates over 3.0% apart) (1): next led 1.03 (10/10): per round 1.23 on the min, 1.03 on the median (+19.2%)",
-    );
-  });
-  test("says so in the header", () => {
-    expect.assertions(2);
-    const run = minRun();
-    const { perRound: _, ...median } = run;
-    expect(render(run, analyse(run))).toContain("\nper-round value: each process's fastest");
-    expect(render(median, analyse(median))).not.toContain("per-round value");
+    const run = Object.assign(record({ split: [10, 10, 10.5] }), { perRound: "min" });
+    // One fast sample in each of the base's processes: 7 ms on the min, 10 on the median
+    for (const column of ["base", "base~aa"])
+      for (const samples of run.results["bun"]["split"].columns[column]?.rounds ?? [])
+        samples[0] = 7;
+    expect(analyse(run).summary["bun"]["split"]["next"]?.ratioRounds).toBeCloseTo(1.05, 6);
   });
 });
 

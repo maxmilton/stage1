@@ -7,8 +7,7 @@
 //   differs between the records: a ratio can move with the engine, not the code;
 // - setup: the CPU counts the engines saw (procs[].cpus) or the CPUs the runs may use (--pin) when
 //   they differ, with what that moved in measured runs on one machine (`setupLine`; README "Small
-//   machines"), the CPU accounting when it differs (`accountingLine`), and the per-round value
-//   (`perRoundLine`: each record's paired ratios are on its own);
+//   machines"), and the CPU accounting when it differs (`accountingLine`);
 // - cells: the (case, column) cells only one record has, n/a rows that differ, and `ops` that
 //   differ (smoke against smoke: sizes ÷ 20);
 // - ratios: per column but the base and per timed case both ran (a column with none says so),
@@ -28,7 +27,7 @@
 import type { Check } from "./engines.ts";
 import { freqChanges } from "./machine.ts";
 import type { RunRecord } from "./record.ts";
-import { masked, perRoundOf } from "./report.ts";
+import { masked } from "./report.ts";
 import { bimodal, geomeanOf, type Paired, paired, roundsRatio } from "./stats.ts";
 
 /** A comparison's mean per-round log ratio (NaN with no rounds). */
@@ -60,10 +59,7 @@ const verdict = (ok: boolean | undefined): string => {
   return ok ? "within" : "MISS";
 };
 
-/**
- * The comparisons of `column` to the record's base, by timed case (both cells present), on the
- * record's per-round value.
- */
+/** The comparisons of `column` to the record's base, by timed case (both cells present). */
 const pairsOf = (run: RunRecord, engine: string, column: string): Map<string, Paired> => {
   const out = new Map<string, Paired>();
   const [base] = run.columns;
@@ -71,7 +67,7 @@ const pairsOf = (run: RunRecord, engine: string, column: string): Map<string, Pa
     const baseCell = columns[base];
     const cell = columns[column];
     if (!isTimed(kase) || !baseCell || !cell) continue;
-    const compared = paired(baseCell.rounds, cell.rounds, perRoundOf(run));
+    const compared = paired(baseCell.rounds, cell.rounds);
     if (compared !== undefined) out.set(kase, compared);
   }
   return out;
@@ -162,19 +158,6 @@ export const accountingLine = (newer: RunRecord, older: RunRecord): string[] => 
 };
 
 /**
- * The line flagging records whose per-round values differ (stats.ts `PerRound`): their mean
- * per-round log ratios then read different values of the same processes.
- */
-export const perRoundLine = (newer: RunRecord, older: RunRecord): string[] => {
-  const [now, then] = [perRoundOf(newer), perRoundOf(older)];
-  return now === then
-    ? []
-    : [
-        `setup differs: per-round value ${now} (new) vs ${then} (old): each record's mean per-round log ratios are of its own value (a process's fastest sample, or its median), and the two differ where a process's samples are bimodal within it`,
-      ];
-};
-
-/**
  * The line flagging another machine (the CPU model or the virtualization, env.ts `env`: when both
  * records state it) or frequency settings that differ between the records' first rounds.
  */
@@ -246,7 +229,6 @@ export const compare = (
     ...machineLine(newer, older),
     ...setupLine(newer, older, engines),
     ...accountingLine(newer, older),
-    ...perRoundLine(newer, older),
   ];
   for (const pair of engines) {
     const [engine, olderEngine] = pair;

@@ -146,7 +146,7 @@ import {
 } from "./plan.ts";
 import type { Cell, Mode, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, cleanMaxOf, isOver, noStarText, pageText, render } from "./report.ts";
-import { capOf, isGood, MIN_ROUNDS, nextGood, type PerRound, shuffled, uniform } from "./stats.ts";
+import { capOf, isGood, MIN_ROUNDS, nextGood, shuffled, uniform } from "./stats.ts";
 import { entryOf, type Loaded, type Suite, variantOf } from "./suite.ts";
 import { treeStats } from "./tree.ts";
 
@@ -167,8 +167,6 @@ export interface RunOptions {
   schedStart: string;
   /** The column shuffle's seed. */
   seed: number;
-  /** --per-round: a process's per-round value (stats.ts `PerRound`), recorded only when min. */
-  perRound: PerRound;
   /** Whether bundles start with the suite's prelude (false: --no-prelude). */
   prelude: boolean;
   /** --weight: CPUWeight of the bench's slice while the run holds the lock. */
@@ -1094,7 +1092,6 @@ export const newRecord = (
   gateWindowMs: MIN_WINDOW_MS,
   ...(options.weight !== undefined && { weight: options.weight }),
   seed: options.seed,
-  ...(options.perRound === "min" && { perRound: options.perRound }),
   hostEnv: { ...HOST_ENV },
   hostCwd: HOST_CWD,
   prelude:
@@ -2054,8 +2051,6 @@ export const run = async (options: RunOptions): Promise<number> => {
     log(
       `column order: shuffled per round, engine and group, seed ${options.seed} (--seed repeats it)`,
     );
-    if (options.perRound === "min")
-      log("per-round value: each process's fastest timed sample (--per-round=min, recorded)");
     log(gateText(smoke, cleanMax));
     log(
       loudText({

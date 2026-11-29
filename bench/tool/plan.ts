@@ -1,17 +1,16 @@
 // Planning from measured walls: s per round per (engine, variant) from the newest records that ran
 // it (this tool's records/<suite>/ and the suite's history), σ from their A/A columns (both from
 // records of the same --cases first; unclean cells left out, report.ts `masked`; per case a robust
-// σ, stats.ts `noiseOf`; on the record's per-round value, report.ts `perRoundOf`), and the rounds
-// where the report's `*` rule catches a target effect 80% of the time (`roundsFor`: stats.ts
-// rulePower, the model of the report's resolving power, at the geomean's σ or the robust case σ;
-// only at counts where `*` peaks, stats.ts `isGood`: a run stops at its --rounds), and what `*`
-// catches at those rounds, or, when the budget cuts them, at the largest round count where `*`
-// peaks that fits (none below MIN_ROUNDS); a short budget also gets the smaller engine sets that
-// fit (`subsetLines`). A smoke record's walls become its printed full-size estimate (an upper
-// bound), marked est.; an engine with no record for a variant takes that variant's slowest known
-// engine, marked; old engine names stand in for new ones, marked. Rounds and the reach of `*`
-// count the judged arms only (information arms still count in the walls and the budget); an
-// engine with no A/A record has no σ ("?"), never a borrowed one.
+// σ, stats.ts `noiseOf`), and the rounds where the report's `*` rule catches a target effect 80% of
+// the time (`roundsFor`: stats.ts rulePower, the model of the report's resolving power, at the
+// geomean's σ or the robust case σ; only at counts where `*` peaks, stats.ts `isGood`: a run stops
+// at its --rounds), and what `*` catches at those rounds, or, when the budget cuts them, at the
+// largest round count where `*` peaks that fits (none below MIN_ROUNDS); a short budget also gets
+// the smaller engine sets that fit (`subsetLines`). A smoke record's walls become its printed
+// full-size estimate (an upper bound), marked est.; an engine with no record for a variant takes
+// that variant's slowest known engine, marked; old engine names stand in for new ones, marked.
+// Rounds and the reach of `*` count the judged arms only (information arms still count in the walls
+// and the budget); an engine with no A/A record has no σ ("?"), never a borrowed one.
 //   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:2%|case:5%[@p75]] [--budget=20m]
 
 // Records come from JSON, so lookups the types call total can miss
@@ -21,7 +20,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { RECORDS } from "./config.ts";
 import { ENGINES, pageFamily } from "./engines.ts";
 import type { RunRecord } from "./record.ts";
-import { masked, perRoundOf } from "./report.ts";
+import { masked } from "./report.ts";
 import {
   capOf,
   FLOOR_CASE,
@@ -218,7 +217,7 @@ const aaPairs = (run: RunRecord, engine: string, base: string, aa: string): Pair
     const left = columns[base];
     const right = columns[aa];
     if (kase.startsWith("mem") || kase.startsWith("cold") || !left || !right) return [];
-    const compared = paired(left.rounds, right.rounds, perRoundOf(run));
+    const compared = paired(left.rounds, right.rounds);
     return compared === undefined ? [] : [compared];
   });
 
@@ -252,7 +251,7 @@ export const sigmaOf = (runs: Loaded[], engine: string, cases: string): Sigma | 
           geo: noise.geo,
           caseMed: noise.caseMed,
           caseP75: noise.caseP75,
-          from: `${short(file)}${name === engine ? "" : ` via ${name}`}${same ? "" : `, cases /${run.cases}/`}${perRoundOf(run) === "min" ? ", per-round min" : ""}`,
+          from: `${short(file)}${name === engine ? "" : ` via ${name}`}${same ? "" : `, cases /${run.cases}/`}`,
         };
       }
     }

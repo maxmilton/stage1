@@ -1,14 +1,13 @@
 // Statistics (README "Reading a report"; A/A-checked on recorded runs). The unit of replication is
-// one process or page: a round's value per column (its samples' median, or their min where the
-// record says so: `PerRound`), never a sample. Point estimate = the ratio of pooled medians (as
-// every record so far). Around it: per-round paired ratios (column ÷ base, same round), their 95% t
-// half-width, Mann-Whitney on per-round values, and the decision rule: a ratio is real when it is
-// past its floor (3% per case, 1% on geomeans), outside the same run's A/A band, and at least K of
-// R ≥ 6 paired rounds lie on its side of 1, K by the 5% sign test (14 of 18). A geomean's per-round
-// value over cases with holes is centred (`centredMeans`). Bimodality is flagged, not corrected.
-// Also the rule's power (what `*` catches at a σ and R, the round counts where it peaks), the A/A
-// noise it reads (a robust σ per case), and the seeded generator and shuffle that give the runner a
-// new column order every round.
+// one process or page: a round's value per column (its samples' median), never a sample. Point
+// estimate = the ratio of pooled medians (as every record so far). Around it: per-round paired
+// ratios (column ÷ base, same round), their 95% t half-width, Mann-Whitney on per-round medians,
+// and the decision rule: a ratio is real when it is past its floor (3% per case, 1% on geomeans),
+// outside the same run's A/A band, and at least K of R ≥ 6 paired rounds lie on its side of 1, K by
+// the 5% sign test (14 of 18). A geomean's per-round value over cases with holes is centred
+// (`centredMeans`). Bimodality is flagged, not corrected. Also the rule's power (what `*` catches
+// at a σ and R, the round counts where it peaks), the A/A noise it reads (a robust σ per case), and
+// the seeded generator and shuffle that give the runner a new column order every round.
 
 // Statistical notation (n, u, z) and exact small-sample loops read best with short names and bit math
 // oxlint-disable id-length no-bitwise max-depth oxclippy/similar-names
@@ -175,7 +174,7 @@ export interface Paired {
   byRound: (number | undefined)[];
   /** 95% t half-width of the per-round log ratios. */
   half: number;
-  /** Mann-Whitney p on the two columns' per-round values. */
+  /** Mann-Whitney p on the two columns' per-round medians. */
   mwu: number;
   /** Paired rounds, and how many lie on the ratio's side of 1. */
   rounds: number;
@@ -185,30 +184,15 @@ export interface Paired {
 /** Per-round samples as records hold them: a missing round is a hole, or null once in JSON. */
 export type Rounds = readonly (readonly number[] | null | undefined)[];
 
-/**
- * A process's per-round value from its timed samples: their median, or their min (`run
- * --per-round=min`, in the record; a record without it: median). Only the paired ratios (`paired`)
- * read it, and so what they feed (±, side counts, geomeans' per-round values but a case's past
- * MIN_GUARD, σ); the pooled-median point estimate, the A/A band, bimodal flags and the first sample
- * never do.
- */
-export type PerRound = "median" | "min";
-
-const roundValues = (rounds: Rounds, perRound: PerRound): (number | undefined)[] => {
-  const of = perRound === "min" ? (samples: readonly number[]) => Math.min(...samples) : median;
-  return rounds.map((samples) => (samples?.length ? of(samples) : undefined));
-};
+const roundMedians = (rounds: Rounds): (number | undefined)[] =>
+  rounds.map((samples) => (samples?.length ? median(samples) : undefined));
 
 const onSide = (ratio: number, values: readonly number[]): number =>
   values.filter((value) => (ratio >= 1 ? value > 1 : value < 1)).length;
 
-export const paired = (
-  base: Rounds,
-  column: Rounds,
-  perRound: PerRound = "median",
-): Paired | undefined => {
-  const mb = roundValues(base, perRound);
-  const mc = roundValues(column, perRound);
+export const paired = (base: Rounds, column: Rounds): Paired | undefined => {
+  const mb = roundMedians(base);
+  const mc = roundMedians(column);
   const byRound = mc.map((value, round) =>
     value === undefined || mb[round] === undefined ? undefined : value / mb[round],
   );
@@ -236,37 +220,6 @@ const defined = (value: number | undefined): value is number => value !== undefi
 export const roundsRatio = ({ byRound }: Pick<Paired, "byRound">): number | undefined => {
   const logs = byRound.filter((value) => defined(value)).map((value) => Math.log(value));
   return logs.length === 0 ? undefined : Math.exp(mean(logs));
-};
-
-/**
- * Under the per-round min, a case's `*` that the median does not give also needs its per-round
- * estimates (`roundsRatio`) from the min and from the median within this of each other (`guarded`:
- * report.ts holds the rest back, and its geomeans read every case past it on the median): where a
- * process's samples are bimodal within it, the min reads its fast mode only, and noise-led pooled
- * medians got `*` from it. In the cloud records of 2026-11-28 chrome create16's estimates lay
- * 21–25% apart in all 5 Claude Code sessions (at most 5% locally), and across cases at least 4%
- * apart the min added 5 marks and removed 7. In those 7 records and 7 local ones (2026-11-27/28)
- * the min alone gave 22 klass marks: this holds back the 6 over 3% apart (those 5 and one at 3.6%)
- * and keeps 16 (at most 2.8% apart). A mark the median gives stays: holding back every case past
- * 3% also took 47 of the 539 both gave (40 in the cloud), bun read_poly's 2.11 in 20 of 20 rounds
- * among them (3.8% apart), where this leaves the min 555 klass marks to the median's 564. On
- * geomeans it took back the one `*` the min alone gave (chrome in a Claude Code session, from
- * create16).
- */
-export const MIN_GUARD = 0.03;
-
-/** Whether a case's `minGap` lies past MIN_GUARD, on either side. */
-export const guarded = (gap: number | undefined): boolean =>
-  gap !== undefined && Math.abs(gap) > MIN_GUARD;
-
-/**
- * The min-based per-round estimate over the median-based one, − 1 (`MIN_GUARD`); undefined
- * without paired rounds.
- */
-export const minGap = (byMin: Paired, byMedian: Paired): number | undefined => {
-  const low = roundsRatio(byMin);
-  const mid = roundsRatio(byMedian);
-  return low === undefined || mid === undefined ? undefined : low / mid - 1;
 };
 
 /**
@@ -443,7 +396,7 @@ export interface Noise {
    * per case was 9.0% in Claude Code cloud sessions, 7.5% in chat sessions, 6.0% in Codex tasks
    * and 4.0% on this desktop, where `rulePower` over the cases, each at its own SD, put it at 14.5,
    * 12.0, 9.5 and 4.5%, and each at its robust σ at 8.5, 6.5, 5.5 and 4.0% (about 0.5 points
-   * optimistic in the cloud, 1 under the per-round min). A cloud record's line (`detectable` at
+   * optimistic in the cloud). A cloud record's line (`detectable` at
    * the median case's robust σ) lay −2.1 to +1.0 points from what injection into that record
    * measured (0.6 on average). On geomeans an SD was as accurate (within about 0.25–0.75 points),
    * so `geo` stays one.

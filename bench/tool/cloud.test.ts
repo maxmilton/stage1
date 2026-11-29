@@ -652,11 +652,11 @@ const optionIn = (out: string, marker: string, name: string): string | undefined
 const arms = (out: string): (string | undefined)[][] =>
   out
     .split("\n")
-    .filter((line) => / {4}[ab], the (?:control|profile): .* --mode=confirm /u.test(line))
+    .filter((line) => / {4}[ab][12]?, the (?:control|profile): .* --mode=confirm /u.test(line))
     .map((line) => {
       const words = command(line, "--mode=confirm");
       return [
-        line.trim()[0],
+        line.trim().split(",", 1)[0],
         valueOf(words, "engines"),
         valueOf(words, "cases"),
         valueOf(words, "name"),
@@ -712,12 +712,75 @@ describe("run.sh --dry-run", () => {
   });
 });
 
+/** The suite and columns of the dry run's command line that `marker` is in, from its verb on. */
+const suiteOf = (out: string, marker: string): string[] => {
+  const words = command(out, marker);
+  return words.slice(
+    2,
+    words.findIndex((word) => word.startsWith("--")),
+  );
+};
+
+describe("run.sh --dry-run --suite", () => {
+  test("runs store's signals and klass by default in the smoke run, plan, and timed run", () => {
+    expect.assertions(1);
+    const { out } = dryRun();
+    expect(
+      ["--mode=smoke", "bench.ts plan ", "--mode=confirm"].map((marker) => suiteOf(out, marker)),
+    ).toEqual([
+      ["run", "store", "signals", "klass"],
+      ["plan", "store", "signals", "klass"],
+      ["run", "store", "signals", "klass"],
+    ]);
+  });
+  test("runs selftest's base, up2, up5, up10, and down5 with --suite=selftest", () => {
+    expect.assertions(1);
+    const { out } = dryRun("--suite=selftest");
+    const columns = ["base", "up2", "up5", "up10", "down5"];
+    expect(
+      ["--mode=smoke", "bench.ts plan ", "--mode=confirm"].map((marker) => suiteOf(out, marker)),
+    ).toEqual([
+      ["run", "selftest", ...columns],
+      ["plan", "selftest", ...columns],
+      ["run", "selftest", ...columns],
+    ]);
+  });
+  test("lists the suite's records among what it packs", () => {
+    expect.assertions(1);
+    expect(dryRun("--suite=selftest", "--name=v").out).toContain(
+      "selftest/v{,-smoke,-smoke2,-fallback}.*",
+    );
+  });
+  test("lists the suite's abba records among what it packs", () => {
+    expect.assertions(1);
+    expect(dryRun("--suite=selftest", "--validate=abba", "--name=v").out).toContain(
+      "selftest/v-{a1,b1,b2,a2,smoke,smoke2}.*",
+    );
+  });
+  test("refuses another suite", () => {
+    expect.assertions(1);
+    const { code, error } = dryRun("--suite=ref");
+    expect([code, error]).toEqual([2, "run.sh: --suite: store or selftest"]);
+  });
+});
+
 describe("run.sh --dry-run --validate", () => {
   test("runs the control, then the profile, as <name>-a and <name>-b", () => {
     expect.assertions(1);
     expect(arms(dryRun("--validate", "--name=v").out)).toEqual([
       ["a", "bun,node,chrome,chrome-maglev", ".", "v-a"],
       ["b", "chrome,chrome-maglev", "^(?!mem)", "v-b"],
+    ]);
+  });
+  test("runs the control, the profile twice, then the control with abba, as <name>-a1 to -a2", () => {
+    expect.assertions(1);
+    const control = ["bun,node,chrome,chrome-maglev", "."];
+    const profile = ["chrome,chrome-maglev", "^(?!mem)"];
+    expect(arms(dryRun("--validate=abba", "--name=v").out)).toEqual([
+      ["a1", ...control, "v-a1"],
+      ["b1", ...profile, "v-b1"],
+      ["b2", ...profile, "v-b2"],
+      ["a2", ...control, "v-a2"],
     ]);
   });
   test("runs the profile first with ba", () => {
@@ -753,19 +816,22 @@ describe("run.sh --dry-run --validate", () => {
     expect.assertions(1);
     expect(dryRun("--validate", "--name=v").out).toContain("store/v-{a,b,smoke,smoke2}.*");
   });
+  test("lists abba's four records among what it packs", () => {
+    expect.assertions(1);
+    expect(dryRun("--validate=abba", "--name=v").out).toContain(
+      "store/v-{a1,b1,b2,a2,smoke,smoke2}.*",
+    );
+  });
   // A renamed option or value would leave a session's prompt with a usage error
-  test("takes the session prompts' run.sh options, and the other order the README sends", () => {
-    expect.assertions(2);
+  test("takes the session prompts' run.sh options", () => {
+    expect.assertions(1);
     const options = ["prompt.txt", "prompt-validate.txt"].map((file) => {
       const prompt = readFileSync(`${import.meta.dir}/../cloud/${file}`, "utf8");
       return /`bash bench\/cloud\/run\.sh (?<args>[^`]*)`/u.exec(prompt)?.groups?.["args"] ?? "";
     });
-    // The README's sed sends the other order only where the prompt names this one
-    expect(options[1]).toContain("--validate=ab");
-    const sent = options[1].replace("--validate=ab", "--validate=ba");
-    expect(
-      [...options, sent].map((args) => dryRun(...args.replaceAll("NAME", "n").split(" ")).code),
-    ).toEqual([0, 0, 0]);
+    expect(options.map((args) => dryRun(...args.replaceAll("NAME", "n").split(" ")).code)).toEqual([
+      0, 0,
+    ]);
   });
   test("refuses another order, and --engines or --cases beside it", () => {
     expect.assertions(1);
@@ -774,7 +840,7 @@ describe("run.sh --dry-run --validate", () => {
         (args) => dryRun(...args).error,
       ),
     ).toEqual([
-      "run.sh: --validate: ab or ba, the order of the control (a) and the profile (b)",
+      "run.sh: --validate: ab, ba, or abba, the order of the control (a) and the profile (b)",
       "run.sh: --validate sets each timed run's engines and cases: not with --engines or --cases",
       "run.sh: --validate sets each timed run's engines and cases: not with --engines or --cases",
     ]);
@@ -800,7 +866,8 @@ interface Faked {
 
 // The runtimes and the tool, faked: `bun` answers run.sh's version, install and Playwright-pin
 // calls (any other -e runs the real bun), and as bench/tool/bench.ts logs its words, writes the
-// record a `run` names and exits 1 where they match FAKE_FAIL, printing FAKE_OUT
+// record a `run` names under its suite's directory and exits 1 where they match FAKE_FAIL,
+// printing FAKE_OUT
 const FAKES = {
   bun: [
     "#!/usr/bin/env bash",
@@ -813,7 +880,7 @@ const FAKES = {
     "shift",
     String.raw`(IFS=$'\x1f'; printf '%s\n' "$*") >>"$FAKE_CALLS"`,
     'for a; do [[ $a == --name=* ]] && name=$(sed s/^--name=// <<<"$a"); done',
-    'if [ "$1" = run ]; then mkdir -p bench/records/store && : >"bench/records/store/$name.json" && : >"bench/records/store/$name.txt"; fi',
+    'if [ "$1" = run ]; then mkdir -p "bench/records/$2" && : >"bench/records/$2/$name.json" && : >"bench/records/$2/$name.txt"; fi',
     'if [ -n "$FAKE_FAIL" ] && [[ "$*" =~ $FAKE_FAIL ]]; then [ -z "$FAKE_OUT" ] || cat "$FAKE_OUT"; exit 1; fi',
     "",
   ].join("\n"),
@@ -933,6 +1000,27 @@ describe("run.sh --validate, the tool faked", () => {
     });
     expect(timedRuns(calls).map(([, engines]) => engines)).toEqual(["bun,node", "bun,node"]);
   });
+  test("runs abba's four timed runs in order, each on the whole budget", () => {
+    expect.assertions(1);
+    const control = ["bun,node,chrome,chrome-maglev", ".", "4m"];
+    const profile = ["chrome,chrome-maglev", "^(?!mem)", "4m"];
+    expect(timedRuns(fakeRun(["--validate=abba", "--name=v", "--minutes=4"], OWN).calls)).toEqual([
+      ["v-a1", ...control],
+      ["v-b1", ...profile],
+      ["v-b2", ...profile],
+      ["v-a2", ...control],
+    ]);
+  });
+  test("packs abba's four records", () => {
+    expect.assertions(1);
+    expect(
+      fakeRun(["--validate=abba", "--name=v"], OWN)
+        .packed.filter((file) => /^store\/v-[ab]\d\./u.test(file))
+        .toSorted(),
+    ).toEqual(
+      ["a1", "a2", "b1", "b2"].flatMap((run) => [`store/v-${run}.json`, `store/v-${run}.txt`]),
+    );
+  });
   test("refuses a name whose profile record exists", () => {
     expect.assertions(1);
     const { code } = fakeRun(["--validate", "--name=v", "--dry-run"], {}, (root) => {
@@ -940,6 +1028,72 @@ describe("run.sh --validate, the tool faked", () => {
       writeFileSync(`${root}/bench/records/store/v-b.json`, "{}");
     });
     expect(code).toBe(2);
+  });
+  test("refuses a name whose last abba record exists", () => {
+    expect.assertions(1);
+    const { code, error } = fakeRun(["--validate=abba", "--name=v", "--dry-run"], {}, (root) => {
+      mkdirSync(`${root}/bench/records/store`, { recursive: true });
+      writeFileSync(`${root}/bench/records/store/v-a2.json`, "{}");
+    });
+    expect([code, error]).toEqual([
+      2,
+      "run.sh: bench/records/v or its records exist: another --name",
+    ]);
+  });
+});
+
+describe("run.sh --suite, the tool faked", () => {
+  test("packs the suite's records from its own directory", () => {
+    expect.assertions(1);
+    expect(
+      fakeRun(["--name=n", "--suite=selftest", "--engines=bun,node"])
+        .packed.filter((file) => file.startsWith("selftest/"))
+        .toSorted(),
+    ).toEqual([
+      "selftest/n-smoke.json",
+      "selftest/n-smoke.txt",
+      "selftest/n.json",
+      "selftest/n.txt",
+    ]);
+  });
+  test("names the suite's record in its done line", () => {
+    expect.assertions(1);
+    expect(fakeRun(["--name=n", "--suite=selftest", "--engines=bun,node"]).log).toContain(
+      " done: engines bun,node, record bench/records/selftest/n.txt\n",
+    );
+  });
+  test.each([
+    ["ab", ["a", "b"]],
+    ["abba", ["a1", "a2", "b1", "b2"]],
+  ])("packs --validate=%s's records from the suite's directory", (order, runs) => {
+    expect.assertions(1);
+    expect(
+      fakeRun([`--validate=${order}`, "--name=v", "--suite=selftest"], OWN)
+        .packed.filter((file) => /^selftest\/v-[ab]\d?\./u.test(file))
+        .toSorted(),
+    ).toEqual(runs.flatMap((run) => [`selftest/v-${run}.json`, `selftest/v-${run}.txt`]));
+  });
+  test("names the suite's records in the validation's done line", () => {
+    expect.assertions(1);
+    const { log } = fakeRun(["--validate=abba", "--name=v", "--suite=selftest"], OWN);
+    const done = log.split("\n").find((line) => line.includes(" done: order abba")) ?? "";
+    const records = [...done.matchAll(/record (?<file>\S+\.txt)/gu)].map(
+      ({ groups }) => groups?.["file"],
+    );
+    expect(records).toEqual(
+      ["a1", "b1", "b2", "a2"].map((run) => `bench/records/selftest/v-${run}.txt`),
+    );
+  });
+  test("refuses a name whose record exists in the suite's directory", () => {
+    expect.assertions(1);
+    const { code, error } = fakeRun(["--name=n", "--suite=selftest", "--dry-run"], {}, (root) => {
+      mkdirSync(`${root}/bench/records/selftest`, { recursive: true });
+      writeFileSync(`${root}/bench/records/selftest/n.json`, "{}");
+    });
+    expect([code, error]).toEqual([
+      2,
+      "run.sh: bench/records/n or its records exist: another --name",
+    ]);
   });
 });
 

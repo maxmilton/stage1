@@ -102,9 +102,6 @@ show; `--seed=<seed>` repeats a run's orders when the columns, `--cases` and eng
 (every order comes from one stream drawn round by round, engine by engine and group by group, so an
 engine dropped by its checks shifts every later order). Every bundle first calls the suite's prelude (below);
 `--no-prelude` leaves it out, which reproduces the older harnesses' bundles byte for byte.
-`--per-round=min` makes each process's fastest timed sample its per-round value instead of its
-median, recorded in the run: opt-in and no default, the cloud kit's included, though it helps
-most on cloud machines ("Reading a report").
 
 | mode      | samples           | rounds                                  | A/A column | quiet check            | verdicts |
 | --------- | ----------------- | --------------------------------------- | ---------- | ---------------------- | -------- |
@@ -380,35 +377,9 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
   engine's `pooled median vs per-round estimate apart (N): …` line lists them with both
   estimates (display only: no rule reads it). In one hold beside 16 busy threads, chrome-maglev
   read4's pooled 1.087 sat below all of its per-round ratios (1.25–2.06).
-- The per-round value: a process's median timed sample, or with `run --per-round=min` its
-  fastest, which the record keeps (`perRound`; `report`, `plan` and `compare` read each record's
-  own, and a record without it, every older one, is median). It feeds the paired ratios, their ±,
-  the side counts, the geomeans' per-round values and the σ (so `!` weighs the pooled median
-  against the min's per-round estimate); the pooled-median point estimate, the A/A band, `~` and
-  the first sample stay as they are, and the header says `per-round value: …`.
-  It helps where a slowdown covers part of a process, as in the cloud: resampling the records of
-  2026-11-27/28, the geomean's 80% reach shrank to about ×0.75 in Claude Code cloud sessions,
-  ×0.77 in chat sessions and ×0.86 in Codex tasks, and per case to ×0.89–0.95, while on this
-  desktop it was neutral (×0.95–1.02). Its risk is a case whose samples have two modes within a process:
-  the min reads the fast one only. In the cloud chrome create16's per-round estimates on the min
-  and on the median lay 21–25% apart in all five Claude Code sessions (on this desktop at most
-  5%), and across cases at least 4% apart the min added 5 `*` and removed 7. So under the min a
-  case's `*` that the median does not give also needs its two per-round estimates within 3% (on
-  either side), the engine's `held back by the min guard (N): …` line lists the cases that lost
-  theirs, with both estimates, and the column's geomean reads every case over 3% apart on the
-  median. On those records the min alone gave 22 klass `*` that the median did not: the guard
-  held back the 6 over 3% apart and kept 16 (at most 2.8% apart). A `*` that both give stays:
-  holding back every case over 3% apart would take 47 of the 539 klass `*` both gave (40 in the
-  cloud; bun read_poly's 2.11 in 20 of 20 rounds, 3.8% apart, among them), where the guarded min
-  marks 555 klass cases to the median's 564. On geomeans it took back the one `*` the min alone
-  gave (chrome in one of the five Claude Code sessions, from create16), so they marked as the
-  median's did. Even without the guard the two choices mark some cases differently (47 of 936
-  klass verdicts in the cloud and desktop records, 28 of them under a 4% gap), and a change that
-  only adds tail time (GC pauses, deopts) can move the median and not the min. The
-  resolving-power line (below) leaves the guard out (6 of the min's 561 klass marks there), and
-  under the min its per-case reach read about 1 point optimistic. Choose it before the run, never after
-  reading its results; it is no default, also not in the cloud kit, until klass verdicts across
-  sessions support it.
+- A process's per-round value is its median timed sample. Records of an earlier opt-in
+  `run --per-round=min` (its fastest sample instead) read on their medians too: the option changed
+  only the analysis, not the samples.
 - Unclean cells are left out of every statistic: the pooled medians and means, the paired ratios,
   the first sample, bimodal detection, the A/A band, and also `compare` and `plan`'s σ. A (round,
   engine, group) cell is unclean when a counted process of it saw more than the run's `cleanMax`

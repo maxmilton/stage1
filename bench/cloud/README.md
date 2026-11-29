@@ -27,16 +27,17 @@ bench/README.md "Small machines" and one more step: getting the records back.
   (`.bun-version`, `.github/.node-version`; node from npm where nodejs.org is blocked: "node"),
   `bun install` (the root, then bench/), Chromium at Playwright's pin (else the newest local
   Chrome; where it aborts at launch in its ProcessSingleton, Chrome's headless shell at the pin:
-  "Chromium"), then `env`, `engines`, a smoke run, `plan`, and one timed A/B,
-  `run store signals klass --mode=confirm`, with its A/A twin, filling `--minutes` (default 20,
-  the tool's longest run) with as many rounds as fit (`--rounds=999`: the budget stops it). Its
+  "Chromium"), then `env`, `engines`, a smoke run, `plan`, and one timed run of the suite's
+  columns, `run store signals klass --mode=confirm` (`--suite=selftest`: `run selftest base up2
+  up5 up10 down5`), with its A/A twin, filling `--minutes` (default 20, the tool's longest run)
+  with as many rounds as fit (`--rounds=999`: the budget stops it). Its
   engines and cases are the cloud profile's ("The cloud profile"), or `--engines=LIST` and
   `--cases=RE` for the smoke run, the plan and the timed run alike. When the tool refuses for
   fewer than 6 rounds, the first smaller engine set its error names whose 6 rounds fit the time
   left runs in that time (the advice plans from quiet walls, so under load it can be refused
   again). Without a Chrome, or when the smoke run fails with the chrome arms, the chrome arms are
-  left out of every later step (bun and node when none is left). `--validate` runs two timed
-  runs instead ("Validating the profile"). Last it packs `bench/records/<name>.tgz` and logs
+  left out of every later step (bun and node when none is left). `--validate` runs two or four
+  timed runs instead ("Validating the profile"). Last it packs `bench/records/<name>.tgz` and logs
   `run.sh ends: …`. Its first log line names the CPU model (sessions differ: "What cloud
   machines showed"). `--dry-run` prints the steps; the header of `run.sh` lists its options and
   exit codes (0 done, 1 the timed run ended in an error, 2 usage, 3 the tool cannot run here, 4
@@ -172,11 +173,10 @@ mem16, the only cases whose names start `mem`).
   one or two cases long, that pairing did not cancel and that the load counters did not see on
   Claude Code machines. More rounds are what resolve them, so when one or two engines decide, a
   run of those alone (`--engines=chrome,chrome-maglev`, the V8 pair) gives them about twice the
-  rounds of a four-engine run. Resampling the recorded rounds of three Claude Code cloud sessions,
-  and assuming an engine's noise does not depend on the others in the run (what "Validating the
-  profile" tests), the V8 pair at 37 rounds resolved geomeans from 1.9% and cases from 4.9% at 80%
-  (medians over its engines), where all four at 20 rounds resolved 2.8% and 6.4%; without mem it
-  fits a few more rounds. Per group the cloud resolves little either way (four engines: create
+  rounds of a four-engine run. Three Claude Code cloud sessions that ran both ("Validating the
+  profile") measured what that buys: the profile's detectable effect (the smallest change `*`
+  catches 80% of the time) was ×0.75–0.84 that of all four engines with mem on the geomean, and
+  ×0.81–0.93 per case. Per group the cloud resolves little either way (four engines: create
   4.5–9.2%, track 6.3–15.4%, batch 6.0–12.5% per group geomean): judge groups there mainly on
   read and write.
 - **Size it locally first.** `bun bench/tool/bench.ts plan store signals klass
@@ -188,33 +188,213 @@ mem16, the only cases whose names start `mem`).
 
 ## Validating the profile
 
-The profile's gains above come from a model of past records. `run.sh --validate[=ab|ba]` tests
-them in one session: two timed runs back to back, each of `--minutes` (default 20, so about 50
-min in all with the setup), as records `<name>-a` and `<name>-b`, in the given order (default
-`ab`), both in the tarball:
+`run.sh --validate[=ab|ba|abba]` measures the profile's gains in one session: timed runs back to
+back, each of `--minutes` (default 20), of two arms:
 
-- a, the control: bun, node, chrome and chrome-maglev on every case, mem included, as the kit ran
+- a, the control: bun, node, chrome, and chrome-maglev on every case, mem included, as the kit ran
   before the profile;
 - b, the profile: chrome and chrome-maglev without mem (bun and node where the chrome arms are
   left out, as in a Codex task without a working Chrome).
 
-The smoke run takes the control's engines and cases, `plan` runs for both, and no smaller engine
-set replaces a refused run: the control's 6 rounds took about 4.5–5.5 min on 4 CPUs (four engines
-with mem), so below about 6 `--minutes` the tool refuses it and `run.sh` exits 1. `--engines` and
-`--cases` do not go with it. `prompt-validate.txt` is its session prompt: alternate the order
-between sessions, since engine noise can drift within a session:
+`ab` (the default) and `ba` run each arm once, as records `<name>-a` and `<name>-b`, in that order.
+`abba` runs four: a, b, b, and a, as `<name>-a1`, `<name>-b1`, `<name>-b2`, and `<name>-a2`, so
+each arm runs once early and once late and a drift within the session weighs on both alike.
+`--suite` picks the suite and its columns for every step, with the records under
+`bench/records/<suite>/` (in the tarball too): `store` (signals against klass, the default) or
+`selftest` (base against up2, up5, up10, and down5: changes of known size). selftest has no mem
+cases, so there the two arms differ in engines only, and without the chrome arms they are the same
+run, bun and node on every case. The smoke run takes the control's engines and cases, `plan` runs
+for both arms, and no smaller engine set replaces a refused run: on store the control's 6 rounds
+took about 4.5–5.5 min on 4 CPUs (four engines with mem), so below about 6 `--minutes` the tool
+refuses it and `run.sh` exits 1. `--engines` and `--cases` do not go with it. The gains in "The
+cloud profile" are what three Claude Code cloud sessions measured with `ab` or `ba` on store
+(2026-11-29).
+
+`prompt-validate.txt` is its session prompt, `--validate=abba --minutes=10 --suite=selftest`: four
+runs of 10 min, about 50 min with the setup:
 
 ```sh
-claude --cloud "$(cat bench/cloud/prompt-validate.txt)"                      # ab
-claude --cloud "$(sed 's/--validate=ab/--validate=ba/' bench/cloud/prompt-validate.txt)"  # ba
+claude --cloud "$(cat bench/cloud/prompt-validate.txt)"
 ```
 
-Then, per session: each record's resolving-power line (`report`), the control's mem medians
-against a local run's, and the profile against the control,
-`bun bench/tool/bench.ts compare bench/records/cloud/store/<name>-b.json bench/records/cloud/store/<name>-a.json`.
-Run sessions one at a time, and note each one's CPU model (the log's first line): records of one
-day so far ran on Xeons at 2.1 and 2.3 GHz in Claude Code sessions (the noisiest on the 2.1-GHz
-one) and on a Xeon Platinum 8573C, its clock not named, in Codex tasks.
+Then, per session: each record's resolving-power line (`report`), on store the control's mem
+medians against a local run's, and the profile against the control,
+`bun bench/tool/bench.ts compare bench/records/cloud/selftest/<name>-b1.json bench/records/cloud/selftest/<name>-a1.json`
+(and `-b2` against `-a2`; `-b` against `-a` for `ab` and `ba`). Run sessions one at a time, and
+note each one's CPU model (the log's first line): records of one day so far ran on Xeons at 2.1
+and 2.3 GHz in Claude Code sessions (the noisiest on the 2.1-GHz one) and on a Xeon Platinum
+8573C, its clock not named, in Codex tasks.
+
+### Pre-registered criteria
+
+These criteria were fixed before the first session of `run.sh --suite=selftest --validate=abba
+--minutes=10`. Each session makes four timed runs of 10 min, in the order a1, b1, b2, a2.
+
+selftest has five columns: base, up2, up5, up10, and down5. In every case they do 100, 102, 105,
+110, and 95% of the base's work. The tool adds the A/A twin, base~aa.
+
+The sessions test the model's key assumption: an engine's per-round noise does not depend on
+which other engines share the run. If that holds, the profile gains only from its extra rounds.
+
+#### Sessions and arms
+
+- **Sessions.** Five, one at a time, each started after the previous one's tarball is pushed: a
+  Claude Code chat session, a Codex task, then three Claude Code cloud sessions. Each session's CPU
+  model comes from the first line of its log.
+  - The number of sessions is fixed before any records are read: five, or four (two Claude Code
+    cloud sessions) when that is chosen before then, never after.
+  - A session that the exclusions below remove is replaced once by another from the same
+    environment, else by a Claude Code cloud session.
+  - After at most 8 attempts, the included sessions are analysed as they stand. A verdict needs at
+    least 3 sessions; fewer are reported as description only.
+  - The primary measure is computed once, after the last session. Each record's own report is read
+    as it arrives.
+- **Arms.** a runs bun, node, chrome, and chrome-maglev; b runs chrome and chrome-maglev.
+  - selftest has no mem cases, so a and b differ in their engines only.
+  - In a Codex task, both arms run the chrome arms on Chrome's headless shell.
+  - Where run.sh leaves the chrome arms out, a and b both run bun and node. Such a session is a
+    null control, with a ratio of 1 by construction: it is reported, not counted, and replaced.
+- **Validity, before any statistic.** The four records must agree on the code, tools, engine
+  versions, CPU, budget (600 s), and order. The bundles of a and b may differ only by the case
+  regex. A session that fails this is re-run.
+
+#### Exclusions
+
+Only these remove a session, never a σ or a verdict:
+
+1. **Any of the four runs exits non-zero.** The tarball's log has no `done: order abba` line
+   (logged only when all four runs exit 0), or a `confirm … exit` line is missing or non-zero, or
+   a record is missing or has a `stop` of `"interrupted"`.
+   - run.sh packs the tarball before it logs `run.sh ends: exit N`, so that line and run.sh's exit
+     code come from the session's own report; a non-zero one excludes too.
+   - A run the tool refuses also counts here, for example because 6 rounds do not fit in 10 min,
+     which a 2-vCPU sandbox may hit. The budget is not raised to fit.
+2. **Fewer than 6 rounds.** Either `rounds` is below 6, or an engine in both arms has fewer than 6
+   rounds with a clean case, or its median case has fewer than 6 clean rounds.
+3. **A busy stop.** A `stop` of `"busy"`, at any round count.
+
+The secondary measures take every run that passes these checks on its own.
+
+#### Primary measure: the noise ratio b/a
+
+The ratio is computed per engine present in both arms: chrome and chrome-maglev.
+
+- **Residuals.** For each round, take the paired log ratio less the column's known log ratio. Use
+  all five non-base columns:
+  - They all measure the same per-round noise, because the dosed columns repeat the base's unit of
+    work more or fewer times.
+  - Five columns sharing one base are worth about 2.5–3 twins.
+- **σ per arm**, pooling a1 with a2 and b1 with b2:
+  - the geomean σ: the root mean square of the per-round geomean residuals;
+  - the case σ: the median, over (case, column), of 1.4826 times the median |residual|.
+- **Why centre on the known ratio.** Each case's own median is not used as the centre, because it
+  shrinks the robust σ at small round counts: ×0.91 at 9 rounds and ×0.95 at 15. At the expected
+  17–25 rounds per run of a and 30–50 of b, that inflates b/a by up to about 3%, and by 4–7% at
+  the earlier store sessions' 6–9 against 12–17. On those sessions' twins:
+  - the tool's own σ put the profile's per-case noise rise at ×1.19, and the known centre at ×1.07;
+  - the geomean's rise was ×1.16 either way.
+- **Why the geomean σ is a root mean square.** On the earlier sessions' twins the geomean residuals
+  were near normal, and a robust geomean σ was about twice as noisy between sessions.
+- **Guard.** A dosed column whose mean residual on an engine lies more than 2% from 0 is left out
+  on that engine, in both arms.
+- **Pooling.** Per session, take the mean over its engines of ln(σ_b/σ_a). Across sessions, take
+  the mean of those, with t intervals at df = sessions − 1.
+
+#### Decision
+
+Each measure, geomean and case, gets one of these verdicts:
+
+| verdict                         | condition                               |
+| ------------------------------- | --------------------------------------- |
+| up (noise rises in the profile) | the 95% interval lies above 1           |
+| down                            | the 95% interval lies below 1           |
+| equivalent                      | the 90% interval lies within ×0.87–1.15 |
+
+The ×1.15 bound is chosen because a rise of that size turns the doubled rounds' reach of ×0.71 into
+×0.81.
+
+- The assumption is **refuted** when either measure is up or down. If the assumption holds, that
+  happens at most 5% of the time per direction. A measure that is both up (or down) and equivalent
+  is reported as "refuted within ±15%".
+- It is **confirmed** when both measures are equivalent.
+- An equivalent case measure with an inconclusive geomean is reported as just that.
+- When the verdicts on all five columns and on the twin alone differ, both are reported, and the
+  all-columns verdict stands.
+- **Precision.** It is planned at a spread between sessions of 0.08 (ln) on the geomean and 0.06
+  per case. The earlier sessions spread less (0.04 and 0.03), but by luck: a single session's own
+  sampling noise was larger (0.13–0.18 on the twin alone).
+  - Five sessions give the geomean ±8% at 90% and ±10% at 95%, and the case measure ±6% and ±8%.
+    Three sessions give ±14% and ±22%, and ±11% and ±16%.
+  - When the assumption holds, the geomean reads "equivalent" 87% of the time with five sessions,
+    70% with four, and 44% with three; the case measure 99%, 93%, and 69%. So at three sessions
+    the geomean has under a 45% chance of "equivalent" even then, and an inconclusive geomean is
+    the expected outcome, not evidence against the assumption.
+  - A true ×1.15 rise reads "up" 82% of the time on the geomean and 97% per case, with five
+    sessions.
+
+#### Secondary measures: the known answers
+
+These are computed per dose, level, and arm, and per case group (alu, scan, and chase). Their
+intervals come from a cluster bootstrap over (session, run, engine).
+
+- **Detection: a `*` on the right side.** The floors cut differently by dose:
+  - Per case (floor 3%):
+    - up2 gets a `*` only when its estimate overshoots to 1.03 or more. The model gives 1–14%, so
+      up2 per case is not a detection target.
+    - up5 loses its `*` below 1.03, and down5 above 0.97.
+    - up10 practically never loses it.
+  - On geomeans (floor 1%): only up2 is cut, below 1.01.
+  - down5's ln-effect equals a +5.26% rise, so it is caught a little more often than up5.
+- **False positives.** The tool's band is the twin's own |ratio − 1|, so the tool never marks the
+  twin.
+  - Instead, dose 0 is judged against the twin band of the arm's other run: a1 against a2's, b1
+    against b2's, and back. The nominal rate is at most 5%; the model gives 0–4%.
+  - A `*` on the wrong side of a dose flags the rule: more than 2 on up2, or any on up5, up10, or
+    down5. The model expects fewer than 1 over all trials.
+- **Calibration.** Observed detection minus rulePower's chance at each run's own σ and rounds,
+  judged within ±10 points.
+  - The resolving-power line holds when the trials past its geomean figure, or past its case
+    figure for the quieter half of cases, are caught 80% of the time or more. That is, the
+    interval's upper bound is not below 80%.
+  - At the expected rounds, the normal model expects the median case to be caught 77–81% of the
+    time at its line (66–74% only at 6–9 rounds).
+- **Coverage and accuracy.**
+  - Coverage of the ±: the nominal coverage is 95%. It counts as under-covering when the upper
+    bound lies below 90%.
+  - Bias of the ratio: it counts as biased when the interval lies wholly outside ±0.5%, the
+    kernels' local linearity.
+  - Per case, the dosed columns' coverage and bias are judged on the alu cases (the twin's on
+    every case). A neighbour sharing the cache can move the scan and chase cases' cost per unit
+    within a process (`suites/selftest/README.md` "Shared caches"), so they are reported against
+    the same bounds, and a breach there alone is read as the suite's, not the tool's.
+
+#### What changes
+
+The profile's gain is the reach that `detectable` gives at b's σ and rounds over the reach at a's,
+on the geomean and per case, per session and across sessions.
+
+- **The 90% interval of the gain lies below 1 on either measure:** keep "Fewer engines, more
+  rounds" and re-quote it.
+  - When the assumption is confirmed, drop the caveat that assumes it.
+  - When it is refuted up, state the noise rise.
+- **The interval lies at or above 1 on both measures:** drop that advice.
+- **Otherwise:** keep the current quotes and add this result.
+
+run.sh's default engines and the mem decision are not at stake.
+
+If the selftest detection difference b − a on up5, up10, and down5 runs against the gain's
+direction, nothing changes until that conflict is resolved.
+
+#### Reported
+
+- **Per session:** the environment, CPU model, vCPUs, and commit; each run's exit code, stop,
+  rounds, and unclean cells; and the engines and the browser build.
+- **Per engine:** the σ values and their ratios.
+- **Across sessions:**
+  - the ratio with both intervals, and the verdicts;
+  - six variants: twin only, the tool's own σ, a robust geomean σ, the alu cases alone, adjacent
+    runs (b1/a1 and b2/a2), and same-arm runs (a2/a1 and b2/b1);
+  - the secondary tables against their expectations.
 
 ## Starting a cloud session
 
@@ -285,8 +465,8 @@ timeout, and to stay in its turn with waits that use no CPU until `runner.log` e
 exit code, the log's tail and the record's header, gate line and per-engine geomean and
 resolving-power lines; and to push the tarball alone, as the one commit of a new branch
 `bench-results/<name>` with no history, and nothing else. `prompt-validate.txt` is the same for
-`run.sh --validate=ab`, with waits for its two runs (about 50 min; the background task's 2-h
-limit covers them) and both records' lines in the report.
+`run.sh --validate=abba --minutes=10 --suite=selftest`, with waits for its four runs (about 50 min;
+the background task's 2-h limit covers them) and the four records' lines in the report.
 
 ## Results
 
@@ -297,15 +477,15 @@ variable only as `(set)`). The session cannot delete branches (the proxy rejects
 delete it yourself once copied; a deleted branch's commit likely stays fetchable by its SHA for a
 while. A session can also have a second, private repository attached and push the branch there
 instead (unverified for this flow). Unpack the tarball outside
-`bench/records/store/`: `plan` takes walls and σ from the newest record there, and a cloud record
-would size your next local plan.
+`bench/records/<suite>/`: `plan` takes walls and σ from the newest record there, and a cloud
+record would size your next local plan.
 
 ```sh
 N=cloud-20261201-0930   # the run's name
 git fetch origin "bench-results/$N"
 mkdir -p bench/records/cloud && git show "FETCH_HEAD:$N.tgz" | tar -xz -C bench/records/cloud
 cat bench/records/cloud/$N/facts.txt bench/records/cloud/$N/runner.log
-bun bench/tool/bench.ts report bench/records/cloud/store/$N.json   # --validate: $N-a.json, $N-b.json
+bun bench/tool/bench.ts report bench/records/cloud/store/$N.json   # --suite=selftest: selftest/; --validate: $N-a.json and $N-b.json, abba $N-a1.json to $N-a2.json
 git push origin --delete "bench-results/$N"
 ```
 

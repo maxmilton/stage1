@@ -2,15 +2,7 @@
 //   cd bench && flock ~/.cache/stage1-bench.lock bun test tool
 
 import { describe, expect, test } from "bun:test";
-import {
-  accountingLine,
-  agree,
-  buildLine,
-  compare,
-  machineLine,
-  perRoundLine,
-  setupLine,
-} from "./compare.ts";
+import { accountingLine, agree, buildLine, compare, machineLine, setupLine } from "./compare.ts";
 import type { Check } from "./engines.ts";
 import type { Cell, ProcRecord, RoundMeta, RunRecord } from "./record.ts";
 import type { Paired } from "./stats.ts";
@@ -180,35 +172,15 @@ const fastFirst = (centre: number, fast: number): Cell => {
   return out;
 };
 
-describe("compare (per-round value)", () => {
-  test("reads each record's ratios on its own per-round value", () => {
+describe("compare (a record of the removed per-round min)", () => {
+  test("reads it on its medians, as the record without it", () => {
     expect.assertions(1);
     const median = record({ read4: [cell(10), fastFirst(10, 6)] });
-    const min: RunRecord = { ...median, perRound: "min" };
+    const min = Object.assign(structuredClone(median), { perRound: "min" });
     // klass's fastest samples about 0.6 of the base's; its medians equal
     expect(compare(min, median, [["bun", "bun"]])).toMatch(
-      /^klass: geomean \(1 cases\) 1\.000 \(per round 0\.60\d\) ±[\d.]+% vs 1\.000 \(per round 1\.000\) ±0\.0% MISS;/mu,
+      /^klass: geomean \(1 cases\) 1\.000 \(per round 1\.000\) ±0\.0% vs 1\.000 \(per round 1\.000\) ±0\.0% within;/mu,
     );
-  });
-});
-
-describe("perRoundLine", () => {
-  test("is among compare's setup lines", () => {
-    expect.assertions(1);
-    const median = record({ read4: [cell(10), cell(10)] });
-    expect(compare({ ...median, perRound: "min" }, median, [["bun", "bun"]])).toContain(
-      "\nsetup differs: per-round value min (new) vs median (old): ",
-    );
-  });
-  test("flags records whose per-round values differ", () => {
-    expect.assertions(1);
-    expect(perRoundLine({ ...record({}), perRound: "min" }, record({}))[0]).toMatch(
-      /^setup differs: per-round value min \(new\) vs median \(old\): /u,
-    );
-  });
-  test("reads a record without one as the median", () => {
-    expect.assertions(1);
-    expect(perRoundLine({ ...record({}), perRound: "median" }, record({}))).toEqual([]);
   });
 });
 

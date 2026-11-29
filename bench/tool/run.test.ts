@@ -1298,7 +1298,6 @@ describe("newRecord", () => {
     root: TREE,
     schedStart: "",
     seed: 1,
-    perRound: "median",
     prelude: true,
     perf: false,
     capped: false,
@@ -1316,15 +1315,6 @@ describe("newRecord", () => {
       newRecord(options, at).redo,
       newRecord({ ...options, mode: "smoke" }, at).redo,
     ]).toEqual(["gate", "off"]);
-  });
-  // A record without perRound is median (report.ts perRoundOf), as every older one
-  test("records the per-round min, and no per-round value for the median", () => {
-    expect.assertions(1);
-    const at = { started: 0, busyMax: 0.25, host: {} };
-    expect([
-      newRecord({ ...options, perRound: "min" }, at).perRound,
-      "perRound" in newRecord(options, at),
-    ]).toEqual(["min", false]);
   });
 });
 
@@ -1799,22 +1789,6 @@ describe("run's --rounds", () => {
   test("takes 1 in a smoke run", () => {
     expect.assertions(1);
     expect(runRefusal("--mode=smoke", "--rounds=1", "--engines=none")[1]).toMatch(
-      /^Unknown engine none /u,
-    );
-  });
-});
-
-describe("run's --per-round", () => {
-  test("refuses a value but median or min, before the lock", () => {
-    expect.assertions(1);
-    expect(runRefusal("--mode=smoke", "--per-round=mean", "--engines=none")).toEqual([
-      2,
-      "--per-round: median or min",
-    ]);
-  });
-  test("takes min", () => {
-    expect.assertions(1);
-    expect(runRefusal("--mode=smoke", "--per-round=min", "--engines=none")[1]).toMatch(
       /^Unknown engine none /u,
     );
   });
