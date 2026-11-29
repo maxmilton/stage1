@@ -81,12 +81,13 @@ const ROOT_EXPORTS = [
   "signal",
   "sub",
   "task",
+  "transaction",
   "trigger",
   "untracked",
   "when",
   "within",
 ];
-/** stage1/ultralite's; stage1/lite also has `batch`, `scheduledSub`, and `trigger`. */
+/** stage1/ultralite's; stage1/lite also has `batch`, `scheduledSub`, `transaction`, and `trigger`. */
 const ULTRALITE_EXPORTS = [
   ...DOM_EXPORTS,
   "dispose",
@@ -97,7 +98,7 @@ const ULTRALITE_EXPORTS = [
   "signal",
   "sub",
 ];
-const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "batch", "scheduledSub", "trigger"];
+const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "batch", "scheduledSub", "transaction", "trigger"];
 const PRECOMPILED_EXPORTS = [
   "ONCLICK",
   "append",
