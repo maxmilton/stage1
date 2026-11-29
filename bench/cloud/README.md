@@ -173,17 +173,22 @@ mem16, the only cases whose names start `mem`).
   one or two cases long, that pairing did not cancel and that the load counters did not see on
   Claude Code machines. More rounds are what resolve them, so when one or two engines decide, a
   run of those alone (`--engines=chrome,chrome-maglev`, the V8 pair) gives them about twice the
-  rounds of a four-engine run. Three Claude Code cloud sessions that ran both ("Validating the
-  profile") measured what that buys: the profile's detectable effect (the smallest change `*`
-  catches 80% of the time) was ×0.75–0.84 that of all four engines with mem on the geomean, and
-  ×0.81–0.93 per case. Per group the cloud resolves little either way (four engines: create
-  4.5–9.2%, track 6.3–15.4%, batch 6.0–12.5% per group geomean): judge groups there mainly on
-  read and write.
+  rounds of a four-engine run. Sessions that ran both ("Validating the profile") measured what that
+  buys at equal time: the profile's detectable effect (the smallest change `*` catches 80% of the
+  time) was ×0.66 (90% interval ×0.62–0.70) that of all four engines on the geomean and ×0.74
+  (×0.63–0.87) per case on selftest's kernels, in five sessions, and ×0.75–0.84 and ×0.81–0.93
+  that of all four engines with mem on store, in three Claude Code cloud sessions. Per group the
+  cloud resolves little either way (four engines: create 4.5–9.2%, track 6.3–15.4%, batch
+  6.0–12.5% per group geomean): judge groups there mainly on read and write.
 - **Size it locally first.** `bun bench/tool/bench.ts plan store signals klass
   --engines=chrome,chrome-maglev --cases='^(?!mem)' --budget=20m --from=bench/records/cloud/store`,
   where "Results" unpacks earlier sessions' records (without any, `plan` uses the built-in local
-  σ, which is optimistic for the cloud). Read each session's own resolving-power line before taking a missing `*` for no
-  change: sessions differ (the median case's 80% reach was 3.7–4.8% in one Claude Code cloud
+  σ, which is optimistic for the cloud). From four-engine records, `plan` assumes an engine's noise
+  does not depend on the others in the run. On selftest the V8 pair's showed no rise alone (95%
+  upper bounds ×1.02 on the geomean, ×1.09 per case); three earlier store sessions, outside that
+  test, read its geomean noise ×1.16 higher alone, and if that holds, `plan` reads that much
+  optimistic there. Read each session's own resolving-power line before taking a missing `*` for
+  no change: sessions differ (the median case's 80% reach was 3.7–4.8% in one Claude Code cloud
   session and 8.5–12.2% in another).
 
 ## Validating the profile
@@ -207,8 +212,8 @@ run, bun and node on every case. The smoke run takes the control's engines and c
 for both arms, and no smaller engine set replaces a refused run: on store the control's 6 rounds
 took about 4.5–5.5 min on 4 CPUs (four engines with mem), so below about 6 `--minutes` the tool
 refuses it and `run.sh` exits 1. `--engines` and `--cases` do not go with it. The gains in "The
-cloud profile" are what three Claude Code cloud sessions measured with `ab` or `ba` on store
-(2026-11-29).
+cloud profile" are what five sessions measured with `abba` on selftest ("What five sessions
+found") and three Claude Code cloud sessions with `ab` or `ba` on store (2026-11-29).
 
 `prompt-validate.txt` is its session prompt, `--validate=abba --minutes=10 --suite=selftest`: four
 runs of 10 min, about 50 min with the setup:
@@ -225,10 +230,48 @@ note each one's CPU model (the log's first line): records of one day so far ran 
 and 2.3 GHz in Claude Code sessions (the noisiest on the 2.1-GHz one) and on a Xeon Platinum
 8573C, its clock not named, in Codex tasks.
 
+### What five sessions found
+
+Five `abba` sessions on selftest ran under the criteria below (2026-11-29): three Claude Code
+cloud sessions (4 vCPUs; a Xeon at 2.3 GHz once and at 2.1 GHz twice), a Claude Code chat sandbox
+(2 vCPUs, a Xeon at 2.1 GHz), and a Codex task (9 vCPUs, a Xeon Platinum 8573C, the chrome arms on
+Chrome's headless shell). All 20 timed runs exited 0 at their budget (15–17 rounds per control
+run, 28–35 per profile run), and none was excluded. An earlier Codex task lost its chrome arms at
+the timed gate (since fixed), ran as a null control (×0.97 on the geomean, ×0.92 per case:
+consistent with 1), and was replaced.
+
+- **No rise in noise, but equality is not confirmed.** The profile's per-round noise over the
+  control's, on the V8 pair: geomean ×0.94 (90% ×0.88–1.00, 95% ×0.86–1.02), "equivalent"; per
+  case ×0.95 (90% ×0.85–1.06, 95% ×0.83–1.09), inconclusive. So the assumption that an engine's
+  noise does not depend on the others in the run is neither confirmed nor refuted: per case the
+  sessions spread about twice as widely as planned, which leaves a fall of up to about 15% open.
+  No sensitivity reads a rise.
+- **The gain is mostly rounds.** At equal time (two 10-min runs per arm) the profile's detectable
+  effect was ×0.66 (90% ×0.62–0.70) that of all four engines on the geomean and ×0.74
+  (×0.63–0.87) per case; rounds alone give ×0.70 and ×0.78. These are selftest's numbers, against
+  four engines without mem; for a store-like suite the store figures in "The cloud profile" stand.
+- **The known answers.** `*` caught the known changes about as often as the tool's model predicts
+  (within 5 points, pooled per level and arm), the resolving-power line held (changes past it were
+  caught 95–96% of the time), and the ± covered the truth in at least 90% of trials in every judged
+  row. False positives ran at 2.0% per case (11 of 544 trials), within the nominal 5%; 4 of 68 on
+  geomeans are too few to judge. The one wrong-side `*` fell on up2, which the rule allows. The
+  reported ratio was unbiased within ±0.5%, except the twin's pooled median in the profile arm
+  (−0.5%, mostly one session's chase and scan cases). Three scan or chase dose strata fell 11–12
+  points short of the model, likely because the pooled median is noisier in memory-bound cases
+  than the model assumes.
+- **Still open.** The per-case question (more sessions, or a σ that pairs cells across arms),
+  store-like suites, and each environment alone (one chat and one Codex session). The profile
+  leaves out bun and node, and these sessions say nothing about them.
+- **Departures from the plan.** The sessions overlapped in time (the load counters show no trace
+  of it); the analysis script was fixed after the first three sessions' records were unpacked,
+  though before any timing it uses was read; and a further session (a second chat sandbox), one
+  more than planned, was left out by a rule fixed from environments and start times alone.
+
 ### Pre-registered criteria
 
 These criteria were fixed before the first session of `run.sh --suite=selftest --validate=abba
---minutes=10`. Each session makes four timed runs of 10 min, in the order a1, b1, b2, a2.
+--minutes=10`. Each session makes four timed runs of 10 min, in the order a1, b1, b2, a2. The
+sessions have run; "What five sessions found" summarizes the result.
 
 selftest has five columns: base, up2, up5, up10, and down5. In every case they do 100, 102, 105,
 110, and 95% of the base's work. The tool adds the A/A twin, base~aa.
