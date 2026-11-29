@@ -766,6 +766,62 @@ describe("disposal during runs", () => {
     expect(cleaned).toBe(2);
   });
 
+  test("an effect disposing itself through owner() in its first run never runs again", () => {
+    expect.assertions(1);
+    const s = signal(0);
+    let runs = 0;
+    effect(() => {
+      runs++;
+      get(s);
+      dispose(owner() as Handle);
+    });
+    set(s, 1);
+    expect(runs).toBe(1);
+  });
+
+  test("an effect disposing itself through owner() in its first run leaves its owner", () => {
+    expect.assertions(1);
+    let cleaned = 0;
+    const parent = scope(() => {
+      effect(() => {
+        dispose(owner() as Handle);
+        return () => {
+          cleaned++;
+        };
+      });
+    });
+    dispose(parent);
+    expect(cleaned).toBe(1);
+  });
+
+  test("an effect disposing itself through owner() in a re-run never runs again", () => {
+    expect.assertions(1);
+    const s = signal(0);
+    let runs = 0;
+    effect(() => {
+      runs++;
+      if (get(s) === 1) dispose(owner() as Handle);
+    });
+    set(s, 1);
+    set(s, 2);
+    expect(runs).toBe(2);
+  });
+
+  test("a write in an effect's first run after it disposed itself reaches its readers once the run ends", () => {
+    expect.assertions(1);
+    const s = signal(0);
+    const order: string[] = [];
+    effect(() => {
+      order.push(`read ${get(s)}`);
+    });
+    effect(() => {
+      dispose(owner() as Handle);
+      set(s, 1);
+      order.push("end");
+    });
+    expect(order).toEqual(["read 0", "end", "read 1"]);
+  });
+
   test("an effect disposing itself mid-run drops the deps it reads afterwards", () => {
     expect.assertions(1);
     const s = signal(0);

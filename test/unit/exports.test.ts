@@ -78,6 +78,7 @@ describe("index", () => {
     ["WAIT", "Object"],
     ["lease", "Function"],
     ["leaseScope", "Function"],
+    ["when", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
     ["text", "Function"],

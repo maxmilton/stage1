@@ -21,7 +21,7 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `scheduledEffect`, `scheduledSub`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `within`, `scheduledEffect`, `scheduledSub`, `when`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
@@ -335,6 +335,44 @@ The cost, against a record of signals with `get` and `set` (bench's store suite,
 stage1 does not write the accessors for you. A helper that installs them at run time from field names (the removed `reactive()`, or a binder given the names) shares one getter and one setter among every key, so each access site in them sees every key. Against written-out accessors (record `research-bind-20261128-1037`, the same machine) both forms ran 1.18–1.21× on JSC and 1.09–1.11× on node over the suite, reading up to 2.2× slower, and tied over the suite on Chrome's TurboFan (its read16 1.35×) and Maglev, to save only the accessors' text per key for about 90–110 B (brotli, after terser or swc) of their own. A build step, such as a compiler, can write the accessors.
 
 Example (tested, not exported): [`examples/pager.ts`](examples/pager.ts), a pager's view model.
+
+### One-shot conditions (`stage1`)
+
+`when(predicate, fn)` calls `fn` once, the first time `predicate` returns true, and then stops observing: a terminal condition (ready, connected, closed, done), not a stream.
+
+```ts
+import { get, signal, when } from "stage1";
+
+const authenticated = signal(false);
+const configLoaded = signal(false);
+
+when(() => get(authenticated) && get(configLoaded), startApplication);
+```
+
+- **Now or later**: `predicate` runs before `when` returns, so a condition that already holds calls `fn` then. Otherwise `predicate` runs as an effect's body: its reads are tracked, short circuits included, and each write that changes one runs it again. It sees what each flush sees, not each write: `set(ready, true); set(ready, false)` in a batch calls nothing.
+- **Once**: the observer is disposed before `fn` runs, so nothing `fn` writes runs `predicate` again, and later writes cost nothing. `fn` is untracked; its writes reach their readers after it returns. An effect that tests the condition instead (`effect(() => { if (get(ready)) init(); })`) keeps observing, and calls `init` again whenever a read changes while the condition holds.
+- **Owner**: `fn` runs as the code that called `when`: what it creates (effects, scopes, a `task`, a `defer`) belongs to that code's owner, as if created there. Called where nothing owns, `fn`'s creations are roots, as top-level code's are (`when` makes a root scope for them: one more node per such call, 48–128 B by engine).
+- **Cancel**: `when` returns the observer. Dispose it, or the owner `when` was called under, before the condition holds and `fn` is never called. Disposing it after `fn` ran does nothing.
+- **Errors** reach the caller as an effect body's do: from `when` itself, or from the write that ran `predicate`. A throwing `predicate` keeps waiting on what it read before the throw; a throwing `fn` is not called again.
+- **`predicate` is pure**: it reads, and writes, disposes and creates nothing (nothing checks this); it returns a boolean, not a promise.
+
+To await a condition, wrap it: the promise settles once, and a `defer` rejects it if the caller's owner is disposed first. Call it under an owner: where nothing owns, the promise never rejects (development builds warn of the `defer`). Code after the `await` runs with no owner. Inside a `task`, return `WAIT` until the condition holds instead (see `task` below).
+
+```ts
+import { defer, when } from "stage1";
+
+const waitUntil = (predicate: () => boolean): Promise<void> =>
+  new Promise((resolve, reject) => {
+    when(predicate, resolve);
+    defer(() => {
+      reject(new Error("disposed"));
+    });
+  });
+```
+
+`when` adds about 100 B brotli to an app that already uses effects (less where it uses `scope` and `within` too); an app that does not import it ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
+
+The lite tiers track nothing: one signal's condition is a sub that disposes itself, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported).
 
 ### Async data (`stage1`)
 

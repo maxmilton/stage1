@@ -6,5 +6,6 @@ export * from "./signal.ts";
 export * from "./composables/lease-scope.ts";
 export * from "./composables/lease.ts";
 export * from "./composables/task.ts";
+export * from "./composables/when.ts";
 export type * from "./types.ts";
 export * from "./utils.ts";
