@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Stage1 in Preact</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Stage1 in Preact</h1>
+    <p>Use Preact’s external store hook to read Stage1 state.</p>
+    <button id="toggle" type="button">Unmount</button>
+    <div id="app"></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

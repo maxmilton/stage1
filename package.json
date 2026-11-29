@@ -9,6 +9,9 @@
     "type": "git",
     "url": "git+https://github.com/maxmilton/stage1.git"
   },
+  "workspaces": [
+    "examples"
+  ],
   "files": [
     "dist",
     "src"
@@ -69,6 +72,7 @@
     "test": "bun test --check --only-failures",
     "test:ci": "bun test --check --coverage --randomize --parallel --no-isolate --rerun-each=30 --dots",
     "test:e2e": "playwright test",
+    "test:examples": "playwright test -c test/examples/playwright.config.ts",
     "test:prod": "NODE_ENV=production bun test",
     "test:v8": "playwright test -c test/v8"
   },

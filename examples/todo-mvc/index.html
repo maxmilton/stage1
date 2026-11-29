@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>TodoMVC</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TodoMVC</h1>
+    <p>Add, edit, filter and complete todos. Changes persist in this browser.</p>
+    <form id="add">
+      <label>New todo <input id="new-todo" required /></label><button>Add</button>
+    </form>
+    <div aria-label="Filters">
+      <a href="#all">All</a> · <a href="#active">Active</a> · <a href="#completed">Completed</a>
+    </div>
+    <p><output id="remaining"></output></p>
+    <ul id="todos"></ul>
+    <button id="clear" type="button">Clear completed</button>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Shopping cart · full</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Shopping cart · full</h1>
+    <p>Change quantities or empty the cart.</p>
+    <fieldset>
+      <legend>Quantities</legend>
+      <label
+        >Notebook ($12.00) <input id="notebooks" type="number" min="0" max="99" value="0"
+      /></label>
+      <label>Pen ($2.50) <input id="pens" type="number" min="0" max="99" value="0" /></label>
+    </fieldset>
+    <button id="reset" type="button">Empty cart</button>
+    <p>Items: <output id="items">0</output> · Total: <output id="total">$0.00</output></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

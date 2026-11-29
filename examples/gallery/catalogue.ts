@@ -1,0 +1,228 @@
+type Tier = "full" | "lite" | "ultralite" | "standalone";
+
+export interface Example {
+  slug: string;
+  title: string;
+  description: string;
+  tier: Tier;
+  group: string;
+  experimental?: boolean;
+  nativeModules?: boolean;
+}
+
+export const catalogue: readonly Example[] = [
+  {
+    slug: "async-once",
+    title: "Load a profile once",
+    description: "Ignore late results after disposal.",
+    tier: "full",
+    group: "Async data",
+  },
+  {
+    slug: "async-profile",
+    title: "Switch profiles",
+    description: "Cancel superseded requests and refresh the current profile.",
+    tier: "full",
+    group: "Async data",
+    experimental: true,
+  },
+  {
+    slug: "async-search",
+    title: "Search a catalogue",
+    description: "Keep existing results while a cancellable search runs.",
+    tier: "full",
+    group: "Async data",
+  },
+  {
+    slug: "dependent-requests",
+    title: "Dependent requests",
+    description: "Load an author and then their posts.",
+    tier: "full",
+    group: "Async data",
+    experimental: true,
+  },
+  {
+    slug: "optimistic-todos",
+    title: "Optimistic todos",
+    description: "Show a write immediately and roll back on failure.",
+    tier: "full",
+    group: "Async data",
+  },
+  {
+    slug: "debounced-validation",
+    title: "Debounced username validation",
+    description: "Validate after typing pauses.",
+    tier: "full",
+    group: "Async data",
+  },
+  {
+    slug: "pagination",
+    title: "Paginated catalogue",
+    description: "Use native accessors over signals and batch page changes.",
+    tier: "full",
+    group: "State and lists",
+  },
+  {
+    slug: "list-selection",
+    title: "Select a list row",
+    description: "Keep selection by key across filtering and reordering.",
+    tier: "full",
+    group: "State and lists",
+  },
+  {
+    slug: "one-shot-condition",
+    title: "One-shot readiness gate",
+    description: "Run a subscription only on the first matching value.",
+    tier: "lite",
+    group: "Lifetimes",
+  },
+  {
+    slug: "disposable",
+    title: "Deterministic disposal",
+    description: "Tie scope disposal to a using declaration.",
+    tier: "full",
+    group: "Lifetimes",
+  },
+  {
+    slug: "counter-full",
+    title: "Counter · full",
+    description: "Increment, decrement and display a derived value.",
+    tier: "full",
+    group: "Tier comparisons",
+  },
+  {
+    slug: "counter-lite",
+    title: "Counter · lite",
+    description: "Increment, decrement and display a derived value.",
+    tier: "lite",
+    group: "Tier comparisons",
+  },
+  {
+    slug: "counter-ultralite",
+    title: "Counter · ultralite",
+    description: "Increment, decrement and display a derived value.",
+    tier: "ultralite",
+    group: "Tier comparisons",
+  },
+  {
+    slug: "cart-full",
+    title: "Shopping cart · full",
+    description: "Update quantities and totals with equivalent controls.",
+    tier: "full",
+    group: "Tier comparisons",
+  },
+  {
+    slug: "cart-lite",
+    title: "Shopping cart · lite",
+    description: "Update quantities and totals with equivalent controls.",
+    tier: "lite",
+    group: "Tier comparisons",
+  },
+  {
+    slug: "cart-ultralite",
+    title: "Shopping cart · ultralite",
+    description: "Update quantities and totals with equivalent controls.",
+    tier: "ultralite",
+    group: "Tier comparisons",
+  },
+  {
+    slug: "todo-mvc",
+    title: "TodoMVC",
+    description: "Persist tasks, filter by route and reconcile keyed rows.",
+    tier: "full",
+    group: "Applications",
+  },
+  {
+    slug: "tic-tac-toe",
+    title: "Tic-Tac-Toe",
+    description: "Derive turn and winner from a board with move history.",
+    tier: "full",
+    group: "Applications",
+  },
+  {
+    slug: "hacker-news",
+    title: "Hacker News reader",
+    description: "Route between sorted feeds and story comments using offline fixtures.",
+    tier: "full",
+    group: "Applications",
+  },
+  {
+    slug: "mutable-data",
+    title: "Mutable data recipes",
+    description: "Trigger after an in-place write or bump an explicit version.",
+    tier: "lite",
+    group: "State and lists",
+  },
+  {
+    slug: "particles",
+    title: "Particle simulation",
+    description: "Update structure-of-arrays state and schedule canvas draws.",
+    tier: "lite",
+    group: "State and lists",
+  },
+  {
+    slug: "transaction-order",
+    title: "Transactional order editor",
+    description: "Stage multiple writes and isolate optional work with a savepoint.",
+    tier: "full",
+    group: "State and lists",
+  },
+  {
+    slug: "islands",
+    title: "Progressively enhanced storefront",
+    description: "Adopt server-readable HTML and load stock controls on demand.",
+    tier: "lite",
+    group: "Composition",
+  },
+  {
+    slug: "scoped-dialog",
+    title: "Scoped dialog and portal",
+    description: "Connect a portalled dialog to context and disposal in its logical owner.",
+    tier: "full",
+    group: "Composition",
+  },
+  {
+    slug: "live-dashboard",
+    title: "Shared live-data dashboard",
+    description: "Share one feed and stop it when the last consumer leaves.",
+    tier: "full",
+    group: "Composition",
+    experimental: true,
+  },
+  {
+    slug: "standalone-templates",
+    title: "Standalone runtime templates",
+    description: "Clone a runtime-compiled template from native browser modules.",
+    tier: "standalone",
+    group: "Integrations",
+    nativeModules: true,
+  },
+  {
+    slug: "react-counter",
+    title: "Stage1 in React",
+    description: "Connect React to a Stage1 snapshot using useSyncExternalStore.",
+    tier: "lite",
+    group: "Integrations",
+  },
+  {
+    slug: "preact-counter",
+    title: "Stage1 in Preact",
+    description: "Connect Preact to a Stage1 snapshot using useSyncExternalStore.",
+    tier: "lite",
+    group: "Integrations",
+  },
+  {
+    slug: "web-components",
+    title: "Stage1 in a web component",
+    description: "Dispose and recreate a subscription with custom-element lifecycle hooks.",
+    tier: "ultralite",
+    group: "Integrations",
+  },
+  {
+    slug: "signal-adapters",
+    title: "Signal API adapters",
+    description: "Bridge Stage1 to Preact Signals and RxJS with explicit teardown.",
+    tier: "lite",
+    group: "Integrations",
+  },
+];

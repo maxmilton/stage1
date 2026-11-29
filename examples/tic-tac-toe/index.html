@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Tic-Tac-Toe</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+      #board {
+        display: grid;
+        grid-template-columns: repeat(3, 3rem);
+        width: max-content;
+      }
+      #board button {
+        height: 3rem;
+        font-weight: bold;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Tic-Tac-Toe</h1>
+    <p>Play a local two-player game and step through earlier moves.</p>
+    <p><output id="status">X to move</output></p>
+    <div id="board" aria-label="Board"></div>
+    <p>
+      <button id="undo" type="button">Undo</button><button id="redo" type="button">Redo</button
+      ><button id="reset" type="button">New game</button>
+    </p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Standalone runtime templates</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Standalone runtime templates</h1>
+    <p>Clone a cached template and wire its references with native DOM events.</p>
+    <button id="add" type="button">Add card</button>
+    <ul id="cards"></ul>
+    <script type="importmap">
+      { "imports": { "stage1/standalone": "./stage1.mjs" } }
+    </script>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

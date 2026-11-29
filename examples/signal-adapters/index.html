@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Signal API adapters</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Signal API adapters</h1>
+    <p>
+      Bridge a Stage1 signal to Preact Signals and RxJS using two different subscription contracts.
+    </p>
+    <button id="increment" type="button">+1 in Stage1</button
+    ><button id="external" type="button">+1 through Preact</button
+    ><button id="toggle" type="button">Disconnect adapters</button>
+    <p>Stage1: <output id="stage"></output></p>
+    <p>Preact Signals: <output id="preact"></output></p>
+    <p>RxJS: <output id="rxjs"></output></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

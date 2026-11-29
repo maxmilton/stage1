@@ -14,6 +14,8 @@ Tiny, fast, composable primitives. Build your own web framework.
 
 - zero runtime dependencies
 
+[Run the examples or build the static gallery.](examples/)
+
 ## Signals and lists
 
 An app imports its signals from one of three tiers, each with its own core:

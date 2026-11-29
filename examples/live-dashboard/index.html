@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Shared live-data dashboard</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Shared live-data dashboard</h1>
+    <p>Open two panels sharing one simulated feed. Close the last panel to stop it.</p>
+    <button id="left" type="button">Toggle price panel</button
+    ><button id="right" type="button">Toggle change panel</button>
+    <p><output id="feed"></output></p>
+    <section id="panels" aria-label="Panels"></section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

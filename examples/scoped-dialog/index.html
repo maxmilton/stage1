@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Scoped dialog and portal</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Scoped dialog and portal</h1>
+    <p>
+      Open a dialog outside the app DOM and update the context it receives from its owning scope.
+    </p>
+    <div id="app">
+      <button id="open" type="button">Open dialog</button
+      ><button id="theme" type="button">Switch theme</button>
+      <p><output id="lifetime"></output></p>
+    </div>
+    <div id="portal"></div>
+    <template id="dialog"
+      ><dialog>
+        <h2>Account settings</h2>
+        <p>Theme from context: <output></output></p>
+        <button id="dialog-theme" type="button">Switch dialog theme</button>
+        <form method="dialog"><button>Close</button></form>
+      </dialog></template
+    >
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

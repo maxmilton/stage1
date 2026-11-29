@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Transactional order editor</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Transactional order editor</h1>
+    <p>Apply both order lines together. A failed order leaves the previous totals visible.</p>
+    <form id="order">
+      <label
+        >Notebooks ($12 each)
+        <input id="notebooks" type="number" min="0" max="20" value="1" required
+      /></label>
+      <label
+        >Pens ($3 each) <input id="pens" type="number" min="0" max="20" value="2" required
+      /></label>
+      <label><input id="gift" type="checkbox" /> Try adding a $10 gift box</label
+      ><button>Apply order</button>
+    </form>
+    <p>Committed: <output id="committed"></output></p>
+    <p><output id="feedback" aria-live="polite"></output></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

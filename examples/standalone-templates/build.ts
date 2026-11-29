@@ -1,0 +1,35 @@
+import { fileURLToPath } from "node:url";
+
+const directory = import.meta.dirname;
+const standalone = fileURLToPath(new URL("../../src/standalone/index.ts", import.meta.url));
+
+export async function buildModules(production: boolean): Promise<{ path: string; blob: Blob }[]> {
+  const result = await Bun.build({
+    entrypoints: [standalone],
+    target: "browser",
+    format: "esm",
+    minify: production,
+    naming: "stage1.mjs",
+    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
+  });
+  return [
+    { path: "index.html", blob: Bun.file(`${directory}/index.html`) },
+    { path: "main.js", blob: Bun.file(`${directory}/main.js`) },
+    { path: "stage1.mjs", blob: result.outputs[0] },
+  ];
+}
+
+if (import.meta.main) {
+  const serve = Bun.argv.includes("--serve");
+  const assets = await buildModules(!serve);
+  if (serve) {
+    const routes = Object.fromEntries(
+      assets.map(({ path, blob }) => [`/${path}`, new Response(blob)]),
+    );
+    routes["/"] = new Response(assets[0].blob);
+    const server = Bun.serve({ hostname: "127.0.0.1", routes });
+    console.info(server.url.href);
+  } else {
+    await Promise.all(assets.map(({ path, blob }) => Bun.write(`${directory}/dist/${path}`, blob)));
+  }
+}

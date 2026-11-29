@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Particle simulation</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+      canvas {
+        background: #121826;
+        max-width: 100%;
+        height: auto;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Particle simulation</h1>
+    <p>Animate data in typed arrays and coalesce draws with a frame-scheduled subscription.</p>
+    <label
+      >Particles <input id="count" type="range" min="64" max="4096" step="64" value="512"
+    /></label>
+    <button id="toggle" type="button">Pause</button
+    ><button id="reset" type="button">Reset positions</button>
+    <p><output id="stats"></output></p>
+    <canvas id="canvas" width="640" height="320" aria-label="Particle field"></canvas>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

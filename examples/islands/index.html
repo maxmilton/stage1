@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Progressively enhanced storefront</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Progressively enhanced storefront</h1>
+    <p>Browse the catalogue without JavaScript. Open the stock details to activate that island.</p>
+    <section>
+      <h2>Catalogue</h2>
+      <ul>
+        <li>Notebook · $12</li>
+        <li>Pen · $3</li>
+      </ul>
+    </section>
+    <section id="cart">
+      <h2>Cart preview</h2>
+      <p>Two notebooks and one pen cost $27.</p>
+      <label hidden>Notebooks <input type="number" min="0" max="20" value="2" /></label>
+      <p><output></output></p>
+    </section>
+    <details id="stock">
+      <summary>Check stock</summary>
+      <p>Stock snapshot: 7 notebooks and 12 pens.</p>
+      <button type="button" hidden>Refresh stock</button>
+      <p><output></output></p>
+    </details>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

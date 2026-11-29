@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Counter · ultralite</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Counter · ultralite</h1>
+    <p>Adjust the count and see the derived value update.</p>
+    <button id="decrement" type="button">−1</button>
+    <button id="increment" type="button">+1</button>
+    <button id="reset" type="button">Reset</button>
+    <p>Count: <output id="count">0</output> · Doubled: <output id="double">0</output></p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

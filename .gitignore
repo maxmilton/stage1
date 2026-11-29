@@ -12,5 +12,5 @@
 /test-results/
 
 /examples/*/dist/
-/examples/dist/
+/examples/node_modules/
 /INTERNAL/

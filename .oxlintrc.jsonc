@@ -103,7 +103,7 @@
       },
     },
     {
-      "files": ["test/e2e/**", "test/v8/**"],
+      "files": ["test/e2e/**", "test/v8/**", "test/examples/**/*.spec.ts"],
       "plugins": ["vitest"],
       "rules": {
         "vitest/consistent-test-filename": ["error", { "pattern": ".*\\.spec\\.ts$" }],

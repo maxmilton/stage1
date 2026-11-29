@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Mutable data recipes</title>
+    <style>
+      body {
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+        color-scheme: light dark;
+        max-width: 44rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        margin: 0.2rem;
+      }
+      fieldset {
+        margin-block: 1rem;
+      }
+      fieldset label {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Mutable data recipes</h1>
+    <p>Publish in-place changes explicitly and use a version signal to redraw a typed array.</p>
+    <fieldset>
+      <legend>Mutable object</legend>
+      <button id="add" type="button">Add an item</button
+      ><button id="remove" type="button">Remove an item</button>
+      <p>Quantity: <output id="quantity">0</output></p>
+    </fieldset>
+    <fieldset>
+      <legend>Mutable typed array</legend>
+      <label>Fill count <input id="fill" type="range" min="0" max="12" value="0" /></label>
+      <pre id="buffer" aria-live="polite"></pre>
+    </fieldset>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
