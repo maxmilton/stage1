@@ -26,6 +26,12 @@
     "noUnusedParameters": false, // covered by linters
     "verbatimModuleSyntax": true,
 
+    // Nested example packages resolve the checked-out library, not an installed release.
+    "paths": {
+      "stage1": ["./src/index.ts"],
+      "stage1/lite": ["./src/lite/index.ts"],
+      "stage1/ultralite": ["./src/ultralite/index.ts"]
+    },
     "types": ["bun"]
   },
   "include": ["*.config.js", "build.ts", "examples", "src", "test"],

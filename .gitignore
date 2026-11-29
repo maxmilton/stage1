@@ -10,3 +10,7 @@
 /node_modules/
 /playwright-report/
 /test-results/
+
+/examples/*/dist/
+/examples/dist/
+/INTERNAL/

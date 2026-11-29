@@ -1,4 +1,4 @@
-// Shared by the async tests (test/unit/task.test.ts, test/unit/examples.test.ts) and their
+// Shared by the async tests (test/unit/task.test.ts, examples/*/*.test.ts) and their
 // subprocess script (./reader-error.ts): loads settled by hand, a promise that catches what `then`
 // returns, a value whose display throws, and the subprocess run. A module of its own, not a test
 // file: importing a test file would run its tests again in the importer.

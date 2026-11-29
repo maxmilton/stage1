@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Load a profile once</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      button, input, select { font: inherit; margin: 0.2rem; }
+      .loading { opacity: 0.5; }
+      .on { font-weight: bold; background: #ddd; color: #111; }
+    </style>
+  </head>
+  <body>
+    <h1>Load a profile once</h1>
+    <p>Mount a card, then close it before the request completes.</p>
+    <button id="load">Mount</button><button id="close">Unmount</button>
+    <label><input type="checkbox" id="fail" /> Fail request</label>
+    <section id="panel"></section>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

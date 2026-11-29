@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Deterministic disposal</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      button, input, select { font: inherit; margin: 0.2rem; }
+      .loading { opacity: 0.5; }
+      .on { font-weight: bold; background: #ddd; color: #111; }
+    </style>
+  </head>
+  <body>
+    <h1>Deterministic disposal</h1>
+    <p>Run a scope with a cleanup. The cleanup runs when the block exits.</p>
+    <button id="run">Run scoped operation</button><pre id="log"></pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

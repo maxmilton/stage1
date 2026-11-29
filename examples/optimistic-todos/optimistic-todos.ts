@@ -1,7 +1,7 @@
 // A list loaded with `task` (experimental, src/composables/task.ts), with optimistic adds: add()
 // shows the todo at once and saves it; if the save fails the list goes back to what it was.
 // reload() loads it again. The list is empty (the task's fallback) until the first load lands.
-// Errors are not shown here (examples/profile.ts shows them).
+// Errors are not shown here (examples/async-profile/async-profile.ts shows them).
 //
 // add() is an optimistic write (src/composables/task.ts, "Writes"): its `set` drops the load in
 // flight, and setting back the record it replaced lets that load land again only if it has not

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>One-shot readiness gate</title>
+    <style>
+      body { font: 1rem/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+      button, input, select { font: inherit; margin: 0.2rem; }
+      .loading { opacity: 0.5; }
+      .on { font-weight: bold; background: #ddd; color: #111; }
+    </style>
+  </head>
+  <body>
+    <h1>One-shot readiness gate</h1>
+    <p>Start only on the first Ready event. Reset to create a new observer.</p>
+    <button id="ready">Ready</button><button id="idle">Idle</button><button id="reset">Reset</button>
+    <output id="status"></output>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

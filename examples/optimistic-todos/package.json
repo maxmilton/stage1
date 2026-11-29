@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "scripts": {
+    "start": "bun ./index.html",
+    "build": "bun build ./index.html --target=browser --minify --define 'process.env.NODE_ENV=\"production\"' --outdir=dist"
+  }
+}

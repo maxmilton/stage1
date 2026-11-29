@@ -125,7 +125,7 @@ sub(selected, (next) => {
 - Keys compare with `===`, as the list matches them. Several selections over one list (selected, focused) are independent subs.
 - On `stage1/ultralite`, a write to the selection from a list callback runs its sub inside the reconcile, against rows that are half done: unsupported.
 
-[`examples/select.ts`](examples/select.ts) is this composition, tested.
+[`examples/list-selection/list-selection.ts`](examples/list-selection/list-selection.ts) is this composition, tested.
 
 ### Owners (`stage1`)
 
@@ -422,7 +422,7 @@ The cost, against a record of signals with `get` and `set` (bench's store suite,
 
 stage1 does not write the accessors for you. A helper that installs them at run time from field names (the removed `reactive()`, or a binder given the names) shares one getter and one setter among every key, so each access site in them sees every key. Against written-out accessors (record `research-bind-20261128-1037`, the same machine) both forms ran 1.18–1.21× on JSC and 1.09–1.11× on node over the suite, reading up to 2.2× slower, and tied over the suite on Chrome's TurboFan (its read16 1.35×) and Maglev, to save only the accessors' text per key for about 90–110 B (brotli, after terser or swc) of their own. A build step, such as a compiler, can write the accessors.
 
-Example (tested, not exported): [`examples/pager.ts`](examples/pager.ts), a pager's view model.
+Example (tested, not exported): [`examples/pagination/pagination.ts`](examples/pagination/pagination.ts), a pager's view model.
 
 ### Transactions (`stage1`, `stage1/lite`)
 
@@ -492,7 +492,7 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
 
 `when` adds about 100 B brotli to an app that already uses effects (less where it uses `scope` and `within` too); an app that does not import it ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
 
-The lite tiers track nothing: one signal's condition is a sub that disposes itself, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported).
+The lite tiers track nothing: one signal's condition is a sub that disposes itself, [`examples/one-shot-condition/one-shot-condition.ts`](examples/one-shot-condition/one-shot-condition.ts) (tested, not exported).
 
 ### Async data (`stage1`)
 
@@ -544,7 +544,7 @@ effect(() => {
 - **`untracked`**: what the loader reads synchronously would otherwise subscribe the effect.
 - Never `effect(async () => …)`: an effect returns its cleanup or nothing (development builds throw). Read a signal the effect itself writes with `.v`, not `get`, or a landing that writes a value other than the one the effect read runs it again. Refresh with a tick the effect reads (see "Mutable data").
 
-Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows; [`examples/select.ts`](examples/select.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
+Examples (tested, not exported; copy them): [`examples/async-once/async-once.ts`](examples/async-once/async-once.ts) loads once when a component is created (no helper needed); [`examples/async-search/async-search.ts`](examples/async-search/async-search.ts) is search as you type with abort and list rows; [`examples/list-selection/list-selection.ts`](examples/list-selection/list-selection.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/async-profile/async-profile.ts`](examples/async-profile/async-profile.ts) is a keyed load with abort and refresh, [`examples/optimistic-todos/optimistic-todos.ts`](examples/optimistic-todos/optimistic-todos.ts) a list with an optimistic add, [`examples/dependent-requests/dependent-requests.ts`](examples/dependent-requests/dependent-requests.ts) one task waiting for another, and [`examples/debounced-validation/debounced-validation.ts`](examples/debounced-validation/debounced-validation.ts) a debounced check.
 
 **`task(fn)` (experimental: it may change or be removed in any release)** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready` or `TaskStatus.Error` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and `fn` returns `WAIT` to stay pending (while another task's value is not there yet). It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` and aborting stay with you. What stays with you (inputs, reading it, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
 
@@ -650,7 +650,7 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
 | before | now |
 | --- | --- |
 | `list(parent, items, key, create, update?)` | `const rows = list(parent, key, create, update?, drop?)`, then `sub(items, rows)` |
-| `mark(selected, list, fn)`, `mark(selected, map, fn)` | removed: compose the selection beside the list (see "Selecting a row"; [`examples/select.ts`](examples/select.ts)); with a map, `sub(selected, fn)` over its `get` |
+| `mark(selected, list, fn)`, `mark(selected, map, fn)` | removed: compose the selection beside the list (see "Selecting a row"; [`examples/list-selection/list-selection.ts`](examples/list-selection/list-selection.ts)); with a map, `sub(selected, fn)` over its `get` |
 | `dispose(list)`, `dispose(mark)` | dispose the sub, or its owner |
 | type `List` | none: the rows function is `(items: readonly T[]) => void` |
 | `stage1`: rows own what `create` makes | rows own nothing unless `drop` disposes it (see "Owners") |
