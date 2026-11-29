@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { dispose, get, set, signal } from "stage1";
-import { type Todo, Todos } from "./optimistic-todos.ts";
 import { loader } from "../../test/fixtures/async.ts";
+import { type Todo, Todos } from "./optimistic-todos.ts";
 
 /** The text of each `li` under `parent`, in order. */
 const rows = (parent: Element): string[] =>

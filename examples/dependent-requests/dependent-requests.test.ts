@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { dispose, get, set, type Signal, signal } from "stage1";
-import { type User as Author, type Post, Posts } from "./dependent-requests.ts";
 import { type Call, loader } from "../../test/fixtures/async.ts";
+import { type User as Author, type Post, Posts } from "./dependent-requests.ts";
 
 /** The text of each `li` under `parent`, in order. */
 const rows = (parent: Element): string[] =>

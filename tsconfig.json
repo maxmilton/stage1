@@ -36,5 +36,5 @@
   },
   "include": ["*.config.js", "build.ts", "examples", "src", "test"],
   // Its own program (its tsconfig.json): its module augmentation would reach every file here
-  "exclude": ["examples/disposable"]
+  "exclude": ["examples/disposable", "examples/**/dist"]
 }

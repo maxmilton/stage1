@@ -14,7 +14,9 @@ document.querySelector<HTMLButtonElement>("#load")!.onclick = () => {
   close();
   const reject = fail.checked;
   card = Profile(panel, async () => {
-    await new Promise<void>((resolve) => { setTimeout(resolve, 800); });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 800);
+    });
     if (reject) throw new Error("Profile unavailable");
     return { name: "Ada Lovelace" };
   });

@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { dispose, get, set, type Signal, signal } from "stage1";
-import { type Hit, Search } from "./async-search.ts";
 import { after, Caught, loader, poison, report } from "../../test/fixtures/async.ts";
+import { type Hit, Search } from "./async-search.ts";
 
 let result: Promise<string>;
-beforeAll(() => { result = report("search"); });
+beforeAll(() => {
+  result = report("search");
+});
 
 describe("examples/async-search/async-search.ts: Search", () => {
   /** A Search for `text` in a new parent; disposed at the end of the block (`using`). */

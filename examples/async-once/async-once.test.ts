@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { dispose } from "stage1";
-import { Profile, type User } from "./async-once.ts";
 import { after, Caught, loader, poison, report } from "../../test/fixtures/async.ts";
+import { Profile, type User } from "./async-once.ts";
 
 let result: Promise<string>;
-beforeAll(() => { result = report("once"); });
+beforeAll(() => {
+  result = report("once");
+});
 
 describe("examples/async-once/async-once.ts: Profile", () => {
   /** A Profile in a new parent; disposed at the end of the block (`using`). */

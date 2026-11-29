@@ -88,6 +88,15 @@
       },
     },
     {
+      "files": ["examples/*/main.ts", "examples/*/main.tsx"],
+      "rules": {
+        // The entry point owns the HTML shell and its required elements.
+        "typescript/no-non-null-assertion": "off",
+        // Browser fixtures wrap native timers to simulate network delays.
+        "promise/avoid-new": "off",
+      },
+    },
+    {
       "files": ["test/fixtures/**"],
       "rules": {
         "unicorn/filename-case": "off",
@@ -101,7 +110,7 @@
       },
     },
     {
-      "files": ["test/**/*.test.ts", "test/**/*.spec.ts"],
+      "files": ["test/**/*.test.ts", "test/**/*.spec.ts", "examples/**/*.test.ts"],
       "rules": {
         "eslint/id-length": "off",
         "typescript/no-unsafe-type-assertion": "off",

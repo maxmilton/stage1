@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { dispose, get, set, type Signal, signal } from "stage1";
-import { Profile as KeyedProfile } from "./async-profile.ts";
 import { loader } from "../../test/fixtures/async.ts";
+import { Profile as KeyedProfile, type User } from "./async-profile.ts";
 
 describe("examples/async-profile/async-profile.ts: Profile", () => {
   /** A Profile for `id` 1 in a new parent; disposed at the end of the block (`using`). */

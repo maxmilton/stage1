@@ -4,5 +4,5 @@
   // in the test scripts checks it).
   "extends": "../../tsconfig.json",
   "include": ["."],
-  "exclude": []
+  "exclude": ["dist"]
 }

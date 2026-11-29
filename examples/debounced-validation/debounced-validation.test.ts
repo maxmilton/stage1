@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { dispose } from "stage1";
-import { Validate } from "./debounced-validation.ts";
 import { loader } from "../../test/fixtures/async.ts";
+import { Validate } from "./debounced-validation.ts";
 
 /**
  * Fakes setTimeout and clearTimeout until disposed (`using`): `advance(ms)` moves the clock on and

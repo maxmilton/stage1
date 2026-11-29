@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { batch, dispose, set, type Signal, signal } from "stage1";
-import { type Item as PickerItem, Picker } from "./list-selection.ts";
+import { Picker, type Item as PickerItem } from "./list-selection.ts";
 
 describe("examples/list-selection/list-selection.ts: Picker", () => {
   /** Items with these ids, each labelled `#id`. */
