@@ -1,7 +1,12 @@
 {
+  "name": "signal-adapters",
   "private": true,
   "scripts": {
     "build": "bun build ./index.html --target=browser --minify --define 'process.env.NODE_ENV=\"production\"' --outdir=dist",
     "start": "bun ./index.html"
+  },
+  "dependencies": {
+    "@preact/signals-core": "1.14.5",
+    "rxjs": "7.8.2"
   }
 }

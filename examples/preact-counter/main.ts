@@ -1,5 +1,7 @@
-import { h, render } from "preact";
-import { useSyncExternalStore } from "preact/compat";
+// import { createElement, useSyncExternalStore } from "react";
+// import { createRoot } from "react-dom/client";
+import { createElement, useSyncExternalStore } from "preact/compat";
+import { createRoot } from "preact/compat/client";
 import { dispose, set, signal, sub } from "stage1/lite";
 
 const count = signal(0);
@@ -19,7 +21,7 @@ function subscribe(notify: () => void): () => void {
 
 function Counter() {
   const value = useSyncExternalStore(subscribe, getSnapshot);
-  return h(
+  return createElement(
     "button",
     {
       type: "button",
@@ -33,10 +35,18 @@ function Counter() {
 
 const host = document.querySelector<HTMLElement>("#app")!;
 const toggle = document.querySelector<HTMLButtonElement>("#toggle")!;
-let mounted = true;
-render(h(Counter, null), host);
+
+let root: ReturnType<typeof createRoot> | undefined = createRoot(host);
+root.render(createElement(Counter, null));
+
 toggle.onclick = () => {
-  mounted = !mounted;
-  render(mounted ? h(Counter, null) : null, host);
-  toggle.textContent = mounted ? "Unmount" : "Mount";
+  if (root) {
+    root.unmount();
+    root = undefined;
+    toggle.textContent = "Mount";
+  } else {
+    root = createRoot(host);
+    root.render(createElement(Counter, null));
+    toggle.textContent = "Unmount";
+  }
 };

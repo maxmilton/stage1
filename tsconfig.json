@@ -31,7 +31,8 @@
       "stage1": ["./src/index.ts"],
       "stage1/lite": ["./src/lite/index.ts"],
       "stage1/ultralite": ["./src/ultralite/index.ts"],
-      "stage1/standalone": ["./src/standalone/index.ts"]
+      "stage1/standalone": ["./src/standalone/index.ts"],
+      "stage1/macro": ["./src/macro.ts"]
     },
     "types": ["bun"]
   },

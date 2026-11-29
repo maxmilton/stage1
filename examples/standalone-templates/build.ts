@@ -11,13 +11,13 @@ export async function buildModules(
     target: "browser",
     format: "esm",
     minify: production,
-    naming: "stage1.mjs",
+    naming: production ? "stage1-[hash].mjs" : "stage1.mjs",
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
   });
   return [
     { initial: true, path: "index.html", blob: Bun.file(`${directory}/index.html`) },
     { initial: true, path: "main.js", blob: Bun.file(`${directory}/main.js`) },
-    { initial: true, path: "stage1.mjs", blob: result.outputs[0] },
+    { initial: true, path: result.outputs[0].path, blob: result.outputs[0] },
   ];
 }
 

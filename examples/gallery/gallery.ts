@@ -52,10 +52,13 @@ export async function bundle(example: Example, production: boolean): Promise<Ass
     entrypoints: [`${examplesDir}${example.slug}/index.html`],
     target: "browser",
     publicPath: "./",
+    naming: {
+      chunk: `./${example.slug}-[hash].[ext]`,
+    },
     splitting: true,
     minify: production,
     metafile: true,
-    sourcemap: production ? "none" : "inline",
+    sourcemap: production ? "linked" : "inline",
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
   });
   const initial = new Set(

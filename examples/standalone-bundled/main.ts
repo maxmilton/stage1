@@ -1,6 +1,6 @@
 import { clone, collect as collectCompiled, h as compiledHtml } from "stage1";
+import { compile } from "stage1/macro" with { type: "macro" };
 import { collect, html } from "stage1/standalone";
-import { compile } from "../../src/macro.ts" with { type: "macro" };
 
 const template = html<HTMLLIElement>`<li>
   <span @name></span> <button type="button" @remove>Remove</button>

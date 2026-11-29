@@ -1,21 +1,13 @@
 {
   "name": "stage1-examples",
   "private": true,
+  "workspaces": [
+    "./*"
+  ],
   "scripts": {
     "build": "bun gallery/build.ts",
     "preview": "bun gallery/serve.ts --preview",
     "readme": "bun gallery/readme.ts",
     "start": "bun gallery/serve.ts"
-  },
-  "dependencies": {
-    "@preact/signals-core": "1.14.5",
-    "preact": "11.2.0",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "rxjs": "7.8.2"
-  },
-  "devDependencies": {
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0"
   }
 }

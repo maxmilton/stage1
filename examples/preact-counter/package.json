@@ -1,7 +1,11 @@
 {
+  "name": "preact-counter",
   "private": true,
   "scripts": {
     "build": "bun build ./index.html --target=browser --minify --define 'process.env.NODE_ENV=\"production\"' --outdir=dist",
     "start": "bun ./index.html"
+  },
+  "dependencies": {
+    "preact": "11.2.0"
   }
 }

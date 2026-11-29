@@ -9,9 +9,6 @@
     "type": "git",
     "url": "git+https://github.com/maxmilton/stage1.git"
   },
-  "workspaces": [
-    "examples"
-  ],
   "files": [
     "dist",
     "src"

@@ -57,8 +57,7 @@ The [catalogue](gallery/catalogue.ts) defines the gallery entries, order and nav
 ### Integrations
 
 - [Standalone runtime templates](standalone-templates/) — Clone a runtime-compiled template from native browser modules.
-- [Stage1 in React](react-counter/) — Connect React to a Stage1 snapshot using useSyncExternalStore.
-- [Stage1 in Preact](preact-counter/) — Connect Preact to a Stage1 snapshot using useSyncExternalStore.
+- [Stage1 in Preact/React](preact-counter/) — Connect Preact/React to a Stage1 snapshot using useSyncExternalStore.
 - [Stage1 in a web component](web-components/) — Own subscriptions and listeners for the connected lifetime of a custom element.
 - [Signal API adapters](signal-adapters/) — Compare familiar signal and store API shapes and bridge Preact Signals and RxJS.
 - [Bundled Stage1 templates](standalone-bundled/) — Compare runtime template compilation with a build-time macro.

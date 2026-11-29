@@ -206,16 +206,9 @@ export const catalogue: readonly Example[] = [
     nativeModules: true,
   },
   {
-    slug: "react-counter",
-    title: "Stage1 in React",
-    description: "Connect React to a Stage1 snapshot using useSyncExternalStore.",
-    tier: "lite",
-    group: "Integrations",
-  },
-  {
     slug: "preact-counter",
-    title: "Stage1 in Preact",
-    description: "Connect Preact to a Stage1 snapshot using useSyncExternalStore.",
+    title: "Stage1 in Preact/React",
+    description: "Connect Preact/React to a Stage1 snapshot using useSyncExternalStore.",
     tier: "lite",
     group: "Integrations",
   },
