@@ -21,8 +21,8 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
-| `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub` | small apps: subs, no owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
+| `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub`, `transaction` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
 All three export the same `list`, `lease`, and `listen`. Wire `list` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
@@ -423,6 +423,38 @@ The cost, against a record of signals with `get` and `set` (bench's store suite,
 stage1 does not write the accessors for you. A helper that installs them at run time from field names (the removed `reactive()`, or a binder given the names) shares one getter and one setter among every key, so each access site in them sees every key. Against written-out accessors (record `research-bind-20261128-1037`, the same machine) both forms ran 1.18–1.21× on JSC and 1.09–1.11× on node over the suite, reading up to 2.2× slower, and tied over the suite on Chrome's TurboFan (its read16 1.35×) and Maglev, to save only the accessors' text per key for about 90–110 B (brotli, after terser or swc) of their own. A build step, such as a compiler, can write the accessors.
 
 Example (tested, not exported): [`examples/pager.ts`](examples/pager.ts), a pager's view model.
+
+### Transactions (`stage1`, `stage1/lite`)
+
+`transaction(fn)` stages writes instead of making them: `tx.set(s, v)` records the value `s` will get, `tx.get(s)` reads it back, and when `fn` returns every staged signal is `set` once, together (in one `batch`). If `fn` throws, nothing is written: no reader ran, so nothing needs undoing.
+
+```ts
+import { get, transaction } from "stage1"; // or "stage1/lite"
+
+const total = transaction((tx) => {
+  tx.set(qty, tx.get(qty) + 1);
+  tx.set(cost, tx.get(qty) * get(price));
+  if (tx.get(cost) > budget.v) throw new RangeError("over budget"); // qty and cost stay as they were
+  return tx.get(cost);
+});
+```
+
+<!-- prettier-ignore -->
+| | `batch(fn)` | `transaction(fn)` |
+| --- | --- | --- |
+| a write | made at once: `.v`, `get` and computeds see it | staged: only `tx.get` sees it until `fn` returns |
+| when `fn` throws | the writes stay and their readers run | nothing is written and no reader runs |
+| several writes to one signal | each one is written | one `set`, of the last value |
+| nesting | joins the outer batch | `tx.savepoint((inner) => …)` |
+
+- **Savepoints**: `tx.savepoint(fn)` runs `fn` with a nested handle that reads the staged values around it. When it returns, its writes join the parent's (published only with the outermost transaction); when it throws, only its own writes are discarded. Use `inner` while it runs: the parent handle throws until it ends. A `transaction` called inside another's `fn` is independent, not a savepoint: it publishes when it returns.
+- **Reads**: `tx.get` is untracked. `get`, `.v` and computeds see committed values only, so derive from a reader: `const amount = (r: { get: Transaction["get"] }) => r.get(qty) * r.get(price);` gives `amount(tx)` inside a transaction and, with `const committed = { get };` made once, `computed(() => amount(committed))` outside. Its methods are prototype methods: pass `tx`, not `tx.get`.
+- **What it does not undo**: a plain `set` inside `fn` (written at once, and kept on a throw), a value changed in place (stage a new one: `tx.set(items, [...tx.get(items), item])`), effects, subs and scopes created in `fn`, the DOM, requests. A reader that throws once the writes are published throws out of `transaction`, and the writes stay.
+- **Synchronous only**: the types reject a callback that returns a promise, and development builds throw before publishing; a handle used after its transaction ends throws.
+- **Not isolated from other writers**: an unstaged `tx.get` reads the signal's current value.
+- **When not to use it**: values that can be computed and checked before any write need only `batch(() => { set(a, nextA); set(b, nextB); })`, which is faster. A transaction earns its place with a dynamic set of writes, staging code split across functions, read-your-writes, or savepoints. It also turns repeated writes to one signal into one `set`: with many readers that beats a `batch` (1024 writes to a signal with 32 effects: 4–8 µs against 73–90 µs on current V8 and JSC).
+
+The cost: nothing outside a transaction (it uses `.v`, `set` and `batch` only, and an app that does not import it bundles none of it). About 510 B minified (190–200 B brotli) in an app that uses it. Per transaction, one handle and two small arrays; staged lookups are linear, so a transaction staging 8 signals costs about 90–170 ns on current V8 and JSC (a `batch` of the same writes: 40–60 ns), and one staging hundreds of distinct signals grows quadratically (1024 signals: 0.07–0.2 ms): batch those. See [`src/composables/transaction.ts`](src/composables/transaction.ts) and [`bench/suites/transaction`](bench/suites/transaction).
 
 ### One-shot conditions (`stage1`)
 

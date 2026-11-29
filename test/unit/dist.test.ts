@@ -120,7 +120,9 @@ describe.each([
 describe.each([
   ["src/index.ts", "src/signal.ts", "computed, effect, get, set, signal"],
   ["src/index.ts", "src/composables/lease.ts", "lease"],
+  ["src/index.ts", "src/composables/transaction.ts", "transaction"],
   ["src/lite/index.ts", "src/composables/lease.ts", "lease"],
+  ["src/lite/index.ts", "src/lite/composables/transaction.ts", "transaction"],
   ["src/ultralite/index.ts", "src/composables/lease.ts", "lease"],
 ])("%s, importing what %s defines", (entry, module, names) => {
   const bundle = async (from: string, nodeEnv: string) => {

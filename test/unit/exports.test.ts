@@ -1,11 +1,13 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import type { Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
+import type { Sync, Transaction } from "../../src/composables/transaction.ts";
 import * as indexExports from "../../src/index.ts";
 import * as legacyExports from "../../src/legacy/index.ts";
 import * as keyedExports from "../../src/legacy/reconcile/keyed.ts";
 import * as nonKeyedExports from "../../src/legacy/reconcile/non-keyed.ts";
 import * as reuseLiteExports from "../../src/legacy/reconcile/reuse-lite.ts";
 import * as reuseNodesExports from "../../src/legacy/reconcile/reuse-nodes.ts";
+import type { Transaction as LiteTransaction } from "../../src/lite/composables/transaction.ts";
 import * as liteExports from "../../src/lite/index.ts";
 import type {
   Effect as LiteEffect,
@@ -40,6 +42,8 @@ describe("index", () => {
       TaskState<number, string>
     >();
     expectTypeOf<indexExports.TaskStatus>().toEqualTypeOf<TaskStatus>();
+    expectTypeOf<indexExports.Transaction>().toEqualTypeOf<Transaction>();
+    expectTypeOf<indexExports.Sync<number>>().toEqualTypeOf<Sync<number>>();
   });
 
   const publicExports = [
@@ -77,6 +81,7 @@ describe("index", () => {
     ["WAIT", "Object"],
     ["lease", "Function"],
     ["leaseScope", "Function"],
+    ["transaction", "Function"],
     ["when", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
@@ -124,6 +129,7 @@ describe("lite", () => {
     expectTypeOf<liteExports.Signal<number>>().toEqualTypeOf<LiteSignal<number>>();
     expectTypeOf<liteExports.Effect>().toEqualTypeOf<LiteEffect>();
     expectTypeOf<liteExports.Scheduler>().toEqualTypeOf<LiteScheduler>();
+    expectTypeOf<liteExports.Transaction>().toEqualTypeOf<LiteTransaction>();
   });
 
   const publicExports = [
@@ -143,6 +149,7 @@ describe("lite", () => {
     ["batch", "Function"],
     ["trigger", "Function"],
     ["scheduledSub", "Function"],
+    ["transaction", "Function"],
     ["lease", "Function"],
     ["noop", "Function"],
     ["fragment", "Function"],
