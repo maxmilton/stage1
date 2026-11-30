@@ -36,6 +36,7 @@ const STANDALONE_EXPORTS = [
   "handleClick",
   "html",
   "listen",
+  "scan",
 ];
 const DOM_EXPORTS = [
   "$",

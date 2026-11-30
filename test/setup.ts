@@ -14,6 +14,7 @@ function setupMocks(): void {
   Bun.enableANSIColors = false; // deterministic for tests
 
   global.Node = window.Node;
+  global.NodeFilter = window.NodeFilter;
 }
 
 setupDOM();

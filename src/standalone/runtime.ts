@@ -106,3 +106,26 @@ export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(root: Node, 
 
   return refs as R;
 };
+
+/**
+ * Collects node refs from an existing DOM tree.
+ *
+ * Refs are read from element attributes and comments; text is left alone.
+ * Only scan trusted markup.
+ *
+ * @param root - Root node.
+ * @returns An object mapping ref nodes keyed by their ref name.
+ */
+export const scan = <R extends Refs<R> = Refs>(root: Node): R => {
+  const refs: Refs = {};
+  // oxlint-disable-next-line no-bitwise
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_COMMENT);
+  let node: Node | null = root;
+
+  do {
+    const key = collector(node);
+    if (key) refs[key] = node;
+  } while ((node = walker.nextNode()));
+
+  return refs as R;
+};

@@ -298,6 +298,7 @@ describe("standalone", () => {
     ["h", "Function"],
     ["html", "Function"],
     ["collect", "Function"],
+    ["scan", "Function"],
     ["ONCLICK", "Symbol"],
     ["handleClick", "Function"],
     ["listen", "Function"],

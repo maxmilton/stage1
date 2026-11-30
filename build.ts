@@ -13,7 +13,11 @@ const bundle = await rolldown({
   platform: "browser",
   transform: {
     target: "es2015",
-    define: { "Node.ELEMENT_NODE": "1" },
+    define: {
+      "Node.ELEMENT_NODE": "1",
+      "NodeFilter.SHOW_ELEMENT": "1",
+      "NodeFilter.SHOW_COMMENT": "128",
+    },
   },
 });
 await bundle.write({
@@ -38,7 +42,12 @@ await Bun.build({
   target: "browser",
   allowUnresolved: [],
   env: "disable",
-  define: { "Node.ELEMENT_NODE": "1", "process.env.NODE_ENV": '"production"' },
+  define: {
+    "Node.ELEMENT_NODE": "1",
+    "NodeFilter.SHOW_ELEMENT": "1",
+    "NodeFilter.SHOW_COMMENT": "128",
+    "process.env.NODE_ENV": '"production"',
+  },
   minify: true,
   sourcemap: "linked",
 });

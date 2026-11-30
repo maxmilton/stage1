@@ -202,3 +202,83 @@ test.describe("collect", () => {
     expect(result).toBe(/* html */ "<p>a</p>");
   });
 });
+
+// Markup comes from setContent so that the page's own parser creates the marked nodes.
+test.describe("scan", () => {
+  test("finds an element ref in the page", async ({ page }) => {
+    await page.setContent(/* html */ "<div id=root><p><b @a>x</b></p></div>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => {
+      const [root] = document.body.children;
+      return window.stage1.scan<{ a: Node }>(root).a === root.querySelector("b");
+    });
+    expect(result).toBe(true);
+  });
+
+  test("leaves text starting with '@' alone", async ({ page }) => {
+    await page.setContent(/* html */ "<div id=root><p>@max hello</p></div>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => {
+      const [root] = document.body.children;
+      return { keys: Object.keys(window.stage1.scan(root)), text: root.textContent };
+    });
+    expect(result).toEqual({ keys: [], text: "@max hello" });
+  });
+
+  test("finds a comment ref in the page", async ({ page }) => {
+    await page.setContent(/* html */ "<div id=root><!--@a--></div>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => {
+      const [root] = document.body.children;
+      return window.stage1.scan<{ a: Node }>(root).a === root.firstChild;
+    });
+    expect(result).toBe(true);
+  });
+
+  test("strips ref markers from the page", async ({ page }) => {
+    await page.setContent(/* html */ "<div id=root @a><p @b>x</p><!--@c--></div>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => {
+      const [root] = document.body.children;
+      window.stage1.scan(root);
+      return root.outerHTML;
+    });
+    expect(result).toBe(/* html */ '<div id="root"><p>x</p><!----></div>');
+  });
+
+  test("stops at the end of the root's subtree", async ({ page }) => {
+    await page.setContent(/* html */ "<div id=root><p @a></p></div><p @b></p>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() =>
+      Object.keys(window.stage1.scan(document.body.children[0])),
+    );
+    expect(result).toEqual(["a"]);
+  });
+
+  test("accepts the document as the root", async ({ page }) => {
+    await page.setContent(/* html */ "<!doctype html><body><p @a></p></body>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => Object.keys(window.stage1.scan(document)));
+    expect(result).toEqual(["a"]);
+  });
+
+  test("does not descend into a template element", async ({ page }) => {
+    await page.setContent(
+      /* html */ "<div id=root><template><i @a></i></template><b @b></b></div>",
+    );
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() =>
+      Object.keys(window.stage1.scan(document.body.children[0])),
+    );
+    expect(result).toEqual(["b"]);
+  });
+
+  test("lowercases element attribute ref names", async ({ page }) => {
+    await page.setContent(/* html */ "<div id=root @Foo></div>");
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() =>
+      Object.keys(window.stage1.scan(document.body.children[0])),
+    );
+    expect(result).toEqual(["foo"]);
+  });
+});

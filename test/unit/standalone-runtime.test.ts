@@ -1,9 +1,9 @@
 // This file has the same tests as test/unit/runtime.test.ts and
-// test/unit/legacy/runtime.test.ts — keep them in sync.
+// test/unit/legacy/runtime.test.ts — keep them in sync. html and scan exist only here.
 
 import { afterEach, describe, expect, expectTypeOf, test } from "bun:test";
 import { cleanup, render } from "@maxmilton/test-utils/dom";
-import { collect, h, html } from "../../src/standalone/runtime.ts";
+import { collect, h, html, scan } from "../../src/standalone/runtime.ts";
 import type { Refs } from "../../src/types.ts";
 import { Test } from "../fixtures/TestComponent_standalone.ts";
 
@@ -201,6 +201,20 @@ describe("html", () => {
   test("expects 2 parameters (1 optional)", () => {
     expect.assertions(1);
     expect(html).toHaveParameters(1, 1);
+  });
+
+  test("interpolates substitutions in order", () => {
+    expect.assertions(1);
+    const view = html`<p id=${"a"}>${1}-${2}</p>`;
+    expect(view.outerHTML).toBe(/* html */ '<p id="a">1-2</p>');
+  });
+
+  test("keeps the backslash of an escaped ref marker", () => {
+    expect.assertions(1);
+    // Formatting would drop the backslash.
+    // oxfmt-ignore
+    const view = html`<div \@a></div>`;
+    expect(view.outerHTML).toBe(/* html */ String.raw`<div \@a=""></div>`);
   });
 
   // Serial: renders into the shared document.body.
@@ -491,6 +505,201 @@ describe("collect", () => {
   });
 
   // h() takes no options, so compile()'s keepSpaces tests have no counterpart here.
+});
+
+/** Live DOM as a page parser would leave it; h() would strip the ref markers scan() reads. */
+const existing = (markup: string) => {
+  const container = document.createElement("div");
+  container.innerHTML = markup;
+  return container;
+};
+
+describe("scan", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(scan).not.toBeAny();
+    expectTypeOf(scan).toBeFunction();
+    expectTypeOf(scan).parameters.toEqualTypeOf<[root: Node]>();
+    // Erased: `R` -> its constraint, never reaching `R`.
+    expectTypeOf(scan).returns.not.toBeAny();
+    expectTypeOf(scan).returns.not.toBeNever();
+    expectTypeOf(scan).returns.toExtend<Refs>();
+    expectTypeOf(scan).returns.toEqualTypeOf<Refs>();
+    expectTypeOf(scan<{ foo: HTMLDivElement; bar: Text }>).returns.toEqualTypeOf<{
+      foo: HTMLDivElement;
+      bar: Text;
+    }>();
+    // The `= Refs` default applies only at a call site.
+    expectTypeOf(() => scan(document)).returns.toEqualTypeOf<Refs>();
+
+    // Interfaces have no implicit index signature, so `R extends Refs` alone would reject them.
+    interface FooRefs {
+      foo: HTMLDivElement;
+    }
+    expectTypeOf(scan<FooRefs>).returns.toEqualTypeOf<FooRefs>();
+    // @ts-expect-error - ref values must be Nodes
+    expectTypeOf(scan<{ foo: string }>);
+    // @ts-expect-error - ref names must be lowercase; browsers normalise attribute names
+    expectTypeOf(scan<{ Foo: HTMLDivElement }>);
+    // @ts-expect-error - regression: a lowercase twin key must not let an uppercase one pass
+    expectTypeOf(scan<{ foo: Text; Foo: Comment }>);
+    // @ts-expect-error - regression: ref names must be strings; numeric keys were dropped
+    expectTypeOf(scan<{ 1: Text }>);
+  });
+
+  test("is a function", () => {
+    expect.assertions(2);
+    expect(scan).toBeFunction();
+    expect(scan).not.toBeClass();
+  });
+
+  test("expects 1 parameter", () => {
+    expect.assertions(1);
+    expect(scan).toHaveParameters(1, 0);
+  });
+
+  test("collects a ref on the root element", () => {
+    expect.assertions(1);
+    const [root] = existing(/* html */ "<ul @a><li></li></ul>").children;
+    expect(scan<{ a: Node }>(root).a).toBe(root);
+  });
+
+  test("collects a nested element ref", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<ul><li><b @a></b></li></ul>");
+    expect(scan<{ a: Node }>(root).a).toBe<Node | null>(root.querySelector("b"));
+  });
+
+  test("does not collect a ref from text", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<p>@a</p>");
+    expect(scan(root)).toEqual({});
+  });
+
+  test("collects a comment ref", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<!--@a-->");
+    expect(scan<{ a: Node }>(root).a).toBe<Node | null>(root.firstChild);
+  });
+
+  test("collects a ref after a deep subtree", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<ul><li><b><i></i></b></li></ul><p @a></p>");
+    expect(scan<{ a: Node }>(root).a).toBe<Node | null>(root.lastChild);
+  });
+
+  test("collects refs from a fragment root", () => {
+    expect.assertions(1);
+    const root = document.createDocumentFragment();
+    root.append(existing(/* html */ "<p @a></p>"));
+    expect(scan<{ a: Node }>(root).a).toBe<Node | null>(root.querySelector("p"));
+  });
+
+  // Characterization: the text filter applies to descendants; the root is always read.
+  test("collects the ref of a text root", () => {
+    expect.assertions(1);
+    const root = document.createTextNode("@a");
+    expect(scan<{ a: Node }>(root).a).toBe(root);
+  });
+
+  test("collects every marked ref", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<ul @a><li @b>c</li><!--@d--><li></li></ul><p @e></p>");
+    expect(Object.keys(scan(root)).toSorted()).toEqual(["a", "b", "d", "e"]);
+  });
+
+  test("returns no refs for a tree without markers", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<p id=a>b<!--c--></p>");
+    expect(scan(root)).toEqual({});
+  });
+
+  test("does not collect the ref of a preceding sibling of the root", () => {
+    expect.assertions(1);
+    const [root] = existing(/* html */ "<p @x></p><ul></ul>").getElementsByTagName("ul");
+    expect(scan(root)).toEqual({});
+  });
+
+  test("does not collect the ref of a following sibling of the root", () => {
+    expect.assertions(1);
+    const [root] = existing(/* html */ "<ul></ul><p @x></p>").getElementsByTagName("ul");
+    expect(scan(root)).toEqual({});
+  });
+
+  test("does not collect the ref of an ancestor of the root", () => {
+    expect.assertions(1);
+    const [root] = existing(/* html */ "<section @x><ul></ul></section>").getElementsByTagName(
+      "ul",
+    );
+    expect(scan(root)).toEqual({});
+  });
+
+  test("leaves markup outside the root untouched", () => {
+    expect.assertions(1);
+    const markup = /* html */ '<p @a=""><!--@b--></p><ul></ul><p @c=""><!--@d--></p>';
+    const container = existing(markup);
+    const [root] = container.getElementsByTagName("ul");
+    scan(root);
+    expect(container.innerHTML).toBe(markup);
+  });
+
+  test("removes only the marker of an element ref", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<p id=a @b title=c></p>");
+    scan(root);
+    expect(root.innerHTML).toBe(/* html */ '<p id="a" title="c"></p>');
+  });
+
+  test("leaves text starting with '@' untouched", () => {
+    expect.assertions(1);
+    const markup = /* html */ "<p>@max hello</p>";
+    const root = existing(markup);
+    scan(root);
+    expect(root.innerHTML).toBe(markup);
+  });
+
+  // Regression: scan() read text as refs, so this text replaced the prototype of the refs object.
+  test("keeps the prototype of the refs object when text is '@__proto__'", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<p>@__proto__</p>");
+    expect(Object.getPrototypeOf(scan(root))).toBe(Object.prototype);
+  });
+
+  test("blanks the marker of a comment ref", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<p><!--@a--></p>");
+    scan(root);
+    expect(root.innerHTML).toBe(/* html */ "<p><!----></p>");
+  });
+
+  test("leaves unmarked attributes, text, and comments in place", () => {
+    expect.assertions(1);
+    const markup = /* html */ '<p id="a" title="@b">c @d<!--e @f--></p>';
+    const root = existing(markup);
+    scan(root);
+    expect(root.innerHTML).toBe(markup);
+  });
+
+  test("returns no refs when the tree was already scanned", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<p @a><!--@b--></p>");
+    scan(root);
+    expect(scan(root)).toEqual({});
+  });
+
+  test("does not disturb a view compiled earlier", () => {
+    expect.assertions(1);
+    const view = h(/* html */ "<div><span @a>x</span></div>");
+    scan(existing(/* html */ "<p><b @b></b></p>"));
+    expect(collect<{ a: Node }>(view, view).a).toBe<Node | null>(view.firstChild);
+  });
+
+  // Characterization: like collect(), names aren't validated as unique.
+  test("uses the last node when a name repeats", () => {
+    expect.assertions(1);
+    const root = existing(/* html */ "<i @a></i><b @a></b>");
+    expect(scan<{ a: Node }>(root).a.nodeName).toBe("B");
+  });
 });
 
 describe("Test component", () => {
