@@ -32,17 +32,17 @@
 //   after replacing its own sub (dispose, then sub on the same signal) leaves the signal with no sub.
 // - The callback's `this`.
 //
-// Values compare with === (NaN counts as changed). Property names are short because minifiers
-// keep them. No sub is `undefined`, not `false` (`!1`: 16 B less minified, none gzipped): V8 5.1's
-// baseline compiler (Chrome 51-58 cold code, as on older TVs) inlines a compare with undefined but
-// sends one with a boolean through a compare stub, so writes that call a sub measured 14-20%
-// slower there.
+// Values compare with === (NaN counts as changed; dev builds warn once per signal of NaN set over
+// NaN). Property names are short because minifiers keep them. No sub is `undefined`, not `false`
+// (`!1`: 16 B less minified, none gzipped): V8 5.1's baseline compiler (Chrome 51-58 cold code, as
+// on older TVs) inlines a compare with undefined but sends one with a boolean through a compare
+// stub, so writes that call a sub measured 14-20% slower there.
 //
 // Callbacks are typed Function.
 // oxlint-disable id-length node/no-process-env
 // oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
-import { report, valueName } from "../dev.ts";
+import { checkNaN, report, valueName } from "../dev.ts";
 
 declare const brand: unique symbol;
 export interface Signal<T> {
@@ -95,7 +95,10 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * before returning; its error reaches the caller. Inside a callback too: a write there nests.
  */
 export const set: <T>(signal: Signal<T>, value: T) => void = ((s: Head, value: unknown): void => {
-  if (process.env.NODE_ENV !== "production") checkSignal(s, "set");
+  if (process.env.NODE_ENV !== "production") {
+    checkSignal(s, "set");
+    checkNaN(s, value);
+  }
   if (s.v !== value) {
     s.v = value;
     if (s.g !== undefined) s.g(value);

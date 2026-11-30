@@ -4,13 +4,17 @@
 // is unspecified, so the sub under test gets observers on both sides of it and each observer is
 // checked on its own. Callbacks write at most once, so a failure is a count, not a hang. Tests that
 // keep several subs on one signal run only where `subs` is "many"; tests that batch, only where
-// `batch` is defined.
+// `batch` is defined. Run in both modes: `bun test` (dev checks on) and
+// `NODE_ENV=production bun test`.
+// oxlint-disable node/no-process-env
 
 import { heapStats } from "bun:jsc";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import * as full from "../../src/signal.ts";
 import * as ultralite from "../../src/ultralite/signal.ts";
+
+const DEV = process.env.NODE_ENV !== "production";
 
 /** A tier's signal, loosely typed: the tests drive every tier through one interface. */
 interface Source<T> {
@@ -100,6 +104,13 @@ const throws = (fn: () => void): boolean => {
     return true;
   }
   return false;
+};
+
+/** The arguments of each console.warn call while `fn` runs. */
+const warnings = (fn: () => void): unknown[][] => {
+  using warn = spyOn(console, "warn").mockImplementation(() => {});
+  fn();
+  return [...warn.mock.calls];
 };
 
 const heap = (): number => {
@@ -282,6 +293,80 @@ describe.each(TIERS)("on %s", (_name, t) => {
         if (value === 0) t.set(source, 1);
       });
       expect(seen.at(-1)).toBe(1);
+    });
+  });
+
+  describe("NaN written over NaN", () => {
+    test.if(DEV)("dev: warns", () => {
+      expect.assertions(1);
+      const source = t.signal(Number.NaN);
+      expect(
+        warnings(() => {
+          t.set(source, Number.NaN);
+        }),
+      ).toEqual([
+        [
+          "stage1: set of NaN on a signal that already holds NaN; === counts it as a change, so its readers run again",
+        ],
+      ]);
+    });
+
+    test.if(DEV)("dev: warns once per signal", () => {
+      expect.assertions(1);
+      const source = t.signal(Number.NaN);
+      expect(
+        warnings(() => {
+          t.set(source, Number.NaN);
+          t.set(source, 1);
+          t.set(source, Number.NaN);
+          t.set(source, Number.NaN);
+        }),
+      ).toHaveLength(1);
+    });
+
+    test.if(DEV)("dev: warns for each signal", () => {
+      expect.assertions(1);
+      const sources = [t.signal(Number.NaN), t.signal(Number.NaN)];
+      expect(
+        warnings(() => {
+          for (const source of sources) t.set(source, Number.NaN);
+        }),
+      ).toHaveLength(2);
+    });
+
+    test.if(!DEV)("production: warns nothing", () => {
+      expect.assertions(1);
+      const source = t.signal(Number.NaN);
+      expect(
+        warnings(() => {
+          t.set(source, Number.NaN);
+        }),
+      ).toEqual([]);
+    });
+
+    const ALLOWED: [name: string, before: unknown, value: unknown][] = [
+      ["NaN over a number", 1, Number.NaN],
+      ["a number over NaN", Number.NaN, 1],
+      ["undefined over NaN", Number.NaN, undefined],
+      ["NaN over undefined", undefined, Number.NaN],
+    ];
+    test.each(ALLOWED)("a write of %s warns nothing", (_write, before, value) => {
+      expect.assertions(1);
+      const source = t.signal(before);
+      expect(
+        warnings(() => {
+          t.set(source, value);
+        }),
+      ).toEqual([]);
+    });
+
+    test("a signal made with NaN warns nothing", () => {
+      expect.assertions(1);
+      expect(
+        warnings(() => {
+          t.signal(Number.NaN);
+        }),
+      ).toEqual([]);
     });
   });
 

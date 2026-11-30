@@ -97,7 +97,15 @@
 // The const enums are plain bit flags and numbers:
 // oxlint-disable oxc/bad-bitwise-operator
 
-import { checkCycle, checkReturn, checkRow, report, unwatched, valueName } from "./dev.ts";
+import {
+  checkCycle,
+  checkNaN,
+  checkReturn,
+  checkRow,
+  report,
+  unwatched,
+  valueName,
+} from "./dev.ts";
 
 /**
  * Node kinds and states. Const enums, not consts: once a module has an import
@@ -476,6 +484,7 @@ export const set = <T>(signal: Signal<T>, value: T): void => {
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "set inside a computed");
     checkSignal(s, "set");
+    checkNaN(s, value);
   }
   if (s.v !== value) {
     s.v = value;

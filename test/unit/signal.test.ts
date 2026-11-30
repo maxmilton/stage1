@@ -6365,6 +6365,16 @@ const WRITES: [name: string, write: (s: Signal<number[]>, x: number) => void][] 
 ];
 
 describe("trigger", () => {
+  test("of a signal holding NaN warns nothing", () => {
+    expect.assertions(1);
+    const source = signal(Number.NaN);
+    expect(
+      warnings(() => {
+        trigger(source);
+      }),
+    ).toBe(0);
+  });
+
   describe("direct readers", () => {
     test.each(WRITES)("an effect runs again and sees the new contents (%s)", (_name, write) => {
       expect.assertions(1);

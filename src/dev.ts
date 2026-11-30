@@ -5,9 +5,9 @@
 // picks its names from the characters of all the code it bundles, dead code too.
 //
 // Sections: `report`, which every check reports through, and `valueName`; checkers each tier calls
-// with what is private to it (`checkReturn`, `checkCycle`); the row seam, the full core's warning
-// about what a list's create or update makes (`watchRows`, `checkRow`, `unwatched`); the list guard
-// (`checkItems`, `recheckItems`).
+// with what is private to it (`checkReturn`, `checkCycle`, `checkNaN`); the row seam, the full
+// core's warning about what a list's create or update makes (`watchRows`, `checkRow`, `unwatched`);
+// the list guard (`checkItems`, `recheckItems`).
 // `v` is the full core's field name, generics are named as in ./reconcile.ts, and the row seam keeps
 // its warnings as bits:
 // oxlint-disable id-length no-bitwise
@@ -60,6 +60,23 @@ export const checkReturn = (runner: { v: unknown }): void => {
  */
 export const checkCycle = (count: number, message: string): void => {
   if (count > 1_000_000) report("critical", message);
+};
+
+/** Signals `checkNaN` has warned about. */
+const warned = new WeakSet<object>();
+
+/**
+ * Every tier's `set`: warns, once per signal, of a write of NaN to a signal that holds NaN. ===
+ * counts it as a change, so it runs the readers again (endlessly from a sub that makes it).
+ */
+export const checkNaN = (signal: { readonly v: unknown }, value: unknown): void => {
+  if (Number.isNaN(value) && Number.isNaN(signal.v) && !warned.has(signal)) {
+    warned.add(signal);
+    report(
+      "warn",
+      "set of NaN on a signal that already holds NaN; === counts it as a change, so its readers run again",
+    );
+  }
 };
 
 // ── Row seam ─────────────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@
 // oxlint-disable node/no-process-env
 
 import { heapStats } from "bun:jsc";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type * as Lite from "../../src/lite/signal.ts";
 import {
   batch,
@@ -1484,6 +1484,19 @@ describe("lite signals", () => {
       },
     );
 
+    test.if(DEV)("dev: a NaN self-write loop warns once", () => {
+      expect.assertions(1);
+      using warn = spyOn(console, "warn").mockImplementation(() => {});
+      const source = signal(0);
+      sub(source, (value) => {
+        if (value !== 0) set(source, Number.NaN);
+      });
+      thrownBy(() => {
+        set(source, 1);
+      });
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
     // The skipped sub keeps its old record, so a pass that inherited the entry would call it
     test.if(DEV)(
       "dev: once the bound throws, the pass drains: a write queued before it reaches no later pass",
@@ -1925,6 +1938,13 @@ describe("lite signals", () => {
   // A trigger is a set of a value no sub was called with: tests run per write, `trigger` after an
   // in-place push and the oracle, a set of a copy, against one expected outcome
   describe("trigger", () => {
+    test("of a signal holding NaN warns nothing", () => {
+      expect.assertions(1);
+      using warn = spyOn(console, "warn").mockImplementation(() => {});
+      trigger(signal(Number.NaN));
+      expect(warn).not.toHaveBeenCalled();
+    });
+
     const WRITES: [name: string, write: (s: Signal<number[]>, x: number) => void][] = [
       [
         "trigger",

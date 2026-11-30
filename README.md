@@ -312,11 +312,11 @@ On both lite tiers:
 
 - On `stage1/lite`, each write that changes a signal with a sub while a batch is open or a callback or held first call runs takes a queue entry until it is delivered, so a batch of n such writes holds n entries until its end; the queue keeps its peak capacity. `stage1/ultralite` queues nothing.
 - An endless write loop (a sub writing NaN to its own signal included: NaN never equals the value it was last called with) hangs a `stage1/lite` production build, and a development build throws once one pass made a million calls (so a legitimate pass that large throws too). On `stage1/ultralite` it overflows the stack.
-- Values compare with `===` (NaN counts as changed); sibling order is unspecified.
+- Values compare with `===` (NaN counts as changed, and a development build warns once per signal when NaN is written over NaN); sibling order is unspecified.
 
 ### Mutable data
 
-Writes notify by value: `set` compares with `===`, and a reader runs again only when a value it read is no longer `===` to what it read. An object, array, `Map` or typed array changed in place keeps its identity, so nothing is notified (`set(s, s.v)` does nothing). Change mutable data one of these ways:
+Writes notify by value: `set` compares with `===`, and a reader runs again only when a value it read is no longer `===` to what it read (NaN never is, so writing NaN over NaN runs readers again; a development build warns once per signal). An object, array, `Map` or typed array changed in place keeps its identity, so nothing is notified (`set(s, s.v)` does nothing). Change mutable data one of these ways:
 
 - **A new value** (copy, then change the copy): `set(items, [...items.v, item])`. A list's items must be changed this way: `list` keeps the array it last rendered and diffs the next one against it by identity, so changing that array in place, even before passing a copy, corrupts the next reconcile (rows go missing; a later removal can throw). A development build throws at the list's next call if the array it rendered was changed in place. An item changed in place keeps its row as rendered: `update` runs only for an item that is a new object.
 - **A tick** (recommended for data changed in place): keep the data in a plain variable with a counter signal beside it. Readers read the counter, writers change the data in place and then count up. Use a counter, not a boolean: two flips in one batch end where they started and notify nothing.

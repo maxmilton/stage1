@@ -94,8 +94,9 @@
 // - A scheduler that calls back inside a callback or batch (before returning, say) starts a pass
 //   inside another, against I1: dev builds throw.
 //
-// Values compare with === (NaN counts as changed). Property names are short because minifiers
-// keep them; `v, s, g` sit at the same offsets in signals and nodes.
+// Values compare with === (NaN counts as changed; dev builds warn once per signal of NaN set over
+// NaN). Property names are short because minifiers keep them; `v, s, g` sit at the same offsets in
+// signals and nodes.
 //
 // `=== undefined` and `=== false` / `=== true` tests are deliberate: V8 compiles a strict compare
 // with undefined or a boolean to one pointer compare, where a truthiness test on a module `var`
@@ -109,7 +110,7 @@
 // oxlint-disable unicorn/explicit-length-check
 // oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
-import { checkCycle, report, valueName } from "../dev.ts";
+import { checkCycle, checkNaN, report, valueName } from "../dev.ts";
 // A disposed sub's callback: list apps ship it already
 import { noop } from "../utils.ts";
 
@@ -181,7 +182,10 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * outermost batch ends.
  */
 export const set: <T>(signal: Signal<T>, value: T) => void = ((s: Head, value: unknown): void => {
-  if (process.env.NODE_ENV !== "production") checkSignal(s, "set");
+  if (process.env.NODE_ENV !== "production") {
+    checkSignal(s, "set");
+    checkNaN(s, value);
+  }
   if (s.v !== value) {
     s.v = value;
     if (s.g !== undefined) {
