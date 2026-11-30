@@ -1,5 +1,5 @@
 // No box: the value itself in the key's WeakMap, an explicit undefined stored as a private object.
-// A replace is a WeakMap set; the owner walk is inject's (inlined, over the core's `p` and `s`).
+// A replace is a WeakMap set; the owner walk is inlined's (over the core's `p` and `s`).
 // oxlint-disable id-length prefer-destructuring -- the core's own names and forms
 import { defer, owner } from "stage1/src/signal.ts";
 

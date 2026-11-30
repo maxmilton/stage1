@@ -1,4 +1,4 @@
-// inject's storage, provide and walk, with has() before get(): the get result is read only on a
+// inlined's storage, provide and walk, with has() before get(): the get result is read only on a
 // hit. JSC speculates the type of a WeakMap get result that code reads through (`e.v`); a miss's
 // undefined then exits its FTL code at the call, and its recompiles call WeakMap.prototype.get
 // generically. Tested first, the result is never undefined. One more lookup on a hit.

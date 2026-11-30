@@ -1,4 +1,4 @@
-// Context (context, provide, inject) and ownerOf, the owner walk inject inlines (src/signal.ts). Run in both modes: `bun test`
+// Context (context, provide, inject) and ownerOf, the owner walk inject uses (src/signal.ts). Run in both modes: `bun test`
 // and `NODE_ENV=production bun test` (the dev checks group skips).
 
 import { describe, expect, expectTypeOf, test } from "bun:test";

@@ -1,5 +1,5 @@
 // Flat parallel arrays per key, providing owners and their values: an indexOf per owner climbed,
-// a splice per removal, owners held until disposed. The owner walk is inject's.
+// a splice per removal, owners held until disposed. The owner walk is inlined's.
 // oxlint-disable id-length prefer-destructuring -- the core's own names and forms
 import { defer, owner } from "stage1/src/signal.ts";
 

@@ -1,4 +1,4 @@
-// inject's storage plus a provider count per key: a key no owner provides returns at once (the
+// inlined's storage plus a provider count per key: a key no owner provides returns at once (the
 // empty-key fast path), for an object per key and a count kept by provide and its cleanup.
 // oxlint-disable id-length no-negated-condition prefer-destructuring unicorn/no-negated-condition -- the core's own names and forms
 import { defer, owner } from "stage1/src/signal.ts";

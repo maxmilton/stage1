@@ -4,20 +4,20 @@ What stage1's `context`, `provide` and `inject` (`src/signal.ts`) cost against t
 with them, and against no context at all. `inject` finds the nearest owner that provided a key by
 walking owners: one WeakMap get per owner climbed, plus one step per newer sibling of each (an owner
 reaches its owner through its newer siblings: `ownerOf`, src/signal.ts I3). Columns are
-`variants/*.ts` (variants/README.md has the adapter contract); each differs from `inject` in one
-thing:
+`variants/*.ts` (variants/README.md has the adapter contract). `inlined` differs from `inject` only in
+the walk; the other columns that walk owners inline it too, so compare them with `inlined`:
 
-| column     | design                                                                                     |
-| ---------- | ------------------------------------------------------------------------------------------ |
-| `inject`   | stage1's: a WeakMap per key from owner to a box `{ v }`, the owner walk inlined (the base) |
-| `boxed`    | the same storage, the walk as a call to `ownerOf`                                          |
-| `sentinel` | the value itself, an explicit undefined as a private object: a replace is a WeakMap set    |
-| `unboxed`  | the value itself, undefined told from none by `has()`: two lookups per owner on a miss     |
-| `counted`  | a provider count per key: a key provided nowhere returns at once                           |
-| `map`      | a strong `Map` per key: an owner never disposed stays reachable                            |
-| `indexed`  | one registry for every key: owner → `Map` of key → box, one cleanup per owner              |
-| `arrays`   | parallel arrays per key: an `indexOf` per owner climbed, a `splice` per removal            |
-| `none`     | no context: the floor of the provide and mem groups (its lookup cases are n/a)             |
+| column     | design                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------- |
+| `inject`   | stage1's: a WeakMap per key from owner to a box `{ v }`, the walk `ownerOf` (the base)  |
+| `inlined`  | the same storage, the walk inlined                                                      |
+| `sentinel` | the value itself, an explicit undefined as a private object: a replace is a WeakMap set |
+| `unboxed`  | the value itself, undefined told from none by `has()`: two lookups per owner on a miss  |
+| `counted`  | a provider count per key: a key provided nowhere returns at once                        |
+| `map`      | a strong `Map` per key: an owner never disposed stays reachable                         |
+| `indexed`  | one registry for every key: owner → `Map` of key → box, one cleanup per owner           |
+| `arrays`   | parallel arrays per key: an `indexOf` per owner climbed, a `splice` per removal         |
+| `none`     | no context: the floor of the provide and mem groups (its lookup cases are n/a)          |
 
 ## Groups and cases
 
@@ -47,12 +47,12 @@ calls `prelude.ts`, the lease suite's core state plus a cleanup node and a `with
 
 ```sh
 T=bench/tool/bench.ts
-bun $T run context --mode=smoke                  # inject hasfirst boxed sentinel none
+bun $T run context --mode=smoke                  # inject hasfirst inlined sentinel none
 bun $T plan context --target=geo:2%
 bun $T run context --mode=confirm --rounds=12    # adds inject~aa itself
 bun $T run context inject unboxed counted map indexed arrays --mode=confirm --cases='^(?!mem)'
 bun $T report bench/records/context/<name>.json --base=none --cases   # provider cost over none
-bun $T size context inject hasfirst boxed sentinel unboxed counted map indexed arrays none
+bun $T size context inject hasfirst inlined sentinel unboxed counted map indexed arrays none
 ```
 
 `size` entries (size.ts): `base` (the core's signal, effect and scope exports), `lib` (`context`,
@@ -61,6 +61,9 @@ and `plain` (the same app passing the signal as an argument). Each variant's lib
 above its `// ── adapter ──` line.
 
 ## First runs (2026-11-29)
+
+These ran while `inject` inlined the walk and `boxed` was a column that called `ownerOf`: what they
+call `inject` is now `inlined`, and `boxed` is near today's `inject` (it also calls `owner()`).
 
 A 2-vCPU cloud VM (Xeon @ 2.10 GHz, docker, uid 0) set up as the cloud kit does it: bun 1.4.5 and
 node 26.13.1 at the pins (node from npm), Playwright's pinned Chromium 159.0.8154.6 from Chrome for
@@ -143,6 +146,11 @@ The other designs (context-confirm2; geomean, bun / node / chrome / chrome-magle
 1200 B for `plain` (the signal passed as an argument): context costs +102 B there. `hasfirst`
 +2 B, `boxed` +8 B, `sentinel` +6 B, `unboxed` −1 B, `map` −3 B, `counted`, `indexed`, `arrays`
 +28–29 B (`lib`).
+
+Calling `ownerOf` against inlining it, in `src/signal.ts` itself (2026-11-30, Bun then terser / swc,
+brotli): `lib` +9 / +10 B, an `app` +1 / +7 B (minified +22 B), since an app that does not import
+`ownerOf` then ships it. With `ownerOf` imported too: `lib` −13 / −20 B, `app` −9 / −7 B (minified
+−44 B); all of `stage1`: −10 / −3 B.
 
 Engines older than the tool runs (Chromium in 2016–2019 TVs) are not in it yet (bench/README.md "Not
 in the tool yet"). An earlier harness ran Node 6, 8 and 10 (V8 5.1, 6.2, 6.8): on V8 6.2 and 6.8 inject's

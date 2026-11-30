@@ -947,12 +947,12 @@ export const scheduledSub = <T>(
 
 // ── Context ──────────────────────────────────────────────────────────────────
 // A value found by ownership position rather than passed down: `provide` registers it on the
-// current owner, `inject` returns the one of the nearest owner, from the current one up (ownerOf's
-// walk, inlined: interpreters pay for the call). Not reactive: inject subscribes nothing, and a
-// provide reaches only later injects (provide a signal for a value that changes). A key is a
-// WeakMap from owner to a box `{ v }`: an explicit undefined shadows, and a replace (a sub's later
-// call) is a field write that adds no cleanup. The first provide on an owner defers the delete: an
-// effect's before its re-run, a scope's or sub's at disposal. Weak: a key keeps no owner alive.
+// current owner, `inject` returns the one of the nearest owner, from the current one up
+// (`ownerOf`). Not reactive: inject subscribes nothing, and a provide reaches only later injects
+// (provide a signal for a value that changes). A key is a WeakMap from owner to a box `{ v }`: an
+// explicit undefined shadows, and a replace (a sub's later call) is a field write that adds no
+// cleanup. The first provide on an owner defers the delete: an effect's before its re-run, a
+// scope's or sub's at disposal. Weak: a key keeps no owner alive.
 
 /** A context key: `provide` registers a `T` by it, `inject` finds one. */
 export interface Context<T> {
@@ -1000,12 +1000,13 @@ export const inject = <T>(key: Context<T>): T | undefined => {
     report("critical", "inject inside a computed");
   }
   const m = key as unknown as Registry;
-  for (let n = owner; n !== undefined;) {
+  for (
+    let n = owner;
+    n !== undefined;
+    n = ownerOf(n as unknown as Effect) as unknown as Node | undefined
+  ) {
     const e = m.get(n);
     if (e !== undefined) return e.v as T;
-    let p = n.p;
-    while (p !== undefined && p.s !== n) p = (n = p).p;
-    n = p;
   }
   return undefined;
 };

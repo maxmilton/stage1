@@ -1,5 +1,5 @@
 // Owner-indexed: one registry for every key, from owner to a Map from key to box, with one cleanup
-// per providing owner whatever its keys. A key is a plain object; the owner walk is inject's.
+// per providing owner whatever its keys. A key is a plain object; the owner walk is inlined's.
 // oxlint-disable id-length prefer-destructuring -- the core's own names and forms
 import { defer, owner } from "stage1/src/signal.ts";
 

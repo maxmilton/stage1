@@ -1,5 +1,5 @@
 // No box and no sentinel: the value itself, an explicit undefined told from none by a has(), so a
-// miss costs two lookups per owner. The owner walk is inject's.
+// miss costs two lookups per owner. The owner walk is inlined's.
 // oxlint-disable id-length prefer-destructuring -- the core's own names and forms
 import { defer, owner } from "stage1/src/signal.ts";
 

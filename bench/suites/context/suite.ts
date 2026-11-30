@@ -1,6 +1,6 @@
 // The context suite: what stage1's context, provide and inject (src/signal.ts) cost against the
 // designs weighed with them. Columns are variants/*.ts (variants/README.md): `inject` (stage1's,
-// the base), `hasfirst` (has() before get()), `boxed` (the owner walk as a call to ownerOf), storage
+// the base), `hasfirst` (has() before get()), `inlined` (the owner walk inlined), storage
 // alternatives (`sentinel`,
 // `unboxed`, `counted`, `map`, `indexed`, `arrays`) and `none` (no context: the floor of the provide
 // and mem groups). Every src/ import resolves into this tree, or into --root. Every bundle first
@@ -33,7 +33,7 @@ const entry = (variant: string, _loaded: unknown, group: string, cases: string, 
 export const suite: Suite = {
   name: "context",
   groups: Object.fromEntries(Object.entries(GROUPS).map(([group, { cases }]) => [group, cases])),
-  defaults: { columns: ["inject", "hasfirst", "boxed", "sentinel", "none"] },
+  defaults: { columns: ["inject", "hasfirst", "inlined", "sentinel", "none"] },
   picks: [
     ["parent", "parent"],
     ["up8", "up8"],
