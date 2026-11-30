@@ -14,7 +14,7 @@
 //   no node holds it (unless a RangeError cut a trigger short), so the next check sees a change. A
 //   run that reads a source again after its stamp was voided (I4) links it again, so every value
 //   the run read has a link. A node is current when every link's `v` is its dep's current `v`
-//   (deps validated first). A computed's throw is a new `v` each time (a box of the error, X).
+//   (deps validated first). A computed's throw is a new `v` each time (a box of the error, F.X).
 // - I3 Runners (effects, subs, scopes, cleanup nodes) keep their children in `s`, newest first. A
 //   child's `n` is its older sibling and `p` its newer one, or its owner if it is the newest.
 //   Effects, subs and scopes keep in `o` their climb target: the nearest effect or sub above them.
@@ -49,8 +49,8 @@
 //   effect() and sub() do. Its other runs are checks: a check calls no fn, gives back the last live
 //   run's cursor (I5: `trim` keeps every dep, and the links keep the values that run read, I2) and
 //   its cleanup, and asks the scheduler once. The callback validates it again and starts a flush
-//   with it only if a value still differs. An effect is E|S between live runs (a check keeps its
-//   children and cleanup) and E during them (its teardown, and writes that reach it, as I6).
+//   with it only if a value still differs. An effect is F.E|F.S between live runs (a check keeps
+//   its children and cleanup) and F.E during them (its teardown, and writes that reach it, as I6).
 //
 // Unspecified (what this core does, not a promise):
 // - Sibling order: creation order (the stack drain). Several errors in one flush: the last one
@@ -114,10 +114,10 @@ import {
  * (./dev.ts), Bun keeps its top-level consts as vars but still inlines enum members (dist.test.ts).
  */
 const enum F {
-  L = 0, // signal: no bits; test kinds with !(f & (C | E | S))
+  L = 0, // signal: no bits; test kinds with !(f & (F.C | F.E | F.S))
   C = 1, // computed
   E = 2, // effect: a runner that tracks its reads and re-runs when they change
-  S = 4, // keeps its children until disposed: scope (a fn), cleanup node (none); with E, a sub
+  S = 4, // keeps its children until disposed: scope (a fn), cleanup node (none); with F.E, a sub
   M = 8, // marked: a dep may have changed since the last run or evaluation
   D = 16, // disposed
   X = 32, // computed: its getter threw; `v` is a box `{ v }` of the error
@@ -144,7 +144,7 @@ interface Link {
 
 class Node {
   declare f: F; // bit flags
-  declare v: unknown; // signal/computed: value (or error, X); runner: its cleanup; running: cursor (I5)
+  declare v: unknown; // signal/computed: value (or error, F.X); runner: its cleanup; running: cursor (I5)
   declare g: (() => unknown) | undefined; // computed getter; effect/sub fn; scope fn (body only)
   declare d: Link | undefined; // deps, in read order
   declare s: Link | Node | undefined; // signal/computed: subscriber links; runner: children
@@ -215,8 +215,8 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
     if (o !== undefined && o.f & F.D && calling === 0 && g !== undefined) {
       report("critical", "effect, sub, computed, or scope under a disposed owner");
     }
-    // Unscoped: made straight under a re-running wiring (an effect or sub), and not a scope (S with
-    // a fn; a sub, E|S, and a cleanup node, S with none, are not)
+    // Unscoped: made straight under a re-running wiring (an effect or sub), and not a scope (F.S
+    // with a fn; a sub, F.E|F.S, and a cleanup node, F.S with none, are not)
     checkRow(o, o !== undefined && (o.f & F.E) !== 0 && (f !== F.S || g === undefined));
   }
   const n = new Node(f, g, v, o);
@@ -284,7 +284,8 @@ export const effect = (fn: () => void | (() => void)): Effect =>
  * Calls `fn(value)` untracked now and after each change of `source` (a signal, or a computed read
  * as `get` reads it); a write to it during `fn` calls `fn` again after it returns, until the value
  * is stable. What `fn` creates belongs to the sub, across calls, until the sub is disposed. A sub
- * is an effect that keeps its children (E|S) and stays marked after its own writes (I6, `repair`).
+ * is an effect that keeps its children (F.E|F.S) and stays marked after its own writes (I6,
+ * `repair`).
  */
 export const sub = <T>(source: Signal<T> | Computed<T>, fn: (value: T) => void): Effect =>
   start(
@@ -400,7 +401,7 @@ const refresh = (c: Node): void => {
 };
 
 /**
- * Evaluates computed `c` as a run of its own (I4), boxing a throw (X): a new box each time, so a
+ * Evaluates computed `c` as a run of its own (I4), boxing a throw (F.X): a new box each time, so a
  * throw is a change even from a return, or a throw, of the same value (I2). Then trims its deps.
  */
 const recompute = (c: Node): void => {
@@ -591,8 +592,8 @@ const climb = (e: Node): Node => {
 /**
  * Re-runs effect or sub `e` from a flush, as its tracker and owner (I7: nothing to give back; its
  * teardown's cleanups run as its own too): its teardown, if it has children or a cleanup (a sub
- * keeps them: its S is tested only then), then its fn, tracked; then drops the deps it did not read
- * again.
+ * keeps them: its F.S is tested only then), then its fn, tracked; then drops the deps it did not
+ * read again.
  */
 const run = (e: Node): void => {
   // Dev builds: an endless write loop throws (the bound is far above any loop that settles); the
@@ -625,7 +626,7 @@ const run = (e: Node): void => {
 
 /**
  * A write during runner `e`'s run reached it (I6): validates its marked deps and unmarks an effect
- * (its queue entry does nothing). A sub (S) stays marked: its entry calls fn again if the value
+ * (its queue entry does nothing). A sub (F.S) stays marked: its entry calls fn again if the value
  * moved.
  */
 const repair = (e: Node): void => {
@@ -671,7 +672,7 @@ const kill = (n: Node): void => {
   drop(n.d);
   n.d = undefined;
   if (!(n.f & F.C)) {
-    // A runner lets its fn go; a computed keeps its getter (D marks it dead): V8 recompiles the
+    // A runner lets its fn go; a computed keeps its getter (F.D marks it dead): V8 recompiles the
     // getters of computeds whose `g` was written after creation
     n.g = undefined;
     reset(n);
