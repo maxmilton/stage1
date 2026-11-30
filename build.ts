@@ -38,7 +38,7 @@ await Bun.build({
   target: "browser",
   allowUnresolved: [],
   env: "disable",
-  define: { "Node.ELEMENT_NODE": "1" },
+  define: { "Node.ELEMENT_NODE": "1", "process.env.NODE_ENV": '"production"' },
   minify: true,
   sourcemap: "linked",
 });

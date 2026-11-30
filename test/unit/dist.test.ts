@@ -114,6 +114,52 @@ describe.each([
   });
 });
 
+// Symbol descriptions are for debugging only; production code has no use for their bytes.
+describe("symbols", () => {
+  /** Distinct symbol-creating calls in built code, arguments included. */
+  const symbolCalls = (code: string) =>
+    new Set(Array.from(code.matchAll(/\bSymbol(?:\.for)?\([^)]*\)/gu), ([call]) => call));
+
+  test.each(["standalone.js", "standalone.mjs", "legacy/index.js"])(
+    "dist/%s has only unnamed symbols",
+    async (filename) => {
+      expect.assertions(1);
+      const code = await Bun.file(`dist/${filename}`).text();
+      expect(symbolCalls(code)).toEqual(new Set(["Symbol()"]));
+    },
+  );
+
+  // stage1/standalone also ships as source, under the "bun" condition.
+  describe.each([
+    "src/index.ts",
+    "src/lite/index.ts",
+    "src/ultralite/index.ts",
+    "src/standalone/index.ts",
+  ])("%s", (entry) => {
+    const bundle = async (nodeEnv: string) => {
+      const result = await Bun.build({
+        entrypoints: [entry],
+        target: "browser",
+        minify: true,
+        define: { "process.env.NODE_ENV": JSON.stringify(nodeEnv) },
+      });
+      return result.outputs[0].text();
+    };
+
+    test("a production build has only unnamed symbols", async () => {
+      expect.assertions(1);
+      expect(symbolCalls(await bundle("production"))).toEqual(new Set(["Symbol()"]));
+    });
+
+    test("a development build has only named symbols", async () => {
+      expect.assertions(2);
+      const calls = [...symbolCalls(await bundle("development"))];
+      expect(calls).not.toBeEmpty();
+      expect(calls).not.toContain("Symbol()");
+    });
+  });
+});
+
 // An app's bundle holds only what it imports: the same bytes through an entry as from the module
 // that defines the imports. Fails if package.json's "sideEffects": false goes (other modules' top-level
 // code then rides along).
