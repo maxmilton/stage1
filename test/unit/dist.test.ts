@@ -76,11 +76,11 @@ describe("dist files", () => {
 // stage1, stage1/lite and stage1/ultralite ship as source; the app's Bun build decides whether the
 // dev checks stay.
 describe.each([
-  // Measured 8028 B (Bun 1.4.5)
+  // Measured 8416 B (Bun 1.4.5)
   ["src/index.ts", 7000, 9000],
-  // Measured 4196 B (Bun 1.4.5)
+  // Measured 4577 B (Bun 1.4.5)
   ["src/lite/index.ts", 3000, 5000],
-  // Measured 3230 B (Bun 1.4.5)
+  // Measured 3084 B (Bun 1.4.5)
   ["src/ultralite/index.ts", 2500, 3500],
 ])("%s", (entry, minBytes, maxBytes) => {
   // Explicit define: without one, Bun.build substitutes the test process's NODE_ENV.

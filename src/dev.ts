@@ -5,9 +5,9 @@
 // picks its names from the characters of all the code it bundles, dead code too.
 //
 // Sections: `report`, which every check reports through, and `valueName`; checkers each tier calls
-// with what is private to it (`checkReturn`, `checkCycle`, `checkNaN`); the row seam, the full
-// core's warning about what a list's create or update makes (`watchRows`, `checkRow`, `unwatched`);
-// the list guard (`checkItems`, `recheckItems`).
+// with what is private to it (`checkReturn`, `checkCycle`, `checkNaN`), and the events' (`checkClick`);
+// the row seam, the full core's warning about what a list's create or update makes (`watchRows`,
+// `checkRow`, `unwatched`); the list guard (`checkItems`, `recheckItems`).
 // `v` is the full core's field name, generics are named as in ./reconcile.ts, and the row seam keeps
 // its warnings as bits:
 // oxlint-disable id-length no-bitwise
@@ -77,6 +77,25 @@ export const checkNaN = (signal: { readonly v: unknown }, value: unknown): void 
       "set of NaN on a signal that already holds NaN; === counts it as a change, so its readers run again",
     );
   }
+};
+
+/** The element whose handler `handleClick` last called for an event, and the target listened on. */
+const clicked = new WeakMap<Event, { node: Node; at: EventTarget | null }>();
+
+/**
+ * `handleClick`: warns when an event reaches the same element's handler from a listener on another
+ * target. Not from one on the same target: that cannot be told from dispatching the event again.
+ */
+export const checkClick = (event: Event, node: Node): void => {
+  const at = event.currentTarget;
+  const last = clicked.get(event);
+  if (last?.node === node && last.at !== at) {
+    report(
+      "warn",
+      "handleClick called the same handler twice for one click: it listens on two of the click's ancestors",
+    );
+  }
+  clicked.set(event, { node, at });
 };
 
 // ── Row seam ─────────────────────────────────────────────────────────────────

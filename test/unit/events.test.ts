@@ -1,15 +1,34 @@
-import { afterEach, describe, expect, expectTypeOf, mock, onTestFinished, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  expectTypeOf,
+  mock,
+  onTestFinished,
+  spyOn,
+  test,
+} from "bun:test";
 import { cleanup, render } from "@maxmilton/test-utils/dom";
 import { lease } from "../../src/composables/lease.ts";
-import {
-  handleClick,
-  listen,
-  ONCLICK,
-  removeSyntheticClick,
-  setupSyntheticClick,
-} from "../../src/events.ts";
+import { handleClick, listen, ONCLICK } from "../../src/events.ts";
 import type { h } from "../../src/runtime.ts";
-import { defer, dispose, effect, get, scope, set, signal } from "../../src/signal.ts";
+import {
+  context,
+  defer,
+  dispose,
+  effect,
+  get,
+  inject,
+  owner,
+  provide,
+  scope,
+  set,
+  signal,
+  within,
+} from "../../src/signal.ts";
+
+// oxlint-disable-next-line node/no-process-env
+const DEV = process.env.NODE_ENV !== "production";
 
 declare global {
   interface HTMLElement {
@@ -93,6 +112,20 @@ describe("handleClick", () => {
       expect(handler).toHaveBeenCalledWith(event);
     });
 
+    test("calls the handler with its element as this", () => {
+      expect.assertions(1);
+      const button = document.createElement("button");
+      const icon = button.appendChild(document.createElement("i"));
+      let self: unknown;
+      button[ONCLICK] = function handler() {
+        // oxlint-disable-next-line typescript/no-this-alias unicorn/no-this-assignment
+        self = this;
+      };
+      render(button);
+      handleClick({ target: icon } as unknown as Event);
+      expect(self).toBe(button);
+    });
+
     test("calls only the nearest handler", () => {
       expect.assertions(2);
       const outer = document.createElement("div");
@@ -120,244 +153,465 @@ describe("handleClick", () => {
   });
 });
 
-describe("setupSyntheticClick", () => {
-  test("types", () => {
-    expect.assertions(0);
-    expectTypeOf(setupSyntheticClick).not.toBeAny();
-    expectTypeOf(setupSyntheticClick).toBeFunction();
-    expectTypeOf(setupSyntheticClick).parameters.toEqualTypeOf<[]>();
-    expectTypeOf(setupSyntheticClick).returns.not.toBeAny();
-    expectTypeOf(setupSyntheticClick).returns.toBeVoid();
-    expectTypeOf(setupSyntheticClick).returns.not.toBeUndefined();
+// Serial: renders into the shared document.body and listens on the document.
+describe.serial("handleClick on the document", () => {
+  afterEach(cleanup);
+
+  /** Listens until the test ends, whatever its outcome. */
+  const start = (): void => {
+    document.onclick = handleClick;
+    onTestFinished(() => {
+      document.onclick = null;
+    });
+  };
+
+  test("calls the handler of an element on its click()", () => {
+    expect.assertions(1);
+    const button = document.createElement("button");
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    render(button);
+    start();
+    button.click();
+    button.click();
+    button.click();
+    expect(handler).toHaveBeenCalledTimes(3);
   });
 
-  test("is a function", () => {
+  test("calls the handler each time one event is dispatched", () => {
+    expect.assertions(1);
+    const button = document.createElement("button");
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    render(button);
+    start();
+    const event = new window.MouseEvent("click", {
+      view: window,
+      bubbles: true,
+      cancelable: true,
+    });
+    button.dispatchEvent(event);
+    button.dispatchEvent(event);
+    button.dispatchEvent(event);
+    expect(handler).toHaveBeenCalledTimes(3);
+  });
+
+  test("calls the handler of a distant ancestor of the target", () => {
+    expect.assertions(1);
+    const button = document.createElement("button");
+    const div = document.createElement("div");
+    const span = document.createElement("span");
+    const img = document.createElement("img");
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    button.appendChild(div);
+    div.appendChild(span);
+    span.appendChild(img);
+    render(button);
+    start();
+    img.click();
+    img.click();
+    img.click();
+    expect(handler).toHaveBeenCalledTimes(3);
+  });
+
+  test("calls the document body's handler", () => {
+    expect.assertions(1);
+    const button = document.createElement("button");
+    const handler = mock(() => {});
+    document.body[ONCLICK] = handler;
+    onTestFinished(() => {
+      // oxlint-disable-next-line typescript/no-dynamic-delete
+      delete document.body[ONCLICK];
+    });
+    render(button);
+    start();
+    button.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  test("calls no handler above the one it called", () => {
+    expect.assertions(1);
+    const div1 = document.createElement("div");
+    const div2 = document.createElement("div");
+    const handler = mock(() => {});
+    div1[ONCLICK] = handler;
+    div2[ONCLICK] = handler;
+    div1.appendChild(div2);
+    render(div1);
+    start();
+    div2.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  test("does not call the handlers of the target's siblings", () => {
     expect.assertions(2);
-    expect(setupSyntheticClick).toBeFunction();
-    expect(setupSyntheticClick).not.toBeClass();
+    const div = document.createElement("div");
+    const previous = div.appendChild(document.createElement("button"));
+    const target = div.appendChild(document.createElement("button"));
+    const next = div.appendChild(document.createElement("button"));
+    const previousHandler = mock(() => {});
+    const nextHandler = mock(() => {});
+    previous[ONCLICK] = previousHandler;
+    next[ONCLICK] = nextHandler;
+    render(div);
+    start();
+    target.click();
+    expect(previousHandler).not.toHaveBeenCalled();
+    expect(nextHandler).not.toHaveBeenCalled();
   });
 
-  test("expects 0 parameters", () => {
+  test("without a listener, calls no handler", () => {
     expect.assertions(1);
-    expect(setupSyntheticClick).toHaveParameters(0, 0);
+    const button = document.createElement("button");
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    render(button);
+    button.click();
+    expect(handler).not.toHaveBeenCalled();
   });
 
-  // Serial: adds a listener to the shared document.
-  test.serial("returns undefined", () => {
-    expect.assertions(1);
-    onTestFinished(removeSyntheticClick);
-    // oxlint-disable-next-line typescript/no-confusing-void-expression
-    expect(setupSyntheticClick()).toBeUndefined();
-  });
-
-  // Serial: renders into the shared document.body and adds a document listener.
-  describe.serial("in DOM", () => {
-    afterEach(cleanup);
-
-    test("calls synthetic click event handler on element.click()", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const handler = mock(() => {});
-      button[ONCLICK] = handler;
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      button.click();
-      button.click();
-      button.click();
-      expect(handler).toHaveBeenCalledTimes(3);
-    });
-
-    test("calls synthetic click event handler on a dispatched click event", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const handler = mock(() => {});
-      button[ONCLICK] = handler;
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      const event = new window.MouseEvent("click", {
-        view: window,
-        bubbles: true,
-        cancelable: true,
-      });
-      button.dispatchEvent(event);
-      button.dispatchEvent(event);
-      button.dispatchEvent(event);
-      expect(handler).toHaveBeenCalledTimes(3);
-    });
-
-    test("does not call synthetic event click handler on non-click event", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const handler = mock(() => {});
-      button[ONCLICK] = handler;
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      // Bubbles so it reaches the document listener; a non-bubbling event would pass vacuously.
-      button.dispatchEvent(new window.Event("mouseover", { bubbles: true }));
-      expect(handler).not.toHaveBeenCalled();
-    });
-
-    test("propagates click event from deeply nested element", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const div = document.createElement("div");
-      const span = document.createElement("span");
-      const img = document.createElement("img");
-      const handler = mock(() => {});
-      button[ONCLICK] = handler;
-      button.appendChild(div);
-      div.appendChild(span);
-      span.appendChild(img);
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      img.click();
-      img.click();
-      img.click();
-      expect(handler).toHaveBeenCalledTimes(3);
-    });
-
-    test("propagates up to document body", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const handler = mock(() => {});
-      document.body[ONCLICK] = handler;
-      onTestFinished(() => {
-        // oxlint-disable-next-line typescript/no-dynamic-delete
-        delete document.body[ONCLICK];
-      });
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      button.click();
-      expect(handler).toHaveBeenCalledTimes(1);
-    });
-
-    test("no longer propagates click event once handled", () => {
-      expect.assertions(1);
-      const div1 = document.createElement("div");
-      const div2 = document.createElement("div");
-      const handler = mock(() => {});
-      div1[ONCLICK] = handler;
-      div2[ONCLICK] = handler;
-      div1.appendChild(div2);
-      render(div1);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      div2.click();
-      expect(handler).toHaveBeenCalledTimes(1);
-    });
-
-    test("does not call handler if synthetic event is not setup", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const handler = mock(() => {});
-      button[ONCLICK] = handler;
-      render(button);
-      button.click();
-      expect(handler).not.toHaveBeenCalled();
-    });
-
-    test("does not call handler if event originates from another DOM tree branch", () => {
-      expect.assertions(2);
-      const div = document.createElement("div");
-      const button1 = document.createElement("button");
-      const button2 = document.createElement("button");
-      const handler1 = mock(() => {});
-      const handler2 = mock(() => {});
-      button1[ONCLICK] = handler1;
-      button2[ONCLICK] = handler2;
-      render(div);
-      div.appendChild(button1);
-      div.appendChild(button2);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      button1.click();
-      expect(handler1).toHaveBeenCalledTimes(1);
-      expect(handler2).not.toHaveBeenCalled();
-    });
-
-    test("only registers synthetic click handler once", () => {
-      expect.assertions(1);
-      const button = document.createElement("button");
-      const handler = mock(() => {});
-      button[ONCLICK] = handler;
-      render(button);
-      setupSyntheticClick();
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      button.click();
-      expect(handler).toHaveBeenCalledTimes(1);
-    });
+  test("through listen, calls the handler until its cleanup", () => {
+    expect.assertions(2);
+    const button = document.createElement("button");
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    render(button);
+    // oxlint-disable-next-line typescript/strict-void-return
+    const off = listen(document, "click", handleClick);
+    onTestFinished(off);
+    button.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+    off();
+    button.click();
+    button.click();
+    button.click();
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 });
 
-describe("removeSyntheticClick", () => {
-  test("types", () => {
-    expect.assertions(0);
-    expectTypeOf(removeSyntheticClick).not.toBeAny();
-    expectTypeOf(removeSyntheticClick).toBeFunction();
-    expectTypeOf(removeSyntheticClick).parameters.toEqualTypeOf<[]>();
-    expectTypeOf(removeSyntheticClick).returns.not.toBeAny();
-    expectTypeOf(removeSyntheticClick).returns.toBeVoid();
-    expectTypeOf(removeSyntheticClick).returns.not.toBeUndefined();
-  });
+// One listener on a component's own element, instead of the document's. What only a browser shows
+// (shadow roots, default actions) is in test/e2e/browser-events.spec.ts.
+// Serial: renders into the shared document.body.
+describe.serial("handleClick on a root", () => {
+  afterEach(cleanup);
 
-  test("is a function", () => {
-    expect.assertions(2);
-    expect(removeSyntheticClick).toBeFunction();
-    expect(removeSyntheticClick).not.toBeClass();
-  });
+  /** `outer > inner > button > icon`, rendered. */
+  const tree = () => {
+    const outer = document.createElement("div");
+    const inner = outer.appendChild(document.createElement("div"));
+    const button = inner.appendChild(document.createElement("button"));
+    const icon = button.appendChild(document.createElement("i"));
+    render(outer);
+    return { outer, inner, button, icon };
+  };
 
-  test("expects 0 parameters", () => {
+  /** What `fn` logs through console.warn. */
+  const warnings = (fn: () => void): unknown[][] => {
+    using warn = spyOn(console, "warn").mockImplementation(() => {});
+    fn();
+    return warn.mock.calls;
+  };
+
+  test("as its onclick, calls a handler inside it", () => {
     expect.assertions(1);
-    expect(removeSyntheticClick).toHaveParameters(0, 0);
+    const { outer, button, icon } = tree();
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    outer.onclick = handleClick;
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  // Serial: removes a listener from the shared document.
-  test.serial("returns undefined", () => {
+  test("through listen, calls a handler inside it", () => {
     expect.assertions(1);
-    // oxlint-disable-next-line typescript/no-confusing-void-expression
-    expect(removeSyntheticClick()).toBeUndefined();
+    const { outer, button, icon } = tree();
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    // oxlint-disable-next-line typescript/strict-void-return
+    listen(outer, "click", handleClick);
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
   });
 
-  // Serial: renders into the shared document.body and adds a document listener.
-  // Cleanup also calls removeSyntheticClick() so a failed assertion can't leak the listener.
-  describe.serial("in DOM", () => {
-    afterEach(cleanup);
+  test("calls the root's own handler", () => {
+    expect.assertions(1);
+    const { outer, icon } = tree();
+    const handler = mock(() => {});
+    outer[ONCLICK] = handler;
+    outer.onclick = handleClick;
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
 
-    test("does not call synthetic click handler after removal", () => {
-      expect.assertions(2);
-      const button = document.createElement("button");
+  test("does not hear a click outside it", () => {
+    expect.assertions(1);
+    const { outer } = tree();
+    const other = document.createElement("button");
+    const handler = mock(() => {});
+    other[ONCLICK] = handler;
+    render(other);
+    outer.onclick = handleClick;
+    other.click();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test("hears a click in a detached tree", () => {
+    expect.assertions(1);
+    const { outer, button, icon } = tree();
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    outer.onclick = handleClick;
+    outer.remove();
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  test("calls the handler of an element moved into it", () => {
+    expect.assertions(1);
+    const { inner, button, icon } = tree();
+    const other = document.createElement("div");
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    inner.onclick = handleClick;
+    other.onclick = handleClick;
+    render(other);
+    other.appendChild(button);
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with owners", () => {
+    test("deferred, its elements are inert once the owner is disposed", () => {
+      expect.assertions(1);
+      const { outer, button, icon } = tree();
       const handler = mock(() => {});
       button[ONCLICK] = handler;
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      button.click();
-      expect(handler).toHaveBeenCalledTimes(1);
-      removeSyntheticClick();
-      button.click();
-      button.click();
-      button.click();
+      const app = scope(() => {
+        // oxlint-disable-next-line typescript/strict-void-return
+        defer(listen(outer, "click", handleClick));
+      });
+      icon.click();
+      dispose(app);
+      icon.click();
       expect(handler).toHaveBeenCalledTimes(1);
     });
 
-    test("is safe to call more than once", () => {
+    test("within an owner, a handler runs as that owner", () => {
+      expect.assertions(2);
+      const { outer, button, icon } = tree();
+      const key = context<string>();
+      let seen: unknown[] = [];
+      button[ONCLICK] = () => {
+        seen = [inject(key), owner()];
+      };
+      const app = scope(() => {
+        // oxlint-disable-next-line typescript/no-non-null-assertion
+        const self = owner()!;
+        provide(key, "provided");
+        outer.onclick = (event) => within(self, () => handleClick(event));
+      });
+      icon.click();
+      expect(seen[0]).toBe("provided");
+      expect(seen[1]).toBe(app);
+    });
+
+    test("within an owner, a handler's effects are disposed with it", () => {
       expect.assertions(1);
-      const button = document.createElement("button");
+      const { outer, button, icon } = tree();
+      const value = signal(0);
+      const seen: number[] = [];
+      button[ONCLICK] = () => {
+        effect(() => {
+          seen.push(get(value));
+        });
+      };
+      const app = scope(() => {
+        // oxlint-disable-next-line typescript/no-non-null-assertion
+        const self = owner()!;
+        outer.onclick = (event) => within(self, () => handleClick(event));
+      });
+      icon.click();
+      dispose(app);
+      set(value, 1);
+      expect(seen).toEqual([0]);
+    });
+
+    test("within a disposed owner, calls no handler", () => {
+      expect.assertions(1);
+      const { outer, button, icon } = tree();
       const handler = mock(() => {});
       button[ONCLICK] = handler;
-      render(button);
-      setupSyntheticClick();
-      onTestFinished(removeSyntheticClick);
-      removeSyntheticClick();
-      removeSyntheticClick();
-      button.click();
+      const app = scope(() => {
+        // oxlint-disable-next-line typescript/no-non-null-assertion
+        const self = owner()!;
+        outer.onclick = (event) => within(self, () => handleClick(event));
+      });
+      dispose(app);
+      icon.click();
       expect(handler).not.toHaveBeenCalled();
+    });
+
+    test("leased, roots inside roots call a handler once", () => {
+      expect.assertions(1);
+      const { button, icon } = tree();
+      const handler = mock(() => {});
+      button[ONCLICK] = handler;
+      // oxlint-disable-next-line typescript/strict-void-return
+      const clicks = lease(() => listen(document, "click", handleClick));
+      const root = scope(() => {
+        defer(clicks());
+        scope(() => {
+          defer(clicks());
+        });
+      });
+      onTestFinished(() => {
+        dispose(root);
+      });
+      icon.click();
+      expect(handler).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test("accepted tradeoff: a click with no handler in the root reaches one above it", () => {
+    expect.assertions(1);
+    const { outer, inner, icon } = tree();
+    const handler = mock(() => {});
+    outer[ONCLICK] = handler;
+    inner.onclick = handleClick;
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  test("accepted tradeoff: listening on two of a click's ancestors calls a handler twice", () => {
+    expect.assertions(1);
+    const { outer, inner, button, icon } = tree();
+    const handler = mock(() => {});
+    button[ONCLICK] = handler;
+    inner.onclick = handleClick;
+    outer.onclick = handleClick;
+    warnings(() => {
+      icon.click();
+    });
+    expect(handler).toHaveBeenCalledTimes(2);
+  });
+
+  test("a handler that stops propagation is called once in a root inside a root", () => {
+    expect.assertions(1);
+    const { outer, inner, button, icon } = tree();
+    const handler = mock((event: Event) => {
+      event.stopPropagation();
+    });
+    button[ONCLICK] = handler;
+    inner.onclick = handleClick;
+    outer.onclick = handleClick;
+    icon.click();
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the same handler called twice for one click", () => {
+    const TWICE = [
+      "stage1: handleClick called the same handler twice for one click: it listens on two of the click's ancestors",
+    ];
+
+    test.if(DEV)("dev: warns for a root inside a root", () => {
+      expect.assertions(1);
+      const { outer, inner, button, icon } = tree();
+      button[ONCLICK] = () => {};
+      inner.onclick = handleClick;
+      outer.onclick = handleClick;
+      expect(
+        warnings(() => {
+          icon.click();
+        }),
+      ).toEqual([TWICE]);
+    });
+
+    test.if(DEV)("dev: warns for a root in a listening document", () => {
+      expect.assertions(1);
+      const { outer, button, icon } = tree();
+      button[ONCLICK] = () => {};
+      outer.onclick = handleClick;
+      document.onclick = handleClick;
+      onTestFinished(() => {
+        document.onclick = null;
+      });
+      expect(
+        warnings(() => {
+          icon.click();
+        }),
+      ).toEqual([TWICE]);
+    });
+
+    test.if(DEV)("dev: warns for a handler above a root that has none", () => {
+      expect.assertions(1);
+      const { outer, inner, icon } = tree();
+      outer[ONCLICK] = () => {};
+      inner.onclick = handleClick;
+      outer.onclick = handleClick;
+      expect(
+        warnings(() => {
+          icon.click();
+        }),
+      ).toEqual([TWICE]);
+    });
+
+    test("does not warn for two clicks", () => {
+      expect.assertions(1);
+      const { outer, button, icon } = tree();
+      button[ONCLICK] = () => {};
+      outer.onclick = handleClick;
+      expect(
+        warnings(() => {
+          icon.click();
+          icon.click();
+        }),
+      ).toBeEmpty();
+    });
+
+    test("does not warn for one event dispatched twice", () => {
+      expect.assertions(1);
+      const { outer, button, icon } = tree();
+      const event = new window.MouseEvent("click", { bubbles: true });
+      button[ONCLICK] = () => {};
+      outer.onclick = handleClick;
+      expect(
+        warnings(() => {
+          icon.dispatchEvent(event);
+          icon.dispatchEvent(event);
+        }),
+      ).toBeEmpty();
+    });
+
+    test("does not warn for two elements' handlers, one per listener", () => {
+      expect.assertions(1);
+      const { outer, inner, button, icon } = tree();
+      button[ONCLICK] = () => {
+        // Found by the inner listener only
+        // oxlint-disable-next-line typescript/no-dynamic-delete
+        delete button[ONCLICK];
+      };
+      outer[ONCLICK] = () => {};
+      inner.onclick = handleClick;
+      outer.onclick = handleClick;
+      expect(
+        warnings(() => {
+          icon.click();
+        }),
+      ).toBeEmpty();
+    });
+
+    test.if(!DEV)("production: does not warn", () => {
+      expect.assertions(1);
+      const { outer, inner, button, icon } = tree();
+      button[ONCLICK] = () => {};
+      inner.onclick = handleClick;
+      outer.onclick = handleClick;
+      expect(
+        warnings(() => {
+          icon.click();
+        }),
+      ).toBeEmpty();
     });
   });
 });

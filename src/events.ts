@@ -1,34 +1,40 @@
+import { checkClick } from "./dev.ts";
+
 export const ONCLICK: unique symbol = // oxlint-disable-next-line node/no-process-env
   (process.env.NODE_ENV === "production" ? Symbol() : Symbol("ONCLICK")) as never;
 
+/**
+ * A click listener for an ancestor of the elements that have an `[ONCLICK]` handler: the document,
+ * or a component's own root. Calls the first handler found from `event.target` up its `parentNode`s
+ * (only that one, its `this` the element it is on), and returns what it returns. The walk does not
+ * stop at the element listened on.
+ *
+ * ```ts
+ * button[ONCLICK] = save;
+ * root.onclick = handleClick; // or document.onclick, for the whole page
+ * defer(listen(container, "click", handleClick)); // an element that outlives the component
+ * ```
+ *
+ * The `onclick` form can return `false` to prevent default (shorter than `event.preventDefault()`).
+ * It is a single slot: where other code may set it, use `listen`, which ignores what a handler
+ * returns.
+ *
+ * A click must meet one `handleClick` listener in its tree: a second one on the way up (a root
+ * inside a root, a root in a page that listens on its document, a shadow root around slotted
+ * content) calls the same handler again. Development builds warn. See README "Delegated clicks".
+ */
 // oxlint-disable-next-line typescript/consistent-return
 export const handleClick = (event: Event): false | undefined => {
   let node = event.target as (Node & { [ONCLICK]?: (event: Event) => false | undefined }) | null;
 
   while (node) {
     if (node[ONCLICK]) {
+      // oxlint-disable-next-line node/no-process-env
+      if (process.env.NODE_ENV !== "production") checkClick(event, node);
       return node[ONCLICK](event);
     }
     node = node.parentNode;
   }
-};
-
-/**
- * NOTE: To save bytes when certain no other code will override it, instead use:
- *
- * ```ts
- * import { handleClick } from "stage1";
- * document.onclick = handleClick;
- * ```
- */
-export const setupSyntheticClick = (): void => {
-  // oxlint-disable-next-line typescript/strict-void-return
-  document.addEventListener("click", handleClick);
-};
-
-export const removeSyntheticClick = (): void => {
-  // oxlint-disable-next-line typescript/strict-void-return
-  document.removeEventListener("click", handleClick);
 };
 
 /** The event map of a common target. Augment one of these maps to type a custom event's name. */

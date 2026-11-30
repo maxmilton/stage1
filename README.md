@@ -218,7 +218,7 @@ scope(() => {
 
 ### Events
 
-A listener on an element the component makes needs no cleanup, as it goes with the element: use `el.onclick = fn`, or `el[ONCLICK] = fn` for delegated clicks. For a target that outlives the code listening to it (a window, document, media query, or socket), `listen(target, type, handler, options?)` adds the listener and returns its cleanup, for an owner, an effect, or a lease:
+A listener on an element the component makes needs no cleanup, as it goes with the element: use `el.onclick = fn`, or `el[ONCLICK] = fn` for [delegated clicks](#delegated-clicks). For a target that outlives the code listening to it (a window, document, media query, or socket), `listen(target, type, handler, options?)` adds the listener and returns its cleanup, for an owner, an effect, or a lease:
 
 ```ts
 import { defer, effect, get, lease, listen, scope, set, signal } from "stage1";
@@ -243,6 +243,55 @@ const acquire = lease(() => listen(window, "resize", () => set(width, innerWidth
 - Write `defer(listen(…))`, not `defer(() => listen(…))`, which adds the listener on disposal.
 - It is `addEventListener` and `removeEventListener`, so the same target, type, handler, and capture is one registration, and the first cleanup removes it for every caller: two components that pass the same function go deaf together. Pass each its own closure, or share one listener with `lease`. Call a cleanup once, and do not change `options.capture` after the call.
 - The event's type comes from the target and the name. For a custom event (or an `EventSource`'s named one), declare it on the handler, `(event: CustomEvent<number>) => …`, or augment the target's map, such as `HTMLElementEventMap`.
+
+### Delegated clicks
+
+`el[ONCLICK] = fn` is a property, not a listener: one `handleClick` listener on an ancestor calls it. `handleClick` walks up from `event.target` and calls the first `[ONCLICK]` it finds, and only that one (native listeners on the way up still run).
+
+```ts
+import { handleClick, ONCLICK, owner, scope, set, signal, within } from "stage1";
+
+declare global {
+  interface HTMLElement {
+    [ONCLICK]?: (event: Event) => false | void | Promise<void>;
+  }
+}
+
+const Counter = (container: Element) =>
+  scope(() => {
+    const self = owner()!;
+    const count = signal(0);
+    const root = document.createElement("div");
+    const button = document.createElement("button");
+    button[ONCLICK] = () => set(count, count.v + 1);
+    root.append(button);
+    root.onclick = (event) => within(self, () => handleClick(event)); // or just handleClick
+    container.append(root);
+    return () => root.remove();
+  });
+```
+
+**When.** A click costs about the same either way (2–4 µs, nearly all of it the browser's dispatch), so this is about setup. On a desktop Chrome a handler set as `el.onclick` takes 0.1–0.2 µs and about 150 bytes more than one set as `el[ONCLICK]`, and to replace it 75 ns against 2; `handleClick` adds about 30 bytes to the bundle.
+
+- One or two handlers in a component: `el.onclick = fn`. It costs about the same there, needs no root, and has native semantics.
+- Many handlers, or handlers replaced on elements that stay: `el[ONCLICK] = fn`.
+- Many elements with the same handler: one listener on their parent and `closest`, nothing per element (see "Selecting a row").
+
+**Where.** The walk needs no document: any ancestor's listener will do.
+
+| the click root is                                                             | listen with                                                                                         |
+| ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| an element the component makes                                                | `root.onclick = handleClick` (goes with it: no cleanup)                                             |
+| an element that outlives the component (server HTML, a host page's container) | `defer(listen(container, "click", handleClick))`                                                    |
+| the whole page                                                                | `document.onclick = handleClick` (or `listen`, where other code may set its `onclick`)              |
+| roots that may nest, or share a container                                     | `const clicks = lease(() => listen(document, "click", handleClick))`, and `defer(clicks())` in each |
+| a shadow root                                                                 | a listener that checks `shadow.contains(event.target)`, then calls `handleClick(event)`             |
+
+- **A click must meet one `handleClick` in its tree.** Every listener walks from the same `event.target`, so a second one on the way up (a root inside a root, a root in a page that listens on the document, a shadow root around slotted content) calls the same handler again. A development build warns. Two copies of stage1 have two `ONCLICK`s and never meet.
+- A shadow tree is a tree of its own: a click in it runs the handler its root's listener finds inside, then the one a listener on the page finds from the host up.
+- **`return false`** cancels the default action only where `handleClick` is an `onclick`. Through `listen` or `addEventListener` call `event.preventDefault()`.
+- A handler runs with no owner, unbatched. The root is the place to change that for all of its handlers: `within(self, …)` above makes what they create the component's, lets them `inject`, and does nothing once it is disposed; add `batch` or `try` the same way.
+- The walk does not stop at the root: a click nothing in it handles reaches an `[ONCLICK]` above it. It follows `parentNode`, so it leaves neither a shadow tree nor an iframe's document, and a dialog appended elsewhere needs a listener of its own (pass it the same function).
 
 ### Scheduled effects and subs (`stage1`; `scheduledSub` on `stage1/lite` too)
 
@@ -662,7 +711,8 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
 | sibling effects ran newest first | creation order (unspecified: do not rely on either) |
 | `stage1/lite`: a write in a sub's callback called the subs it reached at once (nested) | delivered after the callback returns, as `stage1`'s `sub` (see "The lite tiers"); `stage1/ultralite` keeps the nested timing for one-sub signals |
 | `stage1/lite`: type `Sub` (what `sub` returns) | `Effect`, as `stage1`'s `sub` names it |
-| `stage1/browser`, `dist/browser.js`, `dist/browser.mjs` | `stage1/standalone`, `dist/standalone.js`, `dist/standalone.mjs`: same exports, renamed for what it does (templates compile at runtime) |
+| `setupSyntheticClick()`, `removeSyntheticClick()` | `const off = listen(document, "click", handleClick)`, `off()`: the same listener. Or `document.onclick = handleClick` and `= null`: smaller, and a handler may return `false`, but a single slot that other code can overwrite (see "Delegated clicks"). `stage1/legacy` keeps both |
+| `stage1/browser`, `dist/browser.js`, `dist/browser.mjs` | `stage1/standalone`, `dist/standalone.js`, `dist/standalone.mjs`: renamed for what it does (templates compile at runtime); exports `handleClick` and `listen` |
 | `reactive(C)`, with `declare key: V` per `$key` field | a `get`/`set` pair per key in the class (see "State patterns"); a computed's key: a getter alone. The constructor runs only when the app calls it, so it may take required arguments and make effects; the accessors are no longer enumerable |
 
 ## TODO

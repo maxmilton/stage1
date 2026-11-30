@@ -14,7 +14,7 @@ import { Pager } from "../../examples/pager.ts";
 import { type User as Author, type Post, Posts } from "../../examples/posts.ts";
 import { Profile as KeyedProfile } from "../../examples/profile.ts";
 import { type Hit, Search } from "../../examples/search.ts";
-import { type Item as PickerItem, Picker } from "../../examples/select.ts";
+import { Picker, type Item as PickerItem } from "../../examples/select.ts";
 import { type Todo, Todos } from "../../examples/todos.ts";
 import { Validate } from "../../examples/validate.ts";
 import { whenSource } from "../../examples/when-lite.ts";
