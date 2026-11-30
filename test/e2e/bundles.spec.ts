@@ -23,19 +23,19 @@ const [esmCode, precompiledCode] = await Promise.all([
   readFile(path.resolve(import.meta.dirname, "../../dist/legacy/index.js"), "utf8"),
 ]);
 
-// Browser bundle is a deliberate subset to keep the bundle small.
-const BROWSER_EXPORTS = [
+// Standalone bundle is a deliberate subset to keep the bundle small.
+const STANDALONE_EXPORTS = [
+  "$",
+  "$$",
   "ONCLICK",
   "append",
   "clone",
   "collect",
   "create",
-  "fragment",
   "h",
   "handleClick",
   "html",
   "listen",
-  "text",
 ];
 const DOM_EXPORTS = [
   "$",
@@ -130,7 +130,7 @@ test.describe("the IIFE standalone build", () => {
     const result = await page.evaluate(() => Object.keys(window.stage1));
 
     // Sorted: a plain object's key order is rollup's insertion order, which matches only by chance.
-    expect(result.toSorted(byCodeUnit)).toEqual(BROWSER_EXPORTS);
+    expect(result.toSorted(byCodeUnit)).toEqual(STANDALONE_EXPORTS);
   });
 
   test("compiles a view", async ({ page }) => {
@@ -151,7 +151,7 @@ test.describe("the ESM standalone build", () => {
       return Object.keys((await import(url)) as object);
     }, esmCode);
 
-    expect(result.toSorted(byCodeUnit)).toEqual(BROWSER_EXPORTS);
+    expect(result.toSorted(byCodeUnit)).toEqual(STANDALONE_EXPORTS);
   });
 
   test("compiles a view", async ({ page }) => {
