@@ -1,8 +1,6 @@
 // task: an async load held in a signal, for loads that follow other signals.
 //
-// EXPERIMENTAL AND UNSTABLE: a starting point for async work in the core. Its API and behaviour
-// may change, or it may be removed, in any release. Prefer the README "Async data" recipes: written
-// out, they give the most control and clarity.
+// Prefer the README "Async data" recipes: written out, they give the most control and clarity.
 //
 //   const user = task(() => fetchUser(get(id))); // reloads when id changes
 //   effect(() => {
@@ -107,7 +105,7 @@
 import { report } from "../dev.ts";
 import { effect, set, type Signal, signal } from "../signal.ts";
 
-/** EXPERIMENTAL: a task's state kind (a const enum: a bundler inlines the members it reads). */
+/** A task's state kind (a const enum: a bundler inlines the members it reads). */
 export const enum TaskStatus {
   Pending = 0,
   Ready = 1,
@@ -115,24 +113,24 @@ export const enum TaskStatus {
 }
 
 /**
- * EXPERIMENTAL: a task's state, one immutable record per state. `value` is kept while pending and
- * after an error; until the first value lands it is the fallback (`Fallback`: undefined if none).
+ * A task's state, one immutable record per state. `value` is kept while pending and after an
+ * error; until the first value lands it is the fallback (`Fallback`: undefined if none).
  */
 export type TaskState<T, Fallback = undefined> =
   | { readonly status: TaskStatus.Pending; readonly value: T | Fallback }
   | { readonly status: TaskStatus.Ready; readonly value: T }
   | { readonly status: TaskStatus.Error; readonly value: T | Fallback; readonly error: unknown };
 
-/** EXPERIMENTAL: what `task` returns, a signal holding the task's state. */
+/** What `task` returns, a signal holding the task's state. */
 export type Task<T, Fallback = undefined> = Signal<TaskState<T, Fallback>>;
 
 /** Every task's state until its first write, if it has no fallback (shared: no allocation). */
 const START: TaskState<never> = { status: TaskStatus.Pending, value: undefined };
 
 /**
- * EXPERIMENTAL: may change or be removed. Runs `fn` in an effect and holds its outcome in the
- * returned signal: a plain value lands at once (no pending state), a thenable after it settles, and
- * a throw or rejection becomes the error state. Belongs to the current owner.
+ * Runs `fn` in an effect and holds its outcome in the returned signal: a plain value lands at
+ * once (no pending state), a thenable after it settles, and a throw or rejection becomes the
+ * error state. Belongs to the current owner.
  */
 export const task: {
   <T>(fn: () => T | PromiseLike<T>): Task<T>;
@@ -199,7 +197,7 @@ export const task: {
 };
 
 /**
- * EXPERIMENTAL: a thenable that never settles and keeps nothing (its `then` drops the callbacks):
+ * A thenable that never settles and keeps nothing (its `then` drops the callbacks):
  * return it from a task's `fn` to stay pending, e.g. until another task's value is there. Never
  * `await WAIT` in an async `fn`: the rest of that call (its `finally` blocks included) never runs.
  */

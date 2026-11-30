@@ -21,7 +21,7 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task` (experimental), `leaseScope` (experimental) | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task`, `leaseScope` | apps with computeds, effects and owners |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub`, `transaction` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
@@ -546,7 +546,7 @@ effect(() => {
 
 Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows; [`examples/select.ts`](examples/select.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
 
-**`task(fn)` (experimental: it may change or be removed in any release)** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready` or `TaskStatus.Error` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and `fn` returns `WAIT` to stay pending (while another task's value is not there yet). It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` and aborting stay with you. What stays with you (inputs, reading it, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
+**`task(fn)`** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready` or `TaskStatus.Error` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and `fn` returns `WAIT` to stay pending (while another task's value is not there yet). It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` and aborting stay with you. What stays with you (inputs, reading it, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
 
 ### Shared resources (`lease`, `leaseScope`)
 
@@ -571,7 +571,7 @@ const sidebar = scope(acquire); // holds a lease until disposed: acquire has a s
 
 An owner makes the release idempotent: `defer(acquire())` in an owner that already exists, or `scope(acquire)` (a scope of its own; it costs a little more to create, and the same memory). Acquire in a stable owner, not in an effect that re-runs: each re-run releases before its body acquires again, so a sole holder would stop and restart the resource.
 
-What `start` creates with stage1 (an effect, a computed, a sub) belongs to the owner it runs under, the first acquirer's, so disposing that consumer would dispose it for everyone. **`leaseScope(provider, init)` (experimental: it may change or be removed in any release)** gives each generation a scope of its own under a provider you choose: the first acquisition runs `init` in a new scope under `provider` (untracked, as `scope(init)`), the last release disposes it, and consumers hold a count, never an ownership edge:
+What `start` creates with stage1 (an effect, a computed, a sub) belongs to the owner it runs under, the first acquirer's, so disposing that consumer would dispose it for everyone. **`leaseScope(provider, init)`** gives each generation a scope of its own under a provider you choose: the first acquisition runs `init` in a new scope under `provider` (untracked, as `scope(init)`), the last release disposes it, and consumers hold a count, never an ownership edge:
 
 ```ts
 import { defer, dispose, effect, get, leaseScope, owner, scope, set, signal, within } from "stage1";

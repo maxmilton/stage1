@@ -1,4 +1,4 @@
-// Chained loads with `task` (experimental, src/composables/task.ts): the user named `name`, then
+// Chained loads with `task` (src/composables/task.ts): the user named `name`, then
 // that user's posts. The posts wait (`WAIT`) while the user has no value and load again when the
 // user's id changes (not when the same user loads again); while they wait or load, the list has a
 // "loading" class, and the last posts stay until the next ones land. Each shows "error: …" when its

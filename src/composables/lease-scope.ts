@@ -1,7 +1,6 @@
 // leaseScope: a lease (./lease.ts) whose generations are scopes under a provider you choose.
 //
-// EXPERIMENTAL AND UNSTABLE: its API and behaviour may change, or it may be removed, in any
-// release. It is `lease` plus four lines; written out, those are the composition this documents.
+// It is `lease` plus four lines; written out, those are the composition this documents.
 //
 //   const provider = scope(() => {}); // made before the consumers: disposed after them
 //   const latest = signal(0); // stable state: it outlives the generations
@@ -57,9 +56,9 @@ import { dispose, type Scope, scope, within } from "../signal.ts";
 import { lease } from "./lease.ts";
 
 /**
- * EXPERIMENTAL: may change or be removed. A lease whose generations are scopes under `provider`:
- * the first acquisition runs `init` in a new one (`scope(init)`), and the last release disposes
- * it. Once `provider` is disposed, leases do nothing.
+ * A lease whose generations are scopes under `provider`: the first acquisition runs `init` in
+ * a new one (`scope(init)`), and the last release disposes it. Once `provider` is disposed,
+ * leases do nothing.
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
 export const leaseScope = (provider: Scope, init: () => void | (() => void)): (() => () => void) =>
