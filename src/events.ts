@@ -3,11 +3,14 @@ import { checkClick } from "./dev.ts";
 export const ONCLICK: unique symbol = // oxlint-disable-next-line node/no-process-env
   (process.env.NODE_ENV === "production" ? Symbol() : Symbol("ONCLICK")) as never;
 
+type ClickNode = Node & { [ONCLICK]?: (event: Event) => false | undefined };
+
 /**
  * A click listener for an ancestor of the elements that have an `[ONCLICK]` handler: the document,
  * or a component's own root. Calls the first handler found from `event.target` up its `parentNode`s
- * (only that one, its `this` the element it is on), and returns what it returns. The walk does not
- * stop at the element listened on.
+ * (only that one, its `this` the element it is on), and returns what it returns. The walk ends at
+ * the element listened on (`event.currentTarget`), its own handler included, so call it during the
+ * event's dispatch: after it, there is no such element, and the walk goes on to the top.
  *
  * ```ts
  * button[ONCLICK] = save;
@@ -23,17 +26,20 @@ export const ONCLICK: unique symbol = // oxlint-disable-next-line node/no-proces
  * inside a root, a root in a page that listens on its document, a shadow root around slotted
  * content) calls the same handler again. Development builds warn. See README "Delegated clicks".
  */
+// Loose equality is safe on nodes and keeps the bundled code smaller
 // oxlint-disable-next-line typescript/consistent-return
 export const handleClick = (event: Event): false | undefined => {
-  let node = event.target as (Node & { [ONCLICK]?: (event: Event) => false | undefined }) | null;
-
-  while (node) {
+  for (
+    let node = event.target as ClickNode | null | false, root = event.currentTarget;
+    node;
+    // oxlint-disable-next-line eqeqeq
+    node = node != root && node.parentNode
+  ) {
     if (node[ONCLICK]) {
       // oxlint-disable-next-line node/no-process-env
       if (process.env.NODE_ENV !== "production") checkClick(event, node);
       return node[ONCLICK](event);
     }
-    node = node.parentNode;
   }
 };
 

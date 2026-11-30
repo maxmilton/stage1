@@ -473,14 +473,112 @@ describe.serial("handleClick on a root", () => {
     });
   });
 
-  test("accepted tradeoff: a click with no handler in the root reaches one above it", () => {
+  test("does not call a handler above it", () => {
     expect.assertions(1);
     const { outer, inner, icon } = tree();
     const handler = mock(() => {});
     outer[ONCLICK] = handler;
     inner.onclick = handleClick;
     icon.click();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test("called by its listener, does not call a handler above it", () => {
+    expect.assertions(1);
+    const { outer, inner, icon } = tree();
+    const handler = mock(() => {});
+    outer[ONCLICK] = handler;
+    inner.onclick = (event) => handleClick(event);
+    icon.click();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  test("returns undefined, not false, for a click nothing in it handles", () => {
+    expect.assertions(1);
+    const { inner, icon } = tree();
+    let result: unknown = "not called";
+    inner.onclick = (event) => {
+      result = handleClick(event);
+    };
+    icon.click();
+    expect(result).toBeUndefined();
+  });
+
+  test("leaves a click it has no handler for to the root around it", () => {
+    expect.assertions(1);
+    const { outer, inner, icon } = tree();
+    const handler = mock(() => {});
+    outer[ONCLICK] = handler;
+    inner.onclick = handleClick;
+    outer.onclick = handleClick;
+    icon.click();
     expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  describe("without a root to end at", () => {
+    const OUTSIDE = [
+      "stage1: handleClick called outside its event's dispatch, so its walk has no root to end at",
+    ];
+    const LEFT = [
+      "stage1: handleClick called a handler outside the element it listens on: check that it contains event.target",
+    ];
+
+    test.if(DEV)("dev: warns when the event's dispatch is over", () => {
+      expect.assertions(1);
+      const { outer, icon } = tree();
+      outer[ONCLICK] = () => {};
+      expect(
+        warnings(() => {
+          handleClick({ target: icon, currentTarget: null } as unknown as Event);
+        }),
+      ).toEqual([OUTSIDE]);
+    });
+
+    test.if(DEV)("dev: warns for a connected handler outside the element listened on", () => {
+      expect.assertions(1);
+      const { button, icon } = tree();
+      const other = document.createElement("div");
+      button[ONCLICK] = () => {};
+      expect(
+        warnings(() => {
+          handleClick({ target: icon, currentTarget: other } as unknown as Event);
+        }),
+      ).toEqual([LEFT]);
+    });
+
+    test("does not warn when an earlier listener removed the target", () => {
+      expect.assertions(1);
+      const { outer, button, icon } = tree();
+      button[ONCLICK] = () => {};
+      button.remove();
+      expect(
+        warnings(() => {
+          handleClick({ target: icon, currentTarget: outer } as unknown as Event);
+        }),
+      ).toBeEmpty();
+    });
+
+    test("does not warn for a direct call, which has no listener", () => {
+      expect.assertions(1);
+      const { button, icon } = tree();
+      button[ONCLICK] = () => {};
+      expect(
+        warnings(() => {
+          handleClick({ target: icon } as unknown as Event);
+        }),
+      ).toBeEmpty();
+    });
+
+    test("does not warn for a listener on the window", () => {
+      expect.assertions(1);
+      const { button, icon } = tree();
+      button[ONCLICK] = () => {};
+      expect(
+        warnings(() => {
+          handleClick({ target: icon, currentTarget: window } as unknown as Event);
+        }),
+      ).toBeEmpty();
+    });
   });
 
   test("accepted tradeoff: listening on two of a click's ancestors calls a handler twice", () => {
@@ -543,7 +641,7 @@ describe.serial("handleClick on a root", () => {
       ).toEqual([TWICE]);
     });
 
-    test.if(DEV)("dev: warns for a handler above a root that has none", () => {
+    test("does not warn for a handler above a root that has none", () => {
       expect.assertions(1);
       const { outer, inner, icon } = tree();
       outer[ONCLICK] = () => {};
@@ -553,7 +651,7 @@ describe.serial("handleClick on a root", () => {
         warnings(() => {
           icon.click();
         }),
-      ).toEqual([TWICE]);
+      ).toBeEmpty();
     });
 
     test("does not warn for two clicks", () => {

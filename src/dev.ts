@@ -83,11 +83,26 @@ export const checkNaN = (signal: { readonly v: unknown }, value: unknown): void 
 const clicked = new WeakMap<Event, { node: Node; at: EventTarget | null }>();
 
 /**
- * `handleClick`: warns when an event reaches the same element's handler from a listener on another
- * target. Not from one on the same target: that cannot be told from dispatching the event again.
+ * `handleClick`, about to call `node`'s handler: warns when the walk had no element to stop at (its
+ * event's dispatch is over), when it left the one listened on (slotted content, whose `parentNode`s
+ * never meet the shadow root; not an element an earlier listener removed), and when an event
+ * reaches the same element's handler from a listener on another target. Not from one on the same
+ * target: that cannot be told from dispatching the event again.
  */
 export const checkClick = (event: Event, node: Node): void => {
   const at = event.currentTarget;
+  // A plain object called with has none (undefined), an event outside its dispatch null
+  if (at === null) {
+    report(
+      "warn",
+      "handleClick called outside its event's dispatch, so its walk has no root to end at",
+    );
+  } else if (node.isConnected && !((at as Partial<Node> | undefined)?.contains?.(node) ?? true)) {
+    report(
+      "warn",
+      "handleClick called a handler outside the element it listens on: check that it contains event.target",
+    );
+  }
   const last = clicked.get(event);
   if (last?.node === node && last.at !== at) {
     report(

@@ -248,8 +248,10 @@ const acquire = lease(() => listen(window, "resize", () => set(width, innerWidth
 
 `el[ONCLICK] = fn` is a property, not a listener: one `handleClick` listener on an ancestor calls it. `handleClick` walks up from `event.target` and calls the first `[ONCLICK]` it finds, and only that one (native listeners on the way up still run).
 
+An app normally has one such listener, for the whole page, set once at startup:
+
 ```ts
-import { handleClick, ONCLICK, owner, scope, set, signal, within } from "stage1";
+import { handleClick, ONCLICK, scope, set, signal } from "stage1";
 
 declare global {
   interface HTMLElement {
@@ -257,41 +259,39 @@ declare global {
   }
 }
 
+document.onclick = handleClick;
+
 const Counter = (container: Element) =>
   scope(() => {
-    const self = owner()!;
     const count = signal(0);
-    const root = document.createElement("div");
     const button = document.createElement("button");
     button[ONCLICK] = () => set(count, count.v + 1);
-    root.append(button);
-    root.onclick = (event) => within(self, () => handleClick(event)); // or just handleClick
-    container.append(root);
-    return () => root.remove();
+    container.append(button);
+    return () => button.remove();
   });
 ```
 
-**When.** A click costs about the same either way (2–4 µs, nearly all of it the browser's dispatch), so this is about setup. On a desktop Chrome a handler set as `el.onclick` takes 0.1–0.2 µs and about 150 bytes more than one set as `el[ONCLICK]`, and to replace it 75 ns against 2; `handleClick` adds about 30 bytes to the bundle.
+**When.** A click costs about the same either way (2–4 µs, nearly all of it the browser's dispatch), so this is about setup. On a desktop Chrome a handler set as `el.onclick` takes 0.1–0.2 µs and about 150 bytes more than one set as `el[ONCLICK]`, and to replace it about 70 ns against 1–2; `handleClick` adds about 45 bytes to the bundle.
 
-- One or two handlers in a component: `el.onclick = fn`. It costs about the same there, needs no root, and has native semantics.
+- One or two handlers in a component: `el.onclick = fn`. It costs about the same there, needs no `handleClick`, and has native semantics.
 - Many handlers, or handlers replaced on elements that stay: `el[ONCLICK] = fn`.
 - Many elements with the same handler: one listener on their parent and `closest`, nothing per element (see "Selecting a row").
 
-**Where.** The walk needs no document: any ancestor's listener will do.
+**Where.** The document, unless the code cannot count on the page's listener: a widget on a page you do not control, a web component, an island. Any ancestor's listener will do, and where a page has none, a component can listen on a root of its own:
 
 | the click root is                                                             | listen with                                                                                         |
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| the whole page (the usual case)                                               | `document.onclick = handleClick` (or `listen`, where other code may set its `onclick`)              |
 | an element the component makes                                                | `root.onclick = handleClick` (goes with it: no cleanup)                                             |
 | an element that outlives the component (server HTML, a host page's container) | `defer(listen(container, "click", handleClick))`                                                    |
-| the whole page                                                                | `document.onclick = handleClick` (or `listen`, where other code may set its `onclick`)              |
 | roots that may nest, or share a container                                     | `const clicks = lease(() => listen(document, "click", handleClick))`, and `defer(clicks())` in each |
 | a shadow root                                                                 | a listener that checks `shadow.contains(event.target)`, then calls `handleClick(event)`             |
 
 - **A click must meet one `handleClick` in its tree.** Every listener walks from the same `event.target`, so a second one on the way up (a root inside a root, a root in a page that listens on the document, a shadow root around slotted content) calls the same handler again. A development build warns. Two copies of stage1 have two `ONCLICK`s and never meet.
 - A shadow tree is a tree of its own: a click in it runs the handler its root's listener finds inside, then the one a listener on the page finds from the host up.
 - **`return false`** cancels the default action only where `handleClick` is an `onclick`. Through `listen` or `addEventListener` call `event.preventDefault()`.
-- A handler runs with no owner, unbatched. The root is the place to change that for all of its handlers: `within(self, …)` above makes what they create the component's, lets them `inject`, and does nothing once it is disposed; add `batch` or `try` the same way.
-- The walk does not stop at the root: a click nothing in it handles reaches an `[ONCLICK]` above it. It follows `parentNode`, so it leaves neither a shadow tree nor an iframe's document, and a dialog appended elsewhere needs a listener of its own (pass it the same function).
+- A handler runs with no owner, unbatched. A component's own root is the place to change that for all of its handlers: with `const self = owner()!`, `root.onclick = (event) => within(self, () => handleClick(event))` makes what they create the component's, lets them `inject`, and does nothing once it is disposed. Add `batch` or `try` the same way.
+- The walk ends at the element listened on (its own `[ONCLICK]` included): a root never runs a handler above it. Call `handleClick` while the event is being dispatched (a wrapper may, `async` code after an `await` may not): later it has no root, and the walk goes on to the top. A development build warns, and also when the walk left the root (slotted content, without the check above). It follows `parentNode`, so it leaves neither a shadow tree nor an iframe's document, and a dialog appended elsewhere needs a listener of its own (pass it the same function).
 
 ### Scheduled effects and subs (`stage1`; `scheduledSub` on `stage1/lite` too)
 
