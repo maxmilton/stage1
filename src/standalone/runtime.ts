@@ -1,7 +1,8 @@
 import type { Refs } from "../types.ts";
 import { create } from "../utils.ts";
 
-const REFS = Symbol();
+const REFS: unique symbol = // oxlint-disable-next-line node/no-process-env
+  (process.env.NODE_ENV === "production" ? Symbol() : Symbol("REFS")) as never;
 
 interface RefMeta {
   /** Ref key name. */

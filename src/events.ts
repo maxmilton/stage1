@@ -1,4 +1,5 @@
-export const ONCLICK = Symbol();
+export const ONCLICK: unique symbol = // oxlint-disable-next-line node/no-process-env
+  (process.env.NODE_ENV === "production" ? Symbol() : Symbol("ONCLICK")) as never;
 
 // oxlint-disable-next-line typescript/consistent-return
 export const handleClick = (event: Event): false | undefined => {
