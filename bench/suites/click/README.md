@@ -20,6 +20,16 @@ handler, the click that reaches it, and the component that holds both. Columns a
 | `marked`       | `listen` that marks the event, so two listeners on its way handle it once (not adopted) |
 | `path`         | `listen` over `event.composedPath()` (not adopted)                                      |
 
+`document`, `root`, `listen` and `lease` run **the shipped `handleClick`**, imported from
+`src/events.ts`, so they follow it when it changes; every other dispatcher is written out in its
+variant. Weigh a dispatcher with `listen` as the base: those columns listen as it does and differ
+only in the walk (`document` and `root` listen through `onclick`, which alone costs Chrome 5–8% per
+click):
+
+```sh
+bun $T run click listen unbounded bounded bounded-lazy marked path --mode=confirm --rounds=9 --cases='^(walk|event)'
+```
+
 `bun $T run click` runs `document root onclick listener` (timed modes add `document~aa`).
 
 **It needs a DOM**, the only suite that does: page arms only, and its default engines are `chrome`
@@ -75,7 +85,7 @@ T=bench/tool/bench.ts
 bun $T run click --mode=smoke                              # document root onclick listener
 bun $T plan click --target=geo:2%
 bun $T run click document root listen lease onclick listener owned closest --mode=confirm --rounds=9 --cases='^(?!walk|event)'
-bun $T run click document root listen bounded bounded-lazy unbounded marked path --mode=confirm --rounds=9 --cases='^(walk|event)'
+bun $T run click listen unbounded bounded bounded-lazy marked path --mode=confirm --rounds=9 --cases='^(walk|event)'
 bun $T run click --mode=confirm --rounds=9 --engines=firefox,webkit
 bun $T size click document root listen lease onclick listener closest
 ```
@@ -88,9 +98,12 @@ and `mount` alone). Each variant's library is the text above its `// ── adap
 
 A desktop (Ryzen 7 7735HS, governor performance): bun 1.4.5, Chrome for Testing 159.0.8154.6, Firefox
 159.0, WebKit 27.2 (Playwright 1.65.1's pins). `confirm`, 9 rounds, 0 unclean cells in each:
-`click-mount1`, `click-event1` (Chrome arms) and `click-info1` (Firefox and WebKit). **They ran before
-`handleClick` was bounded**: `document`, `root`, `listen`, and `lease` there are the unbounded walk, and
-stage1's present one was a column of its own, `bounded-once`. Ratios to `document`, whose own value
+`click-mount1`, `click-event1` (Chrome arms) and `click-info1` (Firefox and WebKit).
+
+> These runs predate the bounded `handleClick`, and their names are not today's: `bounded-once` is the
+> shipped walk now, and `document`, `root`, `listen` and `lease` ran what is now `unbounded`.
+
+Ratios to `document`, whose own value
 is given per op:
 
 | mount and app | `document` (chrome) | `root` | `listen` | `onclick` | `listener` | `owned` |
