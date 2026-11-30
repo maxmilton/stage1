@@ -2609,6 +2609,121 @@ describe("errors", () => {
     set(t, 1);
     expect(runs).toBe(2);
   });
+
+  // Regressions: links recorded a returned value and a thrown one alike, so a reader missed the
+  // change from one to the other when both were the same value.
+  const thrown = new Error("E");
+  /** A computed whose getter throws `value` while `source` is odd and returns it while it is even. */
+  const flipper = (source: Signal<number>, value: unknown): Computed<unknown> =>
+    computed(() => {
+      if (get(source) % 2 === 1) throw value;
+      return value;
+    });
+  /** What a read of `node` did, and with which value. */
+  const outcome = (node: Computed<unknown>): [string, unknown] => {
+    try {
+      return ["returned", get(node)];
+    } catch (error) {
+      return ["threw", error];
+    }
+  };
+
+  describe.each([
+    ["an Error", thrown],
+    ["undefined", undefined],
+    ["a string", "E"],
+    ["NaN", Number.NaN],
+    ["an object with a v", { v: thrown }],
+  ])("a computed that flips between returning and throwing %s", (_name, value) => {
+    const returned = ["returned", value] as [string, unknown];
+    const threw = ["threw", value] as [string, unknown];
+
+    test.each([
+      ["returning", 0, [returned, threw, returned]],
+      ["throwing", 1, [threw, returned, threw]],
+    ])("from %s: an effect sees each outcome, with that value", (_start, from, outcomes) => {
+      expect.assertions(4);
+      const source = signal(from);
+      const c = flipper(source, value);
+      const seen: [string, unknown][] = [];
+      effect(() => {
+        seen.push(outcome(c));
+      });
+      set(source, from + 1);
+      set(source, from + 2);
+      expect(seen.map(([how]) => how)).toEqual(outcomes.map(([how]) => how));
+      for (const [index, [, seenValue]] of seen.entries()) {
+        expect(seenValue).toBe(outcomes[index][1]);
+      }
+    });
+
+    test("a computed over it and a direct read agree", () => {
+      expect.assertions(3);
+      const source = signal(0);
+      const c = flipper(source, value);
+      const over = computed(() => outcome(c)[0]);
+      expect(get(over)).toBe("returned");
+      set(source, 1);
+      expect(get(over)).toBe("threw");
+      set(source, 2);
+      expect(get(over)).toBe("returned");
+    });
+
+    test("a sub of it: the write that makes it throw gets the error, and the next one calls it", () => {
+      expect.assertions(3);
+      const source = signal(0);
+      let calls = 0;
+      let error: unknown = "none";
+      sub(flipper(source, value), () => {
+        calls++;
+      });
+      try {
+        set(source, 1);
+      } catch (error_) {
+        error = error_;
+      }
+      expect(error).toBe(value);
+      expect(calls).toBe(1);
+      set(source, 2);
+      expect(calls).toBe(2);
+    });
+  });
+
+  test("a computed that returned E, then 1, then threw E before its reader ran: the reader runs", () => {
+    expect.assertions(1);
+    const s = signal(0);
+    const c = computed(() => {
+      const at = get(s);
+      if (at === 2) throw thrown;
+      return at === 1 ? 1 : thrown;
+    });
+    const seen: string[] = [];
+    effect(() => {
+      seen.push(outcome(c)[0]);
+    });
+    batch(() => {
+      set(s, 1);
+      outcome(c);
+      set(s, 2);
+    });
+    expect(seen).toEqual(["returned", "threw"]);
+  });
+
+  test("Characterization: a getter that throws the same error again runs its readers again", () => {
+    expect.assertions(2);
+    const s = signal(0);
+    const c = computed(() => {
+      get(s);
+      throw thrown;
+    });
+    const seen: [string, unknown][] = [];
+    effect(() => {
+      seen.push(outcome(c));
+    });
+    set(s, 1);
+    expect(seen).toHaveLength(2);
+    expect(seen[1][1]).toBe(thrown);
+  });
 });
 
 describe("cleanup errors", () => {

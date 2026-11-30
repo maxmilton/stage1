@@ -879,6 +879,33 @@ describe("scheduledEffect writes and errors", () => {
     dispose(handle);
     expect(log).toEqual([]);
   });
+
+  // Regression: links recorded a returned value and a thrown one alike
+  test("a computed that flips between returning and throwing the same value asks, and runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const error = new Error("E");
+    const c = computed(() => {
+      if (get(a) === 1) throw error;
+      return error;
+    });
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      seen.push(
+        thrownBy(() => {
+          get(c);
+        }) === error
+          ? "threw"
+          : "returned",
+      );
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    set(a, 2);
+    m.flush();
+    expect(seen).toEqual(["returned", "threw", "returned"]);
+  });
 });
 
 describe("scheduledEffect mechanisms", () => {

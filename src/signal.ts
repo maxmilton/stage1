@@ -14,7 +14,7 @@
 //   no node holds it (unless a RangeError cut a trigger short), so the next check sees a change. A
 //   run that reads a source again after its stamp was voided (I4) links it again, so every value
 //   the run read has a link. A node is current when every link's `v` is its dep's current `v`
-//   (deps validated first).
+//   (deps validated first). A computed's throw is a new `v` each time (a box of the error, X).
 // - I3 Runners (effects, subs, scopes, cleanup nodes) keep their children in `s`, newest first. A
 //   child's `n` is its older sibling and `p` its newer one, or its owner if it is the newest.
 //   Effects, subs and scopes keep in `o` their climb target: the nearest effect or sub above them.
@@ -64,7 +64,9 @@
 //   stop there) until something reads that computed. A batch whose end overflows, or a dispose
 //   (also a failed first run's) whose teardown does, leaves `depth` above 0: nothing runs after it.
 //   A trigger it cuts short can leave `queue` as the signal's value, its own lost: `set` one before
-//   using the signal again.
+//   using the signal again. One in a read (a first read of a very deep chain) is boxed by a getter
+//   it unwinds to, maybe before that getter's read was linked: it and what reads it can then throw
+//   it for good, whatever changes.
 // - What a cleanup creates belongs to the current owner: during a re-run's teardown, the effect
 //   re-running (I7). Under a disposed owner, that owner: the end of its run disposes it, but a
 //   teardown that disposed its own effect ends no run, so what a cleanup creates after that lives
@@ -118,7 +120,7 @@ const enum F {
   S = 4, // keeps its children until disposed: scope (a fn), cleanup node (none); with E, a sub
   M = 8, // marked: a dep may have changed since the last run or evaluation
   D = 16, // disposed
-  X = 32, // computed: `v` is the error its getter threw
+  X = 32, // computed: its getter threw; `v` is a box `{ v }` of the error
   R = 64, // dev builds only: a computed whose getter is running (cycle check)
 }
 /** Run ids wrap below 2^30 to stay small integers; NONE is no run's. */
@@ -346,7 +348,7 @@ const pull = (n: Node): unknown => {
   if (n.f & F.M) refresh(n);
   const t = tracker;
   if (t !== undefined) track(n, t);
-  if (n.f & F.X) throw n.v;
+  if (n.f & F.X) throw (n.v as { v: unknown }).v;
   return n.v;
 };
 
@@ -397,7 +399,10 @@ const refresh = (c: Node): void => {
   else c.f &= ~F.M;
 };
 
-/** Evaluates computed `c` as a run of its own (I4), boxing a throw (X); then trims its deps. */
+/**
+ * Evaluates computed `c` as a run of its own (I4), boxing a throw (X): a new box each time, so a
+ * throw is a change even from a return, or a throw, of the same value (I2). Then trims its deps.
+ */
 const recompute = (c: Node): void => {
   const pt = tracker;
   const pr = runs;
@@ -415,7 +420,7 @@ const recompute = (c: Node): void => {
   try {
     value = (c.g as () => unknown)();
   } catch (error) {
-    value = error;
+    value = { v: error };
     c.f |= F.X;
   }
   if (process.env.NODE_ENV !== "production") {
