@@ -97,7 +97,8 @@ export function compile<R extends Refs<R> = object>(
   let roots = 0;
   // Open elements; [0] holds the template's top level nodes
   const stack: Frame[] = [{ tag: "", key: "", ns: HTML_NS, index: 0, children: 0, text: 0 }];
-  const frames = new Map<string, Frame>();
+  // All ref markers contain a literal "@"; other uses may still enable bookkeeping.
+  const frames = template.includes("@") ? new Map<string, Frame>() : undefined;
   const refPaths: number[][] = [];
   let select: { rich: boolean; refs: boolean } | undefined;
   let closedP = 0;
@@ -222,6 +223,7 @@ export function compile<R extends Refs<R> = object>(
       },
     })
     .on("*", {
+      // oxlint-disable-next-line complexity
       element(node) {
         const { tagName: tag, namespaceURI: ns } = node;
         const isRoot = !isInsideRoot;
@@ -279,7 +281,7 @@ export function compile<R extends Refs<R> = object>(
           text: 0,
         };
         stack.push(frame);
-        frames.set(nextPath().slice(0, -1).join(","), frame);
+        frames?.set(nextPath().slice(0, -1).join(","), frame);
         const isSelect = tag === "select" && !select;
         if (isSelect) select = { rich: false, refs: false };
 
@@ -346,7 +348,10 @@ export function compile<R extends Refs<R> = object>(
     }),
     k,
     d,
-    p: encodePaths(refPaths, (key) => frames.get(key)?.children ?? 0, fail),
+    p:
+      frames && refPaths.length > 0
+        ? encodePaths(refPaths, (key) => frames.get(key)?.children ?? 0, fail)
+        : "0",
     ref: Object.fromEntries(k.map((name, index) => [name, index])) as unknown as RefKeys<R>,
     success: !didFail,
   };
