@@ -59,9 +59,15 @@ dist/standalone.mjs.map
 dist/types.d.ts
 dist/types.d.ts.map
 package.json
+src/composables/_internal.ts
+src/composables/abortable.ts
 src/composables/lease-scope.ts
 src/composables/lease.ts
+src/composables/reloadable.ts
 src/composables/task.ts
+src/composables/transaction-stage.ts
+src/composables/transaction.ts
+src/composables/when.ts
 src/dev.ts
 src/events.ts
 src/index.ts
@@ -75,6 +81,7 @@ src/legacy/runtime.ts
 src/legacy/store.ts
 src/legacy/types.ts
 src/legacy/utils.ts
+src/lite/composables/transaction.ts
 src/lite/index.ts
 src/lite/signal.ts
 src/macro.ts
