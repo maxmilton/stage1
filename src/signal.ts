@@ -485,7 +485,7 @@ const mark = (l: Link): void => {
   }
 };
 
-export const set = <T>(signal: Signal<T>, value: T): void => {
+export const set = <T>(signal: Signal<T>, value: NoInfer<T>): void => {
   const s = signal as unknown as Node;
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "set inside a computed");

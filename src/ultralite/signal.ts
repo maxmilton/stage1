@@ -94,7 +94,10 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * Stores `value` when it differs (===) from the signal's value, then calls the signal's sub with it
  * before returning; its error reaches the caller. Inside a callback too: a write there nests.
  */
-export const set: <T>(signal: Signal<T>, value: T) => void = ((s: Head, value: unknown): void => {
+export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
+  s: Head,
+  value: unknown,
+): void => {
   if (process.env.NODE_ENV !== "production") {
     checkSignal(s, "set");
     checkNaN(s, value);

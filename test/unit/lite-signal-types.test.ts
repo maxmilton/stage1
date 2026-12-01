@@ -67,11 +67,21 @@ describe("stage1/lite", () => {
       expectTypeOf(set).returns.toBeVoid();
       expectTypeOf(set).returns.not.toBeUndefined();
       expectTypeOf(set<number>).parameters.toEqualTypeOf<[signal: Signal<number>, value: number]>();
-      expectTypeOf((s: Signal<number>) => {
-        set(s, 2);
-        // @ts-expect-error - the value must be the signal's type
-        set(s, "2");
-      }).toBeFunction();
+      expectTypeOf(
+        (s: Signal<number>, maybe: Signal<number | undefined>, union: Signal<"x" | "y">) => {
+          set(s, 2);
+          // @ts-expect-error - the value must be the signal's type
+          set(s, "2");
+          set(maybe, undefined);
+          set(union, "y");
+          // @ts-expect-error - undefined does not widen the signal's type
+          set(s, undefined);
+          // @ts-expect-error - null does not widen the signal's type
+          set(s, null);
+          // @ts-expect-error - a union signal takes its members only
+          set(union, "z");
+        },
+      ).toBeFunction();
     });
   });
 
@@ -252,11 +262,21 @@ describe("stage1/ultralite", () => {
       expectTypeOf(set).returns.toBeVoid();
       expectTypeOf(set).returns.not.toBeUndefined();
       expectTypeOf(set<number>).parameters.toEqualTypeOf<[signal: Signal<number>, value: number]>();
-      expectTypeOf((s: Signal<number>) => {
-        set(s, 2);
-        // @ts-expect-error - the value must be the signal's type
-        set(s, "2");
-      }).toBeFunction();
+      expectTypeOf(
+        (s: Signal<number>, maybe: Signal<number | undefined>, union: Signal<"x" | "y">) => {
+          set(s, 2);
+          // @ts-expect-error - the value must be the signal's type
+          set(s, "2");
+          set(maybe, undefined);
+          set(union, "y");
+          // @ts-expect-error - undefined does not widen the signal's type
+          set(s, undefined);
+          // @ts-expect-error - null does not widen the signal's type
+          set(s, null);
+          // @ts-expect-error - a union signal takes its members only
+          set(union, "z");
+        },
+      ).toBeFunction();
     });
   });
 

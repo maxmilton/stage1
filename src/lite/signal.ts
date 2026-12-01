@@ -68,7 +68,9 @@
 //   whose value the signal's: it calls this sub alone, only if the value differs (so a change
 //   undone calls nothing), in O(1) however many subs the signal has. A call that gets the value of
 //   the call before it can only follow a trigger (I3: the record was that value, which the walk
-//   calls past only once voided), so the delivered value becomes `queue`.
+//   calls past only once voided), so the delivered value becomes `queue`. The converse does not
+//   hold: a trigger that shares a batch or callback with a set can go unnoticed (the FIXME in
+//   `scheduledSub`).
 //
 // Unspecified (what this core does, not a promise):
 // - Sibling order: the first sub, then the nodes newest first; across signals, the newest queue
@@ -86,8 +88,8 @@
 //   cuts short can leave `queue` as the signal's value, its own lost: `set` one before using the
 //   signal again.
 // - A trigger, then a set back to the value a sub was last called with, before it is called (in a
-//   batch or a callback) still calls it: an extra call, never a missed one. A sub that triggers
-//   its own signal on every call is an endless write loop.
+//   batch or a callback) still calls it: an extra call, never a missed one (a scheduled sub can
+//   miss one: I7). A sub that triggers its own signal on every call is an endless write loop.
 // - Queue growth: one entry per write made while `held` that changes a signal with a sub (a
 //   batch's writes, a callback's), so a batch of n such writes holds n entries until its end; the
 //   queue keeps its peak capacity.
@@ -181,7 +183,10 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * errors; inside a callback or batch it queues the signal until that callback returns or the
  * outermost batch ends.
  */
-export const set: <T>(signal: Signal<T>, value: T) => void = ((s: Head, value: unknown): void => {
+export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
+  s: Head,
+  value: unknown,
+): void => {
   if (process.env.NODE_ENV !== "production") {
     checkSignal(s, "set");
     checkNaN(s, value);
@@ -384,8 +389,9 @@ export type Scheduler = (run: () => void) => unknown;
  * Calls `fn(value)` now, as `sub` does. After that, a change asks `schedule` (default
  * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
  * the latest value, and none if the value is back to the one `fn` last got (a trigger still calls
- * it). That call runs in a pass, as a sub's: writes `fn` makes are delivered after it returns, and
- * one to the signal calls `fn` again then. Disposing it drops a pending call.
+ * it, unless the same batch or callback also sets the signal). That call runs in a pass, as a
+ * sub's: writes `fn` makes are delivered after it returns, and one to the signal calls `fn` again
+ * then. Disposing it drops a pending call.
  */
 export const scheduledSub: <T>(
   signal: Signal<T>,
@@ -401,6 +407,13 @@ export const scheduledSub: <T>(
   const call = (value: unknown): void => {
     if (state === 2) fn((last = seen = value));
     else {
+      // FIXME: A trigger goes unnoticed when the same batch or callback also sets the signal (one
+      // call delivers both, so the value differs from `seen`). If the value then ends at the object
+      // fn last got, fn is not called and its view is stale (stage1's scheduledSub calls it). Two
+      // ways there, with A the object fn last got:
+      //   batch(() => { A.n = 1; trigger(s); set(s, B); }); set(s, A);
+      //   set(s, B); batch(() => { set(s, A); A.n = 1; trigger(s); });
+      // A later trigger repairs it; a tick never meets it
       if (value === seen) last = queue;
       seen = value;
       // After the call: one that throws leaves the next change to ask again
