@@ -30,6 +30,7 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
         if (entry[0] !== item) update(entry[1], item);
         entry[0] = item;
       } else entry = [item, create(item)];
+      // oxlint-disable-next-line prefer-destructuring
       const row = entry[1];
       if (row === cursor) cursor = row.nextSibling;
       else parent.insertBefore(row, cursor);

@@ -3,13 +3,20 @@
 // computeds, scopes and cleanups (`defer`) its run, or a `within` it, creates: they are disposed,
 // newest first, when it is disposed, and an effect's also before it re-runs.
 //
+// Public contract and tier profiles: ../docs/signal-semantics.md.
+// Design rationale, testing policy and known limitations: ../docs/signal-design.md.
+// The I-numbers below describe this implementation; they do not constrain other representations.
+//
 // Dev checks sit behind `process.env.NODE_ENV !== "production"`: a production build (which must
 // define it, e.g. `define: { "process.env.NODE_ENV": '"production"' }` in Bun.build) drops them
 // whole, so they cost no bytes there.
 //
-// Invariants:
-// - I1 A marked node's subscribers are marked (marks stop at marked nodes). Validation clears a
-//   mark when it descends into the node, so it also terminates on cycles.
+// Implementation invariants, at the phases described (native stack exhaustion excluded):
+// - I1 Marking propagates from a newly marked node to its subscribers, stopping at marked nodes.
+//   Ordinary runs restore that closure through repair. This is not a global invariant: validation
+//   clears a mark when it descends into a node, and a scheduled check may leave later computed
+//   deps marked under its unmarked runner until its callback or rejection repair (I10).
+//   Clearing on descent also makes validation terminate on cycles, which remain unsupported.
 // - I2 A link's `v` is the value its subscriber read, or, after a `trigger` of its dep, `queue`:
 //   no node holds it (unless a RangeError cut a trigger short), so the next check sees a change. A
 //   run that reads a source again after its stamp was voided (I4) links it again, so every value
@@ -21,9 +28,9 @@
 // - I4 Stamp: `runs` is the running reader's id (an effect's or sub's run or first run, a computed's
 //   evaluation). Each run takes a fresh id from `ids` and gives back the id it found when it ends,
 //   so what runs inside it (a nested run, untracked code) leaves its id as it was. A source's `o`
-//   is the id of the last run that read it (NONE: none), so `o === runs` means the running reader
-//   linked it in this run; `set` above depth 0 and an evaluation reset it (its value may change
-//   while a run that read it is open). A read first tries the link after the cursor (static
+//   is the id of the last run that read it (NONE: none); before id reuse, `o === runs` means the
+//   running reader linked it in this run. `set` above depth 0 and an evaluation reset it (its value
+//   may change while a run that read it is open). A read first tries the link after the cursor (static
 //   re-runs), then the stamp. Ids repeat after 2^30 runs.
 // - I5 Cursor: while an effect, sub or computed runs, its `v` is the last dep link its run read
 //   (undefined before the first); the run's end stores the cleanup or value there.
@@ -35,15 +42,19 @@
 //   waits for that (`climb`: nothing runs while an effect or sub above it is marked).
 // - I7 `depth` is above 0 while a batch, flush, effect's or sub's first run or disposal is open:
 //   writes then only mark and queue. A scope's body does not hold it (owner scopes), nor does a
-//   `within`: at depth 0 their writes run what they reach at once. At depth 0 no effect is marked or
-//   running (computeds stay marked until read) and no tracker is set; the owner is none, the scope
-//   whose body runs, or the target of a `within` in progress. A re-run sets the tracker and owner
-//   and leaves them set (its teardown runs as its own); the flush gives back the owner it found and
+//   `within`: at depth 0 their writes run what they reach at once. At a completed delivery boundary
+//   no effect is marked or running (computeds stay marked until read) and no tracker is set; a
+//   computed evaluated by a later get may set a tracker while depth stays 0. The owner at that
+//   boundary is none, the scope whose body runs, or a `within` target. A re-run sets tracker and
+//   owner and leaves them set (its teardown runs as its own); the flush gives back the owner it found and
 //   no tracker.
 // - I8 Teardown: children and cleanup nodes newest first, in one list, then the node's own
 //   cleanup. A node leaves its owner's list only when its teardown is done, so a `dispose` that
-//   re-enters a teardown in progress (a cleanup disposing an ancestor) finishes it first.
-// - I9 Cleanup errors are dropped (dev builds console.error them): teardown never throws.
+//   re-enters a teardown (a cleanup disposing an ancestor) drains its remaining work first.
+//   An already executing cleanup still returns to its original caller afterward.
+// - I9 Cleanup exceptions are caught (dev builds console.error them; production drops them), so
+//   they do not interrupt ordinary teardown. A dispose may still throw when its end flushes a
+//   notification caused by a cleanup's write and that notification throws.
 // - I10 A scheduled effect or sub (`scheduledEffect`, `scheduledSub`) calls its fn in its first
 //   run, the flush that run ends, and the flush its scheduler's callback starts (live runs), as
 //   effect() and sub() do. Its other runs are checks: a check calls no fn, gives back the last live
@@ -51,13 +62,20 @@
 //   its cleanup, and asks the scheduler once. The callback validates it again and starts a flush
 //   with it only if a value still differs. An effect is F.E|F.S between live runs (a check keeps
 //   its children and cleanup) and F.E during them (its teardown, and writes that reach it, as I6).
+//   A rejected submission keeps that cleanup and validates remaining marked deps before throwing:
+//   no callback was accepted to finish validation, so future writes must be able to mark it again.
 //
-// Unspecified (what this core does, not a promise):
+// Execution choices (FREEDOM-01; what this core does, not promises):
 // - Sibling order: creation order (the stack drain). Several errors in one flush: the last one
-//   thrown reaches the caller. Ids wrap after 2^30 runs.
+//   thrown reaches the caller. Cross-source work follows the runner stack; applications must not
+//   depend on its interleaving with pending siblings. Parent-first validation still applies.
+// - Exact NaN notification counts and callback receivers are not promised. Callbacks must not
+//   depend on `this`; use owner() where ownership is needed.
+//
+// Unsupported use and runtime limits:
 // - Writes in a computed's getter, cycles and endless write loops (production). Dev builds throw
 //   for a loop at a flush's millionth run, and for each run the flush still has queued.
-// - After a RangeError (stack overflow) out of a write, flush, batch end or dispose, the graph is
+// - After native stack exhaustion out of a write, flush, batch end or dispose, the graph is
 //   unspecified, but the call returns by throwing (no hang): each retry of the flush consumes an
 //   entry or unmarks a runner (`flush`, `climb`). A runner whose update overflowed misses that
 //   write, and later ones that reach it only through a computed it read (that stays marked: marks
@@ -66,27 +84,29 @@
 //   A trigger it cuts short can leave `queue` as the signal's value, its own lost: `set` one before
 //   using the signal again. One in a read (a first read of a very deep chain) is boxed by a getter
 //   it unwinds to, maybe before that getter's read was linked: it and what reads it can then throw
-//   it for good, whatever changes.
-// - What a cleanup creates belongs to the current owner: during a re-run's teardown, the effect
-//   re-running (I7). Under a disposed owner, that owner: the end of its run disposes it, but a
-//   teardown that disposed its own effect ends no run, so what a cleanup creates after that lives
-//   on. Dev builds throw for it, except during a sub's call. Between runs of a flush the owner is
-//   the last run's: computed getters validated there must not create (dev error). `owner()` returns
-//   that owner too (in a getter: a dev error).
-// - A `within` whose target is disposed during its fn: what fn then makes under it lives on until
-//   the target is disposed again (dev builds throw at the creation or when fn returns, even where
-//   an open run of the target, or of an owner above it, would dispose it).
+//   it for good, whatever changes. An application-thrown RangeError is an ordinary exception.
+// - Between runs of a flush the owner is the last run's: computed getters validated there must
+//   not create or ask owner() (dev errors). Ownership does not belong to a computed's evaluation.
+//
+// Lifecycle and delivery boundary details (see the public contract):
+// - Cleanup reads are untracked. What a cleanup creates belongs to the ambient owner: during a
+//   re-run's teardown, the effect re-running (I7); during explicit disposal, the caller's owner.
 // - A trigger, then a set back to the value its readers read, before they run (in a batch or a
 //   run) still runs them: an extra run, never a missed one. A sub that triggers its source on every
 //   call is an endless write loop.
 // - A sub's later call that writes its source and then throws is called again in the same flush.
 //   A node whose creation rethrows an error from the flush that ends its own effect()/sub() is
 //   disposed. A computed as a sub's source works as `get` reads it (its error reaches the writer).
-// - A scheduled runner's check returns at its first changed dep (`changed`), so a marked computed
-//   it read later can stay marked under it, unmarked (against I1), until its callback validates it.
-//   Its children keep running until its next live run disposes them. A scheduler that throws: the
-//   write gets its error, the runner asks again at its next change (one through such a computed
-//   waits for another), and an effect's last cleanup is dropped.
+//
+// Known implementation limitations, not guarantees for other implementations:
+// ../docs/signal-design.md#known-limitations-and-proposed-changes
+// - Ids wrap after 2^30 runs; a retained old stamp can collide with a reused id (I4).
+// - Under a disposed owner, a cleanup still creates under that owner: an open run's end disposes
+//   it, but a teardown that disposed its own effect ends no run, so later creations can live on.
+//   Dev builds throw for reactive creation there, except during a sub's call.
+// - A `within` whose target is disposed during its fn: what fn then makes under it lives on until
+//   the target is disposed again (dev builds throw at the creation or when fn returns, even where
+//   an open run of the target, or of an owner above it, would dispose it).
 //
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
 // Short names, `=== undefined` tests and chained assignments are deliberate (bytes; V8 speed), and
@@ -231,6 +251,11 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
   return n;
 };
 
+/**
+ * A lazy memo of `fn`: valid cached reads preserve its value, including object identity. Reads
+ * through get track dependencies; untracked reads are snapshots taken when the getter evaluates.
+ * See ../docs/signal-semantics.md (COMP-01) for getter restrictions and cache validity.
+ */
 export const computed = <T>(fn: () => T): Computed<T> =>
   create(F.C | F.M, fn, undefined) as unknown as Computed<T>;
 
@@ -608,7 +633,8 @@ const run = (e: Node): void => {
     if (e.f & F.D) return;
   }
   runs = ids = (ids + 1) & Id.MASK;
-  let fn: unknown;
+  // A scheduled check keeps the previous cleanup even if submission throws; live effects reset it.
+  let fn: unknown = e.v;
   try {
     fn = (e.g as () => unknown)();
   } finally {
@@ -688,7 +714,12 @@ const kill = (n: Node): void => {
   }
 };
 
-/** Disposes `node` and what it owns: children first, then its cleanup. Idempotent. */
+/**
+ * Disposes `node` and what it owns: children first, then its cleanup. Idempotent. Cleanup
+ * exceptions do not interrupt teardown; notifications caused by cleanup writes may throw when
+ * this call delivers them. A body already running continues; its remaining disposal work is
+ * finished when that run ends (LIFE-01 in ../docs/signal-semantics.md).
+ */
 export const dispose = (node: Effect | Scope | Computed<unknown>): void => {
   const n = node as unknown as Node;
   if (process.env.NODE_ENV !== "production") {
@@ -738,7 +769,8 @@ export { getOwner as owner };
 
 /**
  * The effect, sub or scope that owns `node`, if any: undefined for a root, and for a node disposed
- * (and out of its owner's list: during its own teardown it is still in it). Not its climb target
+ * and detached. Teardown keeps it linked until detachment, which reentrant disposal may finish
+ * before an outer cleanup returns. Not its climb target
  * (`o`, I3): that skips scopes. Walks the newer siblings (I3: the owner is the `p` whose newest
  * child is the node walked from), so it takes one step for its owner's newest child and one more
  * per newer sibling, however they were made.
@@ -817,11 +849,13 @@ export const trigger = <T>(signal: Signal<T>): void => {
 // ── Scheduled ────────────────────────────────────────────────────────────────
 
 /**
- * Calls `run` once, later, outside every batch, run and computed: `queueMicrotask`,
- * `requestAnimationFrame`, `setTimeout`, or a queue the app drains from one of those. Calling it
- * before returning is unsupported (dev builds throw); a second call does nothing. What it returns
- * (an id) is ignored. It is called in the runner's check, which tracks reads and owns what is
- * made: it should read and make nothing reactive.
+ * For each accepted request, calls `run` at most once, later, outside every batch, run and
+ * computed: `queueMicrotask`, `requestAnimationFrame`, `setTimeout`, or a queue drained from one of
+ * those. Calling back before returning or repeating an old request is unsupported (dev checks catch
+ * calls during reactive execution). Callback identity may be reused across requests. Submission
+ * must perform no reactive work; it runs inside the runner's check. A failed request must throw
+ * before retaining the callback. Return values and callback arguments are ignored.
+ * Rejection preserves the last live execution; a later eligible invalidation can request again.
  */
 export type Scheduler = (run: () => void) => unknown;
 
@@ -830,7 +864,8 @@ export type Scheduler = (run: () => void) => unknown;
  * `queueMicrotask`) to run it later instead: changes made before then coalesce, and it runs then
  * only if a value it read still differs (a change undone in between runs nothing). Its children and
  * cleanup stay until that run or its disposal. In the flush that runs it, it is an effect: a write
- * that reaches it there runs it again in that flush, and its own writes do not (I6).
+ * that reaches it there runs it again in that flush, and its own writes do not (I6). Coalescing
+ * pending changes does not promise at most one live run per scheduler callback or animation frame.
  */
 export const scheduledEffect = (
   // oxlint-disable-next-line typescript/no-invalid-void-type
@@ -873,7 +908,13 @@ export const scheduledEffect = (
         e.v = last;
         // Pending only once the call returns: one that throws leaves the next change to ask again
         if (!pending) {
-          schedule(commit);
+          try {
+            schedule(commit);
+          } catch (error) {
+            // No callback will finish validation: marked deps must not block future invalidation.
+            repair(e);
+            throw error;
+          }
           pending = true;
         }
         return cleanup;
@@ -890,7 +931,8 @@ export const scheduledEffect = (
  * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
  * the latest value, and none if the value is back to the one `fn` last got. What `fn` creates
  * belongs to it, across calls, until it is disposed. In the flush that calls it, it is a sub: a
- * write to `source` in `fn` calls `fn` again after it returns.
+ * write to `source` in `fn` calls `fn` again after it returns. Coalescing pending changes does not
+ * promise at most one live call per scheduler callback or animation frame.
  */
 export const scheduledSub = <T>(
   source: Signal<T> | Computed<T>,

@@ -1,6 +1,10 @@
 // The lite tier's signals: subs only (no graph, no owners). A write made while a callback runs is
 // queued and delivered after that callback returns, as the full tier's subs do: no write calls a
-// sub back inside a callback (I1), and a cascade of any length runs in one loop.
+// sub back inside a callback (I1), and a finite, converging cascade uses no recursive delivery.
+//
+// Public contract and tier profiles: ../../docs/signal-semantics.md.
+// Design rationale, testing policy and known limitations: ../../docs/signal-design.md.
+// The I-numbers below describe this implementation; they do not constrain other representations.
 //
 // Every sub records the value it was last called with, and a delivery is one compare of that record
 // with its signal's current value. A signal holds its first sub itself (callback `g`, record `c`),
@@ -26,10 +30,11 @@
 // whole, so they cost no bytes there after terser or swc (Bun's minifier alone leaves 4 B in a
 // bundle with `batch`: a declaration split in two).
 //
-// Invariants:
-// - I1 Held: at rest `held` and `dirty` are false and the queue is empty (after a stack overflow,
-//   see I6). A pass sets `held` for each call it makes and clears it after, and runs no user code
-//   between calls; every callback runs with `held` set (in a pass, or a first call `sub` holds). So
+// Implementation invariants, at the phases described (native stack exhaustion excluded):
+// - I1 Held: at a completed delivery boundary `held` and `dirty` are false and the queue is empty
+//   (after native stack exhaustion, see I6). A pass sets `held` for each call, clears it afterwards,
+//   and runs no user code between calls; every callback runs with `held` set (in a pass, or a first
+//   call `sub` holds). So
 //   no write starts a pass inside a callback: no callback is re-entered by a write, and no pass
 //   runs inside another.
 // - I2 Dirty: `dirty` is false only if the queue is empty and the running pass has caught nothing:
@@ -72,29 +77,38 @@
 //   hold: a trigger that shares a batch or callback with a set can go unnoticed (the FIXME in
 //   `scheduledSub`).
 //
-// Unspecified (what this core does, not a promise):
+// Execution choices (FREEDOM-01; what this core does, not promises):
 // - Sibling order: the first sub, then the nodes newest first; across signals, the newest queue
 //   entry first. Several errors in one pass: the last one caught reaches the caller (a batch end's
 //   replaces its body's; a pass's after a failed first call replaces that call's).
+// - A source walk finishes its pending siblings before newly queued sources. Applications must
+//   not depend on that interleaving, exact NaN notification counts, or callbacks' `this`.
+//
+// Unsupported use and runtime limits:
 // - Endless write loops hang in production, a sub writing NaN to its own signal included
 //   (`set(s, Number(v))`: NaN never equals its record). Dev builds throw from each callback after a
 //   pass's millionth call, so the pass drains and rethrows; the subs it skipped keep their old
 //   records (a later write of the same value does not reach them), and a legitimate pass of more
 //   than a million calls throws too.
-// - After a RangeError (stack overflow) a write may go undelivered: its pass or batch end could not
+// - After native stack exhaustion a write may go undelivered: its pass or batch end could not
 //   start, its walk was cut short, or an overflow at the pass's entry lost the entry popped for it
 //   (those subs lag until their signal's next write). Entries left queued ride with the next pass
 //   (they left `dirty` set), which also clears a `dirty` left set on an empty queue. A trigger it
 //   cuts short can leave `queue` as the signal's value, its own lost: `set` one before using the
-//   signal again.
+//   signal again. An application-thrown RangeError is an ordinary callback exception.
+// - A scheduler that calls back inside a callback or batch (before returning, say) starts a pass
+//   inside another, against I1: dev builds throw. A request's callback must not be called twice,
+//   even after another request has been made; callback identity may be reused.
+//
+// Delivery details and implementation limitations:
 // - A trigger, then a set back to the value a sub was last called with, before it is called (in a
 //   batch or a callback) still calls it: an extra call, never a missed one (a scheduled sub can
-//   miss one: I7). A sub that triggers its own signal on every call is an endless write loop.
+//   miss one: I7). That scheduled-trigger gap is a known limitation, not shared full/lite behavior:
+//   ../../docs/signal-design.md#known-limitations-and-proposed-changes.
+//   A sub that triggers its own signal on every call is an endless write loop.
 // - Queue growth: one entry per write made while `held` that changes a signal with a sub (a
 //   batch's writes, a callback's), so a batch of n such writes holds n entries until its end; the
-//   queue keeps its peak capacity.
-// - A scheduler that calls back inside a callback or batch (before returning, say) starts a pass
-//   inside another, against I1: dev builds throw.
+//   queue keeps its peak capacity. This storage policy is not an API requirement.
 //
 // Values compare with === (NaN counts as changed; dev builds warn once per signal of NaN set over
 // NaN). Property names are short because minifiers keep them; `v, s, g` sit at the same offsets in
@@ -378,10 +392,12 @@ export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
 }) as never;
 
 /**
- * Calls `run` once, later, outside every callback and batch: `queueMicrotask`,
- * `requestAnimationFrame`, `setTimeout`, or a queue the app drains from one of those. Calling it
- * before returning is unsupported (dev builds throw); a second call does nothing. What it returns
- * (an id) is ignored.
+ * For each accepted request, calls `run` at most once, later, outside every callback and batch:
+ * `queueMicrotask`, `requestAnimationFrame`, `setTimeout`, or a queue drained from one of those.
+ * Calling back before returning or repeating an old request is unsupported (dev checks catch
+ * calls during reactive execution). Callback identity may be reused across requests.
+ * Submission must perform no reactive work. A failed request must throw before retaining the
+ * callback. Return values and callback arguments are ignored. See ../../docs/signal-semantics.md.
  */
 export type Scheduler = (run: () => void) => unknown;
 
@@ -391,7 +407,8 @@ export type Scheduler = (run: () => void) => unknown;
  * the latest value, and none if the value is back to the one `fn` last got (a trigger still calls
  * it, unless the same batch or callback also sets the signal). That call runs in a pass, as a
  * sub's: writes `fn` makes are delivered after it returns, and one to the signal calls `fn` again
- * then. Disposing it drops a pending call.
+ * then. Disposing it drops a pending call. Coalescing pending changes does not promise at most
+ * one live call per scheduler callback or animation frame.
  */
 export const scheduledSub: <T>(
   signal: Signal<T>,

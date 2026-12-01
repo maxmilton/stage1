@@ -4,8 +4,12 @@
 // node and link fields and the "faults" group runs a copy of src/signal.ts with errors injected at
 // its functions' heads (white-box). Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the production-only tests run; dev checks skip).
+// Public rule IDs refer to docs/signal-semantics.md. Black-box regressions here supplement that
+// contract; the Implementation and Characterization groups may change with the algorithm.
+// The reduced-mask rollover probe changes only the run-id mask and states an acceptance target
+// with test.failing; its failure is a known limitation, not a required runtime behavior.
 
-import { describe, expect, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import {
   batch,
   type Computed,
@@ -24,6 +28,7 @@ import {
   untracked,
   within,
 } from "../../src/signal.ts";
+import type * as Core from "../../src/signal.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const PROD = process.env.NODE_ENV === "production";
@@ -127,7 +132,7 @@ describe("keep-alive computeds", () => {
 });
 
 describe("own writes (I6)", () => {
-  test("an effect incrementing what it reads runs once per outside write", () => {
+  test("[RUN-02] an effect incrementing what it reads runs once per outside write", () => {
     expect.assertions(2);
     const s = signal(0);
     let runs = 0;
@@ -1408,7 +1413,7 @@ const depsOf = (node: unknown): RawLink[] => {
 };
 const M_BIT = 8;
 
-describe("mechanisms", () => {
+describe("Implementation: mechanisms", () => {
   describe("stamp: a run links a source once (I4)", () => {
     test("a signal read many times in one run, around other reads, is linked once", () => {
       expect.assertions(3);
@@ -2061,8 +2066,25 @@ interface Faulty {
   dispose: typeof dispose;
   FAULT: Record<Site | "thrown", number>;
 }
+
+/** Loads a test-only source copy; resolving and transpiling happen outside expected failures. */
+const loadCopy = async <T>(source: string): Promise<T> => {
+  // A blob URL has no directory: its relative imports (./dev.ts) resolve from src/ instead.
+  const code = source.replaceAll(
+    /(?<= from ")\.\/(?=[^"]+")/gu,
+    `${Bun.pathToFileURL(`${import.meta.dir}/../../src`).href}/`,
+  );
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code);
+  const url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
+  try {
+    return (await import(url)) as T;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+};
+
 /** The faulty copy, loaded from a blob URL as JavaScript (no file is written). */
-const faulty = await (async (): Promise<Faulty> => {
+const faulty = await ((): Promise<Faulty> => {
   let code = faultSource;
   for (const site of found) {
     code = code.replace(
@@ -2072,19 +2094,45 @@ const faulty = await (async (): Promise<Faulty> => {
     );
   }
   code += "\nexport const FAULT = { changed: 0, run: 0, update: 0, climb: 0, thrown: 0 };\n";
-  // A blob URL has no directory: its relative imports (./dev.ts) resolve from src/ instead
-  code = code.replaceAll(
-    /(?<= from ")\.\/(?=[^"]+")/gu,
-    `${Bun.pathToFileURL(`${import.meta.dir}/../../src`).href}/`,
-  );
-  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code);
-  const url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
-  try {
-    return (await import(url)) as Faulty;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  return loadCopy<Faulty>(code);
 })();
+
+// LIMIT-04: change only the identifier mask, not tracking or delivery. This reproduces identifier
+// reuse cheaply; it is not a billion-run endurance test. A changed fixture fails before test.failing.
+const stampMask = /^ {2}MASK = 0x3fffffff,$/gmu;
+if (faultSource.match(stampMask)?.length !== 1) {
+  throw new Error("LIMIT-04 fixture must replace exactly one run-id mask");
+}
+const reduced = await loadCopy<typeof Core>(faultSource.replace(stampMask, "  MASK = 0xf,"));
+describe("reduced run-id mask", () => {
+  let seen: number[];
+  beforeEach(() => {
+    const s = reduced.signal(0);
+    reduced.dispose(
+      reduced.effect(() => {
+        reduced.get(s);
+      }),
+    ); // source retains this run's stamp
+    for (let i = 0; i < 15; i++) reduced.dispose(reduced.effect(() => {}));
+    seen = [];
+    const handle = reduced.effect(() => {
+      seen.push(reduced.get(s));
+    }); // reuses the old reader's stamp
+    try {
+      reduced.set(s, 1);
+    } finally {
+      reduced.dispose(handle);
+    }
+  });
+
+  test.failing(
+    "Known limitation [LIMIT-04]: a new reader survives reduced-mask identifier reuse",
+    () => {
+      expect(seen).toEqual([0, 1]);
+    },
+  );
+});
+
 // A persistent fault, as a real overflow at one stack height (finite, so a core that retries
 // forever still ends)
 const PERSISTENT = 200_000;
@@ -2137,7 +2185,7 @@ const GRAPHS = [
   ["a sub on s over one child effect", () => nested(1, 1, "sub")],
 ] as const;
 
-describe("faults (a RangeError at a fixed stack height)", () => {
+describe("Characterization: faults (a RangeError at a fixed stack height)", () => {
   test("the copy has every fault site", () => {
     expect.assertions(1);
     expect(found).toEqual([...SITES]);

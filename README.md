@@ -27,6 +27,8 @@ An app imports its signals from one of three tiers, each with its own core:
 
 All three export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
 
+The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation.
+
 ```ts
 import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code
 
@@ -127,9 +129,17 @@ sub(selected, (next) => {
 
 [`examples/select.ts`](examples/select.ts) is this composition, tested.
 
+### Computed values (`stage1`)
+
+`computed(fn)` is a lazy memo: its first `get` evaluates `fn`, and later reads reuse the cached result while its tracked observations remain valid. That includes object identity: two cached reads do not create two objects. A tracked dependency changing can require reevaluation, but an unchanged computed result stops downstream notification. Getters calculate values; writes, lifetime changes, ambient owner/context access and creating owned reactive nodes inside a getter are unsupported. See [COMP-01](docs/signal-semantics.md#comp-01).
+
+An untracked input (`signal.v`, or a read inside `untracked`) is a snapshot taken when the getter evaluates. Changing it alone does not refresh the memo. An invalid computed may also evaluate while a consumer validates its previously read dependencies, before that consumer's body runs. Permitted validation orders can therefore take different snapshots; see the [hide/change/show example](docs/signal-design.md#validation-demand-decisions). Use a plain function when each call should take a fresh snapshot, or track the input when its changes should invalidate the computed. Neither tracking nor ownership propagates across an `await`.
+
 ### Owners (`stage1`)
 
 An effect, sub or scope owns the effects, subs, computeds, scopes and `defer` cleanups its run creates; disposing it disposes them, newest first. An effect also disposes them before each re-run; a sub keeps them across calls. `scope(fn)` runs `fn` once, untracked, as an owner, and does not batch: at top level a write in `fn` runs the effects it reaches before `set` returns (`scope(() => batch(() => …))` runs them once, after the body). A scope made where nothing owns it is a root: keep it and dispose it.
+
+Cleanup reads are untracked. A cleanup runs under the rerunning effect during that effect's teardown, or under the caller's owner during explicit disposal. Its exception does not interrupt teardown (development builds report it; production drops it). `dispose` can still throw when cleanup writes cause a notification that throws during delivery. Disposing a runner does not interrupt its JavaScript body already in progress. See [LIFE-01](docs/signal-semantics.md#life-01) for the lifecycle boundary and the [known limitations](docs/signal-design.md#known-limitations-and-proposed-changes) for creation after an owner dies during `within`.
 
 To dispose a root with `using` (`using app = scope(() => …)`: disposed when the block ends), run the init code in [`examples/disposable/disposable.ts`](examples/disposable/disposable.ts) (tested, not exported; copy it) once at startup. It sets `Symbol.dispose` once on the prototype every node shares, so it costs nothing per node; a property on each node would change its shape and slow the core. Its `declare module "stage1"` augmentation types every effect, sub, scope and computed as `Disposable`, in the whole TypeScript program that includes it.
 
@@ -295,7 +305,7 @@ const Counter = (container: Element) =>
 
 ### Scheduled effects and subs (`stage1`; `scheduledSub` on `stage1/lite` too)
 
-`scheduledEffect(fn, schedule?)` and `scheduledSub(source, fn, schedule?)` are an effect and a sub whose later runs wait for a scheduler: `queueMicrotask` by default, or any function that calls its callback later, such as `requestAnimationFrame`. The first run is at once, as for `effect` and `sub`. After it, a write that changes a value it read does not run it: it asks the scheduler once. Writes until the callback coalesce, and the callback runs it once, with the latest values, only if a value it read still differs (a change undone in between runs nothing).
+`scheduledEffect(fn, schedule?)` and `scheduledSub(source, fn, schedule?)` are an effect and a sub whose later runs wait for a scheduler: `queueMicrotask` by default, or any function that calls its callback later, such as `requestAnimationFrame`. The first run is at once, as for `effect` and `sub`. Between live runs, a write that changes a value it read asks the scheduler once. Pending writes coalesce: the callback validates the latest values and starts live delivery only if an observation still differs (ordinary changes undone in between run nothing). Cascades during live delivery can run it again, so this is not a promise of one execution per frame. See [SCHED-01](docs/signal-semantics.md#sched-01).
 
 ```ts
 import { get, list, scheduledEffect, scheduledSub, signal } from "stage1";
@@ -304,7 +314,7 @@ const x = signal(0);
 const box = document.createElement("div");
 scheduledEffect(() => {
   box.style.transform = `translateX(${get(x)}px)`;
-}, requestAnimationFrame); // one run per frame, however often x changes
+}, requestAnimationFrame); // coalesce pending changes into the next frame
 
 interface Item {
   readonly id: number;
@@ -316,15 +326,16 @@ const rows = list(document.createElement("ul"), "id", (item: Item) => {
   li.textContent = item.label;
   return li;
 });
-scheduledSub(items, rows, requestAnimationFrame); // one reconcile per frame, with the latest items
+scheduledSub(items, rows, requestAnimationFrame); // reconcile the latest pending items at the frame
 ```
 
 - Until it runs, a scheduled effect keeps what its last run made and its cleanup, and its children keep running. They go just before that run, in an effect's order (children newest first, then the cleanup), or when it is disposed. A scheduled sub keeps what `fn` makes until it is disposed, as `sub` does. Disposing either drops its pending run.
 - In the flush its callback starts (and at its first run) it is an effect or a sub: a write that reaches it there, from an effect its run wrote to, runs it again in that flush, so it settles before the callback returns. Its own writes are as `effect`'s (no run again) and `sub`'s (`fn` again after it returns, until the value is stable), and writes in a scheduled sub's `fn` are batched. `owner()` in `fn` is its handle.
 - A write that reaches it while its run is pending still costs a validation and a check (a run that calls no `fn`): the saving is the work `fn` does not do. For a value written far more often than it is shown, keep it outside signals (a buffer, or a loop of your own) and publish it once per frame.
-- The scheduler must call back later, from a microtask, frame or timer: outside every batch, run and computed (a development build throws for a call before the scheduler returns, or inside a batch). Extra calls do nothing, and its argument and return value are ignored. One that throws makes the write throw, and the next change asks again; a scheduled effect's last cleanup is then dropped.
+- Each accepted scheduler request must call back at most once, later, from a microtask, frame or timer: outside every batch, run and computed (development checks catch a call before the scheduler returns, or inside a batch). Submission must perform no reactive work. Callback identity can be reused: repeating an old request's callback after another request is unsupported. Values passed to the callback and the scheduler's return value are ignored.
+- A rejected request must throw before retaining its callback. Other eligible work drains before an error reaches the delivery boundary. In full, rejection preserves the runner's observations, outstanding direct force and owned resources/cleanup. A later eligible invalidation can request again, including later in the same flush; rejection alone does not retry. See [SCHED-01](docs/signal-semantics.md#sched-01).
 - To run many in one microtask or frame, pass a scheduler of your own that queues callbacks and drains them there: each scheduled effect asks once per pending run, so a plain array will do. `task` stays as it is: read it in a scheduled effect.
-- `stage1/lite`'s `scheduledSub` keeps these timings, with its sub's rules: its call runs in a pass (writes `fn` makes are delivered after it returns), a `trigger` still calls it, and it owns nothing (lite has no owners). Inside a callback or batch, a development build throws for the scheduler's call.
+- `stage1/lite`'s `scheduledSub` keeps these timings, with its sub's rules: its call runs in a pass (writes `fn` makes are delivered after it returns), and it owns nothing. A trigger normally forces delivery, but mixing a trigger and a set in the same held period can lose that notification: a [known full/lite difference](docs/signal-design.md#known-limitations-and-proposed-changes). Inside a callback or batch, a development build throws for the scheduler's call.
 - `stage1/ultralite` has no scheduled sub, as it holds no module state: coalesce in its one sub, and cancel the frame when you dispose it.
 
 ```ts
@@ -729,7 +740,7 @@ const panel = scope(() => {
 });
 ```
 
-**Cold computeds, explicitly.** stage1's computeds never go cold on their own: one nobody reads stays linked to its sources (each write still walks to it) until its owner disposes it. To make a shared derivation exist only while something needs it, build it in a `leaseScope` generation: the first lease makes it, consumers share one instance and one evaluation per change, and the last release disposes it, unlinking it from its sources and dropping its cache.
+**Cold computeds, explicitly.** stage1's computeds never go cold on their own: an evaluated one nobody reads stays linked to its sources until it is disposed or becomes unreachable. To make a shared derivation exist only while something needs it, build it in a `leaseScope` generation: the first lease makes it, consumers share one instance and its cached evaluations, and the last release disposes it, unlinking it from its sources. Release application references to that generation too: a retained disposed computed currently retains its getter and cached value (see [known limitations](docs/signal-design.md#known-limitations-and-proposed-changes)).
 
 ```ts
 import { type Computed, computed, defer, effect, get, leaseScope, scope } from "stage1";

@@ -1,5 +1,8 @@
 // Context (context, provide, inject) and ownerOf, the owner walk inject uses (src/signal.ts). Run in both modes: `bun test`
 // and `NODE_ENV=production bun test` (the dev checks group skips).
+// OWN-01 and CTX-01 in docs/signal-semantics.md cover ownership and context observations. Tests
+// named Implementation inspect replaceable storage; memory checks are runtime-specific quality
+// coverage, and production misuse is characterization rather than supported behavior.
 
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { list } from "../../src/reconcile.ts";
@@ -129,7 +132,7 @@ describe("ownerOf", () => {
     expect(ownerOf(node)).toBe(root);
   });
 
-  test("is a scope between two effects, not the effect above it", () => {
+  test("[OWN-01] is a scope between two effects, not the effect above it", () => {
     expect.assertions(1);
     const made: (Effect | Scope)[] = [];
     effect(() => {
@@ -318,7 +321,7 @@ describe("context", () => {
     }).toBeFunction();
   });
 
-  test("makes a WeakMap at runtime: the key type is branding only", () => {
+  test("Implementation: makes a WeakMap at runtime: the key type is branding only", () => {
     expect.assertions(1);
     expect(context()).toBeInstanceOf(WeakMap);
   });
@@ -400,7 +403,7 @@ describe("inject", () => {
     expect(within(child, () => inject(key))).toBe(1);
   });
 
-  test("the nearest provider shadows an ancestor's", () => {
+  test("[CTX-01] the nearest provider shadows an ancestor's", () => {
     expect.assertions(1);
     const key = context<number>();
     let seen: number | undefined;
@@ -416,7 +419,7 @@ describe("inject", () => {
     expect(seen).toBe(2);
   });
 
-  test("an explicit undefined shadows an ancestor's value", () => {
+  test("[CTX-01] an explicit undefined shadows an ancestor's value", () => {
     expect.assertions(1);
     const key = context<number | undefined>();
     let seen: number | undefined = 0;
@@ -541,7 +544,7 @@ describe("provide", () => {
     expect(within(child, () => inject(key))).toBe(2);
   });
 
-  test("again on the same owner adds no cleanup node (white-box)", () => {
+  test("Implementation: again on the same owner adds no cleanup node", () => {
     expect.assertions(1);
     const key = context<number>();
     const counts: number[] = [];
@@ -555,7 +558,7 @@ describe("provide", () => {
     expect(counts).toEqual([1, 1, 1]);
   });
 
-  test("a sub's later calls replace its value and add no cleanup node (white-box)", () => {
+  test("Implementation: a sub's later calls replace its value and add no cleanup node", () => {
     expect.assertions(1);
     const key = context<number>();
     const s = signal(0);
@@ -600,7 +603,7 @@ describe("provide", () => {
     expect(seen).toEqual([1, 2]);
   });
 
-  test("an effect's re-runs leave one cleanup node per key (white-box)", () => {
+  test("Implementation: an effect's re-runs leave one cleanup node per key", () => {
     expect.assertions(1);
     const key = context<number>();
     const s = signal(1);
@@ -612,7 +615,7 @@ describe("provide", () => {
     expect(children(handle)).toBe(1);
   });
 
-  test("a key does not keep alive an owner that was never disposed", async () => {
+  test("Quality: a key does not keep alive an owner that was never disposed", async () => {
     expect.assertions(1);
     const key = context<object>();
     const alive = await survivors(() =>
@@ -625,7 +628,7 @@ describe("provide", () => {
 });
 
 describe("non-reactivity", () => {
-  test("inject in an effect subscribes it to nothing: a replace does not re-run it", () => {
+  test("[CTX-01] inject in an effect subscribes it to nothing: a replace does not re-run it", () => {
     expect.assertions(1);
     const key = context<number>();
     let runs = 0;
@@ -768,7 +771,7 @@ describe("scheduled effects and subs", () => {
     expect(seen).toEqual([1, 1]);
   });
 
-  test("a scheduled sub's later calls replace its value and add no cleanup node (white-box)", () => {
+  test("Implementation: a scheduled sub's later calls replace its value and add no cleanup node", () => {
     expect.assertions(1);
     const key = context<number>();
     const s = signal(0);

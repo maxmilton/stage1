@@ -1,3 +1,5 @@
+// Shared signal clauses from docs/signal-semantics.md, with each test gated by tier capabilities.
+// Rule IDs identify conformance coverage; diagnostics and memory checks have separate groups.
 // The subs-only signal contract stage1/lite promises, run on both tiers (stage1's sub keeps it
 // too, apart from ownership) and, where a test keeps one sub per signal and needs no batch, on
 // stage1/ultralite (which has none): sub, set, dispose, batch, errors and memory. Order among subs
@@ -206,16 +208,34 @@ describe.each(TIERS)("on %s", (_name, t) => {
     });
 
   describe("signal", () => {
-    test("get and .v give the value last set", () => {
+    test("[VAL-01] get and .v give the value last set", () => {
       expect.assertions(1);
       const source = t.signal(1);
       t.set(source, 2);
       expect([t.get(source), source.v]).toEqual([2, 2]);
     });
+
+    test("[VAL-01] function values are stored and delivered without invocation", () => {
+      expect.assertions(4);
+      const initial = (): never => {
+        throw new Error("initializer invoked");
+      };
+      const next = (): never => {
+        throw new Error("updater invoked");
+      };
+      const source = t.signal(initial);
+      const { seen, handle } = watch(source);
+      expect(t.get(source)).toBe(initial);
+      t.set(source, next);
+      expect(t.get(source)).toBe(next);
+      expect(source.v).toBe(next);
+      expect(seen).toEqual([initial, next]);
+      t.dispose(handle);
+    });
   });
 
   describe("sub", () => {
-    test("calls back with the current value before returning", () => {
+    test("[RUN-01] calls back with the current value before returning", () => {
       expect.assertions(1);
       const source = t.signal(1);
       t.set(source, 2);
@@ -252,21 +272,30 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(seen).toHaveLength(2);
     });
 
-    test("NaN written over NaN calls back again", () => {
+    test("[VAL-01] NaN written over NaN does not lose delivery", () => {
       expect.assertions(1);
       const source = t.signal(Number.NaN);
       const { seen } = watch(source);
       t.set(source, Number.NaN);
-      expect(seen).toHaveLength(2);
+      expect(seen.length).toBeGreaterThan(1);
     });
 
-    test("-0 written over 0 calls back nothing", () => {
-      expect.assertions(1);
-      const source = t.signal(0);
-      const { seen } = watch(source);
-      t.set(source, -0);
-      expect(seen).toHaveLength(1);
-    });
+    test.each([
+      ["0", 0, -0],
+      ["-0", -0, 0],
+    ] as const)(
+      "[VAL-01] a strict-equal zero write keeps the stored %s and calls back nothing",
+      (_label, initial, next) => {
+        expect.assertions(3);
+        const source = t.signal<number>(initial);
+        const { seen, handle } = watch(source);
+        t.set(source, next);
+        expect(seen).toHaveLength(1);
+        expect(Object.is(source.v, initial)).toBe(true);
+        expect(Object.is(t.get(source), initial)).toBe(true);
+        t.dispose(handle);
+      },
+    );
 
     test.if(t.subs === "many")("loosely equal values are changes: === compares", () => {
       expect.assertions(1);
@@ -296,7 +325,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
     });
   });
 
-  describe("NaN written over NaN", () => {
+  describe("Diagnostics: NaN written over NaN", () => {
     test.if(DEV)("dev: warns", () => {
       expect.assertions(1);
       const source = t.signal(Number.NaN);
@@ -717,7 +746,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(read).toEqual([1, 1]);
     });
 
-    test("a value restored before the end notifies nothing", () => {
+    test("[BATCH-01, OBS-02] a value restored before the end notifies nothing", () => {
       expect.assertions(1);
       const source = t.signal(0);
       const { seen } = watch(source);
@@ -741,17 +770,18 @@ describe.each(TIERS)("on %s", (_name, t) => {
     });
 
     test.if(t.subs === "many")(
-      "a sub created after a write learns of the restore when another sub watches too",
+      "[OBS-02] subscribers with different histories see a restore independently",
       () => {
-        expect.assertions(1);
+        expect.assertions(2);
         const source = t.signal(0);
-        watch(source);
+        const earlier = watch(source);
         let seen: number[] = [];
         batch(() => {
           t.set(source, 1);
           ({ seen } = watch(source));
           t.set(source, 0);
         });
+        expect(earlier.seen).toEqual([0]);
         expect(seen).toEqual([1, 0]);
       },
     );
@@ -887,6 +917,33 @@ describe.each(TIERS)("on %s", (_name, t) => {
   });
 
   describe("errors", () => {
+    test.if(hasBatch)(
+      "[RUN-02, OBS-02] a failed callback still records its delivered value",
+      () => {
+        expect.assertions(3);
+        const source = t.signal(0);
+        const error = new Error("delivery");
+        const seen: number[] = [];
+        const handle = t.sub(source, (value) => {
+          seen.push(value);
+          if (value === 1) throw error;
+        });
+        expect(
+          thrownBy(() => {
+            t.set(source, 1);
+          }),
+        ).toBe(error);
+        batch(() => {
+          t.set(source, 2);
+          t.set(source, 1);
+        });
+        expect(seen).toEqual([0, 1]);
+        t.set(source, 3);
+        expect(seen).toEqual([0, 1, 3]);
+        t.dispose(handle);
+      },
+    );
+
     test.if(t.subs === "many")("a throwing callback does not stop the other subs", () => {
       expect.assertions(1);
       const source = t.signal(0);
@@ -1087,7 +1144,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
     );
   });
 
-  describe("memory", () => {
+  describe("Quality: memory", () => {
     test("a disposed sub's callback is collectable", async () => {
       expect.assertions(1);
       const source = t.signal(1);

@@ -6,8 +6,11 @@
 // runs on stage1 alone. Most tests drive a manual scheduler; some run the default
 // (queueMicrotask). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun
 // test` (the dev checks groups skip).
+// SCHED-01 in docs/signal-semantics.md states the supported scheduler contract. Known limitation
+// targets use test.failing while the runtime differs; they are not current guarantees. Link identity
+// is an implementation check and collectability is a runtime-specific quality check.
 
-import { describe, expect, spyOn, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
 import {
@@ -81,7 +84,7 @@ describe("scheduledEffect scheduling", () => {
     expect(seen).toEqual([1]);
   });
 
-  test("changes ask the scheduler once and run nothing before its callback", () => {
+  test("[SCHED-01] changes ask the scheduler once and run nothing before its callback", () => {
     expect.assertions(1);
     const m = manual();
     const seen: number[] = [];
@@ -231,7 +234,8 @@ describe("scheduledEffect scheduling", () => {
     expect(seen).toEqual([0, 1]);
   });
 
-  test("a second call of the same callback runs nothing, even after its run wrote a dep", () => {
+  // This immediate duplicate does not establish safety of stale callbacks across requests.
+  test("Characterization: an immediate second callback runs nothing, even after its run wrote a dep", () => {
     expect.assertions(1);
     const held: (() => void)[] = [];
     const a = signal(0);
@@ -857,27 +861,96 @@ describe("scheduledEffect writes and errors", () => {
     expect(seen).toEqual([0, 2]);
   });
 
-  // The cleanup is the check's return value, which a throw loses; see src/signal.ts's unspecified notes
-  test("Accepted tradeoff: a scheduler that throws drops the last run's cleanup", () => {
-    expect.assertions(1);
-    const a = signal(0);
-    const log: string[] = [];
-    const handle = scheduledEffect(
-      () => {
-        get(a);
-        return () => {
-          log.push("cleanup");
-        };
-      },
-      () => {
-        throw new Error("scheduler");
-      },
-    );
-    thrownBy(() => {
-      set(a, 1);
+  // Rejected submissions keep no job and preserve the last live run's resources and observations.
+  describe("rejected scheduler cleanup", () => {
+    let log: string[];
+    let beforeDispose: string[];
+    beforeEach(() => {
+      const a = signal(0);
+      log = [];
+      const error = new Error("scheduler");
+      const handle = scheduledEffect(
+        () => {
+          get(a);
+          return () => {
+            log.push("cleanup");
+          };
+        },
+        () => {
+          throw error;
+        },
+      );
+      try {
+        if (
+          thrownBy(() => {
+            set(a, 1);
+          }) !== error
+        )
+          throw new Error("missing scheduler rejection");
+        beforeDispose = [...log];
+      } finally {
+        dispose(handle);
+      }
     });
-    dispose(handle);
-    expect(log).toEqual([]);
+
+    test("[SCHED-01] rejected scheduling preserves the last cleanup", () => {
+      expect({ beforeDispose, afterDispose: log }).toEqual({
+        beforeDispose: [],
+        afterDispose: ["cleanup"],
+      });
+    });
+  });
+
+  describe("rejected scheduler computed dependency", () => {
+    let seen: number[][];
+    let beforeFlush: number[][];
+    let pending: number;
+    beforeEach(() => {
+      const m = manual();
+      const error = new Error("scheduler");
+      let reject = true;
+      const a = signal(0);
+      const b = signal(0);
+      const c = computed(() => get(b) * 2);
+      seen = [];
+      const handle = scheduledEffect(
+        () => {
+          seen.push([get(a), get(c)]);
+        },
+        (run) => {
+          if (reject) throw error; // reject before retaining the callback: SCHED-01
+          m.schedule(run);
+        },
+      );
+      try {
+        const rejected = thrownBy(() => {
+          batch(() => {
+            set(a, 1); // The live run observed this direct source before c.
+            set(b, 1);
+          });
+        });
+        if (rejected !== error) throw new Error("missing scheduler rejection");
+        reject = false;
+        set(b, 2); // only the later computed dependency changes
+        beforeFlush = [...seen];
+        ({ pending } = m);
+        m.flush();
+      } finally {
+        dispose(handle);
+        dispose(c);
+      }
+    });
+
+    test("[SCHED-01] a computed-only change requests again after rejection", () => {
+      expect({ beforeFlush, pending, afterFlush: seen }).toEqual({
+        beforeFlush: [[0, 0]],
+        pending: 1,
+        afterFlush: [
+          [0, 0],
+          [1, 4],
+        ],
+      });
+    });
   });
 
   // Regression: links recorded a returned value and a thrown one alike
@@ -908,7 +981,7 @@ describe("scheduledEffect writes and errors", () => {
   });
 });
 
-describe("scheduledEffect mechanisms", () => {
+describe("Implementation: scheduledEffect mechanisms", () => {
   // White-box: a signal's `s` is its newest subscriber link
   test("checks and static scheduled runs keep its link objects", () => {
     expect.assertions(1);
@@ -929,7 +1002,7 @@ describe("scheduledEffect mechanisms", () => {
   });
 });
 
-describe("scheduledEffect memory", () => {
+describe("Quality: scheduledEffect memory", () => {
   test("a disposed scheduled effect whose callback is pending is collectable once its scheduler lets it go", async () => {
     expect.assertions(1);
     const a = signal(0);
@@ -1099,6 +1172,65 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     t.trigger(s);
     m.flush();
     expect(lengths).toEqual([0, 1]);
+  });
+
+  // LIMIT-03: the same sequence is a passing full-tier reference and an expected failure on lite.
+  describe.each([
+    ["trigger, replacement, restoration", true],
+    ["replacement, restoration, trigger", false],
+  ] as const)("mixed writes: %s", (_sequence, triggerFirst) => {
+    let seen: number[];
+    let beforeFlush: number[];
+    let pending: number;
+    beforeEach(() => {
+      const m = manual();
+      const original = { value: 0 };
+      const replacement = { value: 2 };
+      const s = t.signal(original);
+      seen = [];
+      const handle = t.scheduledSub(
+        s,
+        (value) => {
+          seen.push(value.value);
+        },
+        m.schedule,
+      );
+      try {
+        if (triggerFirst) {
+          t.batch(() => {
+            original.value = 1;
+            t.trigger(s);
+            t.set(s, replacement);
+          });
+          t.set(s, original);
+        } else {
+          t.set(s, replacement);
+          t.batch(() => {
+            t.set(s, original);
+            original.value = 1;
+            t.trigger(s);
+          });
+        }
+        beforeFlush = [...seen];
+        ({ pending } = m);
+        m.flush();
+      } finally {
+        t.dispose(handle);
+      }
+    });
+
+    (t === LITE ? test.failing : test)(
+      t === LITE
+        ? "Known limitation [LIMIT-03]: a mixed trigger survives replacement and restoration"
+        : "[SCHED-01] a mixed trigger survives replacement and restoration",
+      () => {
+        expect({ beforeFlush, pending, afterFlush: seen }).toEqual({
+          beforeFlush: [0],
+          pending: 1,
+          afterFlush: [0, 1],
+        });
+      },
+    );
   });
 
   test("disposed while a callback is pending: the callback calls nothing", () => {

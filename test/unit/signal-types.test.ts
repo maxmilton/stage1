@@ -1,5 +1,7 @@
 // Type contracts of the signal core's public API (the runtime behaviour is in signal.test.ts and
 // signal-mechanisms.test.ts; list's types are in reconcile.test.ts).
+// DOMAIN-01 in docs/signal-semantics.md: static API shape and negative typing examples, checked by
+// the repository's type-checking gate as well as the runtime test runner.
 // oxlint-disable typescript/no-invalid-void-type
 
 import { describe, expect, expectTypeOf, test } from "bun:test";

@@ -1723,24 +1723,29 @@ describe("lite signals", () => {
   });
 
   describe("equality", () => {
-    test("is ===: NaN over NaN notifies, -0 over 0 does not", () => {
-      expect.assertions(1);
+    test("[VAL-01] NaN over NaN notifies, -0 over 0 does not", () => {
+      expect.assertions(3);
       const nan = signal(Number.NaN);
       const zero = signal(0);
       const nanSeen = watch(nan).seen;
       const zeroSeen = watch(zero).seen;
+      const initialCalls = nanSeen.length;
       set(nan, Number.NaN);
       set(zero, -0);
-      expect([nanSeen.length, zeroSeen.length]).toEqual([2, 1]);
+      expect(nanSeen.length).toBeGreaterThan(initialCalls);
+      expect(nanSeen.slice(initialCalls).every((value) => Number.isNaN(value))).toBe(true);
+      expect(zeroSeen).toEqual([0]);
     });
 
-    test("a node is called when its signal changes to NaN", () => {
-      expect.assertions(1);
+    test("[VAL-01] a node is called when its signal changes to NaN", () => {
+      expect.assertions(3);
       const source = signal(0);
       sub(source, noop);
       const node = watch(source);
       set(source, Number.NaN);
-      expect(node.seen).toEqual([0, Number.NaN]);
+      expect(node.seen[0]).toBe(0);
+      expect(node.seen.length).toBeGreaterThan(1);
+      expect(node.seen.slice(1).every((value) => Number.isNaN(value))).toBe(true);
     });
 
     test("a batch end calls a sub last called with NaN with the value written in the batch", () => {
@@ -1754,7 +1759,7 @@ describe("lite signals", () => {
     });
 
     // No NaN code: a record of NaN never matches, so each queued write walks again
-    test("Accepted tradeoff: a batch ending on NaN calls a sub once per write that changed its signal", () => {
+    test("Characterization: a batch ending on NaN calls a sub once per write that changed its signal", () => {
       expect.assertions(1);
       const source = signal(0);
       const watcher = watch(source);
@@ -1767,7 +1772,7 @@ describe("lite signals", () => {
 
     // No NaN code: the node step starts after the first sub's call, reaches the node that call made,
     // and its NaN record does not match
-    test("Accepted tradeoff: a node the first sub makes while its signal notifies NaN is called again by that walk", () => {
+    test("Characterization: a node the first sub makes while its signal notifies NaN is called again by that walk", () => {
       expect.assertions(1);
       const source = signal(0);
       let made: number[] = [];

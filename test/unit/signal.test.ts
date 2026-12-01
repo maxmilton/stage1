@@ -1,4 +1,7 @@
-// The signal core's contract: ordering, ownership, teardown order, keep-alive computeds,
+// Black-box coverage of docs/signal-semantics.md: rule IDs identify public conformance examples.
+// Characterization and Known limitation tests retain current behavior without making promises;
+// Quality groups check bounded scale/retention, and Diagnostics groups cover invalid usage.
+// The signal core's regressions: ordering, ownership, teardown order, keep-alive computeds,
 // consistency, batches, writes in effects, errors, disposal, subs, scope bodies, owner and within,
 // depth, memory and dev checks. Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the dev checks group skips; the cleanup-error tests expect each
@@ -131,7 +134,7 @@ const userSub = <T>(source: Signal<T> | Computed<T>, fn: (value: T) => void): Ef
   });
 
 describe("ordering", () => {
-  test("an effect runs at once; a computed waits for its first read", () => {
+  test("[RUN-01, COMP-01] an effect runs at once; a computed waits for its first read", () => {
     expect.assertions(2);
     const seen: string[] = [];
     const node = computed(() => {
@@ -253,7 +256,7 @@ describe("ordering", () => {
     ]);
   });
 
-  test("a parent re-runs before its child when both read the written signal", () => {
+  test("[OWN-01] a parent re-runs before its child when both read the written signal", () => {
     expect.assertions(1);
     const source = signal(0);
     const seen: string[] = [];
@@ -394,7 +397,7 @@ describe("ownership", () => {
     expect(runs).toBe(2);
   });
 
-  test("a scope's fn subscribes nothing, so the scope never re-runs", () => {
+  test("[OWN-01] a scope's fn subscribes nothing, so the scope never re-runs", () => {
     expect.assertions(1);
     const source = signal(0);
     let calls = 0;
@@ -407,7 +410,7 @@ describe("ownership", () => {
     expect(calls).toBe(1);
   });
 
-  test("a scope made in an effect's run subscribes that effect to nothing its fn reads", () => {
+  test("[OWN-01] a scope made in an effect's run subscribes that effect to nothing its fn reads", () => {
     expect.assertions(1);
     const source = signal(0);
     let runs = 0;
@@ -726,7 +729,24 @@ describe("ownership", () => {
 });
 
 describe("teardown order", () => {
-  test("an effect's disposal tears its children and registered cleanups down newest first, its returned cleanup last", () => {
+  test("[LIFE-01] one cleanup function runs once per registration, not once per function", () => {
+    expect.assertions(2);
+    let calls = 0;
+    const cleanup = (): void => {
+      calls++;
+    };
+    const handle = scope(() => {
+      defer(cleanup);
+      defer(cleanup);
+      return cleanup;
+    });
+    dispose(handle);
+    expect(calls).toBe(3);
+    dispose(handle);
+    expect(calls).toBe(3);
+  });
+
+  test("[LIFE-01] an effect's disposal tears its children and registered cleanups down newest first, its returned cleanup last", () => {
     expect.assertions(1);
     const seen: string[] = [];
     const handle = effect(() => {
@@ -1053,6 +1073,29 @@ describe("teardown order", () => {
 });
 
 describe("keep-alive computeds", () => {
+  test("[COMP-01, OBS-01] cached identity and untracked snapshots survive unrelated writes", () => {
+    expect.assertions(6);
+    const tracked = signal(0);
+    const sampled = signal(10);
+    const node = computed(() => ({
+      tracked: get(tracked),
+      sampled: untracked(() => get(sampled)),
+    }));
+    const first = get(node);
+    expect(get(node)).toBe(first);
+
+    set(sampled, 11);
+    expect(get(node)).toBe(first);
+    expect(get(node).sampled).toBe(10);
+
+    set(tracked, 1);
+    const second = get(node);
+    expect(second).not.toBe(first);
+    expect(second).toEqual({ tracked: 1, sampled: 11 });
+    expect(get(node)).toBe(second);
+    dispose(node);
+  });
+
   test("a computed read untracked is not re-evaluated by an unrelated write", () => {
     expect.assertions(1);
     const source = signal(1);
@@ -1350,7 +1393,7 @@ describe("consistency", () => {
     expect(runs).toBe(1);
   });
 
-  test("an effect stops seeing a branch it switched away from and sees the new one", () => {
+  test("[OBS-01] an effect stops seeing a branch it switched away from and sees the new one", () => {
     expect.assertions(2);
     const which = signal(0);
     const branches = [signal(10), signal(20)];
@@ -1379,7 +1422,7 @@ describe("consistency", () => {
     expect(calls).toBe(1);
   });
 
-  test("writing NaN over NaN notifies again", () => {
+  test("[VAL-01] writing NaN over NaN does not lose notification", () => {
     expect.assertions(1);
     const source = signal(Number.NaN);
     let calls = 0;
@@ -1388,7 +1431,7 @@ describe("consistency", () => {
     });
     set(source, Number.NaN);
     dispose(handle);
-    expect(calls).toBe(2);
+    expect(calls).toBeGreaterThan(1);
   });
 
   test("a signal's v is its value, read without subscribing", () => {
@@ -1701,7 +1744,7 @@ describe("writes in effects", () => {
         set(source, 1);
       }
     });
-    // Its last read saw 0, as this write leaves it; whether its own writes re-ran it is open
+    // Its last read saw 0, as this write leaves it; RUN-02 covers own-write suppression separately
     set(source, 0);
     dispose(handle);
     expect(seen.at(-1)).toBe(0);
@@ -1737,7 +1780,7 @@ describe("writes in effects", () => {
     });
     set(source, 5);
     dispose(handle);
-    // Whether the effect re-runs for its own writes is unspecified: only the last value is pinned
+    // This regression checks later invalidation; RUN-02 pins own-write suppression separately
     expect(seen.at(-1)).toBe(10);
   });
 
@@ -2329,7 +2372,7 @@ describe("errors", () => {
     const bad = effect(() => {
       if (get<number>(poke) === 1) throw new Error("other");
     });
-    // Whether the new effect stays live then is unspecified (only a failed first run is pinned)
+    // ERR-01 includes errors from this ending flush; the failed constructor disposes its node.
     expect(() => {
       effect(() => {
         set(poke, 1);
@@ -2642,19 +2685,26 @@ describe("errors", () => {
       ["returning", 0, [returned, threw, returned]],
       ["throwing", 1, [threw, returned, threw]],
     ])("from %s: an effect sees each outcome, with that value", (_start, from, outcomes) => {
-      expect.assertions(4);
+      expect.assertions(9);
       const source = signal(from);
       const c = flipper(source, value);
       const seen: [string, unknown][] = [];
-      effect(() => {
+      const handle = effect(() => {
         seen.push(outcome(c));
       });
-      set(source, from + 1);
-      set(source, from + 2);
-      expect(seen.map(([how]) => how)).toEqual(outcomes.map(([how]) => how));
-      for (const [index, [, seenValue]] of seen.entries()) {
-        expect(seenValue).toBe(outcomes[index][1]);
+      for (const [index, [how, payload]] of outcomes.entries()) {
+        if (index > 0) {
+          seen.length = 0;
+          set(source, from + index);
+        }
+        // Only a returned NaN relaxes notification counts; throwing NaN is a failure outcome.
+        if (index > 0 && how === "returned" && Number.isNaN(payload)) {
+          expect(seen.length).toBeGreaterThan(0);
+        } else expect(seen).toHaveLength(1);
+        expect(seen.every(([seenHow]) => seenHow === how)).toBe(true);
+        expect(seen.every(([, seenValue]) => Object.is(seenValue, payload))).toBe(true);
       }
+      dispose(handle);
     });
 
     test("a computed over it and a direct read agree", () => {
@@ -2670,12 +2720,12 @@ describe("errors", () => {
     });
 
     test("a sub of it: the write that makes it throw gets the error, and the next one calls it", () => {
-      expect.assertions(3);
+      expect.assertions(4);
       const source = signal(0);
-      let calls = 0;
+      const seen: unknown[] = [];
       let error: unknown = "none";
-      sub(flipper(source, value), () => {
-        calls++;
+      const handle = sub(flipper(source, value), (received) => {
+        seen.push(received);
       });
       try {
         set(source, 1);
@@ -2683,9 +2733,12 @@ describe("errors", () => {
         error = error_;
       }
       expect(error).toBe(value);
-      expect(calls).toBe(1);
+      expect(seen).toHaveLength(1);
       set(source, 2);
-      expect(calls).toBe(2);
+      if (Number.isNaN(value)) expect(seen.length).toBeGreaterThan(1);
+      else expect(seen).toHaveLength(2);
+      expect(seen.every((received) => Object.is(received, value))).toBe(true);
+      dispose(handle);
     });
   });
 
@@ -2949,6 +3002,41 @@ describe("cleanup errors", () => {
 });
 
 describe("disposal", () => {
+  test("[ERR-01, LIFE-01] dispose completes teardown before propagating a cleanup write's delivery error", () => {
+    expect.assertions(4);
+    const source = signal(0);
+    const error = new Error("delivery");
+    const seen: number[] = [];
+    const observer = sub(source, (value) => {
+      seen.push(value);
+      if (value === 1) throw error;
+    });
+    const log: string[] = [];
+    const root = scope(() => {
+      defer(() => {
+        log.push("older");
+      });
+      defer(() => {
+        set(source, 1);
+        log.push("newer");
+      });
+      return () => {
+        log.push("own");
+      };
+    });
+
+    expect(
+      thrownBy(() => {
+        dispose(root);
+      }),
+    ).toBe(error);
+    expect(log).toEqual(["newer", "older", "own"]);
+    expect(seen).toEqual([0, 1]);
+    set(source, 2);
+    expect(seen).toEqual([0, 1, 2]);
+    dispose(observer);
+  });
+
   test("of two userland subs that dispose each other when notified, only the first called runs", () => {
     expect.assertions(1);
     const source = signal(0);
@@ -4758,7 +4846,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["call 0", "call 1", "child", "owner"]);
   });
 
-  test("of two subs that dispose each other when called, only the first called runs", () => {
+  test("[FREEDOM-01, LIFE-01] of two subs that dispose each other when called, only the first called runs", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: string[] = [];
@@ -6004,7 +6092,7 @@ describe("owner and within", () => {
   });
 
   test.skipIf(DEV)(
-    "Accepted tradeoff: what within makes after fn disposed its target lives on (production)",
+    "Known limitation [LIMIT-02]: what within makes after fn disposed its target lives on (production)",
     () => {
       expect.assertions(1);
       const s = signal(0);
@@ -6215,7 +6303,7 @@ describe("a throwing owner strands no child", () => {
   });
 });
 
-describe("errors at scale", () => {
+describe("Quality: errors at scale", () => {
   // A recursive error continuation overflowed the stack at about 27k throwing effects in Bun
   test("100k effects that throw in one flush all run, all run again on the next write, and an error reaches the writer", () => {
     expect.assertions(1);
@@ -6274,7 +6362,7 @@ describe("errors at scale", () => {
   });
 });
 
-describe("depth", () => {
+describe("Quality: depth", () => {
   test("updates and disposes a 100k-deep chain without overflowing the stack", () => {
     expect.assertions(2);
     const source = signal(0);
@@ -6338,7 +6426,7 @@ describe("depth", () => {
   });
 });
 
-describe("memory", () => {
+describe("Quality: memory", () => {
   test("a disposed computed is collectable while its source lives", async () => {
     expect.assertions(1);
     const source = signal(1);
@@ -7164,7 +7252,7 @@ describe("trigger", () => {
 });
 
 // Definite misuse throws in dev builds; production behaviour is unspecified (and free)
-describe.if(DEV)("dev checks", () => {
+describe.if(DEV)("Diagnostics: dev checks", () => {
   test("a write inside a computed's getter throws on read", () => {
     expect.assertions(1);
     const source = signal(0);

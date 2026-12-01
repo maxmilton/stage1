@@ -3,6 +3,10 @@
 // sub. Its yardstick is a hand-written callback beside a mutable value, not lite: a signal is two
 // fields, its sub allocates nothing, and the module holds no state (no batch, queue or scheduler).
 //
+// Public contract and tier profiles: ../../docs/signal-semantics.md.
+// Design rationale and testing policy: ../../docs/signal-design.md. Ultralite has a distinct
+// execution and handle-lifetime profile; sharing export names does not make it a lite substitute.
+//
 // A signal holds its value `v` and its sub's callback `g` (undefined while it has none). A sub's
 // handle is its signal, so `dispose(h)` stops the sub that signal holds at that time.
 //
@@ -19,18 +23,20 @@
 // define it, e.g. `define: { "process.env.NODE_ENV": '"production"' }` in Bun.build) drops them
 // whole.
 //
-// Invariants:
+// Implementation invariants (the representation, not requirements for another implementation):
 // - I1 One sub: `g` is undefined or the callback of the signal's one sub. Dev builds throw when
 //   `sub` finds a callback there; production replaces it (the old sub is never called again).
 // - I2 Shape: `signal` makes every signal `{ v, g }` and nothing adds a field, so `set` and `sub`
 //   see one shape. No sub means no call: a no-op callback in `g` would make `set`'s call site
 //   polymorphic on V8.
 //
-// Unspecified (what this core does, not a promise):
+// Unsupported use and handle-lifetime boundaries:
 // - Endless write loops (a sub writing NaN to its own signal included) overflow the stack.
 // - A handle disposed after its signal got a new sub disposes that sub. A first call that throws
 //   after replacing its own sub (dispose, then sub on the same signal) leaves the signal with no sub.
-// - The callback's `this`.
+//   Do not use an old handle after registering a replacement sub.
+//
+// Execution freedom (FREEDOM-01): callback receivers are unspecified; do not depend on `this`.
 //
 // Values compare with === (NaN counts as changed; dev builds warn once per signal of NaN set over
 // NaN). Property names are short because minifiers keep them. No sub is `undefined`, not `false`

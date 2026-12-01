@@ -4,6 +4,9 @@
 // suite's runCase or runProbe; titles and expected results depend on which table a case is in.
 // The cycle cases (`mayNotTerminate`) run in-process too: dev builds throw at their bound and
 // production builds reach the suite's guard, both in ms.
+// This external suite is adapter-dependent coverage, not the definition of stage1's contract:
+// docs/signal-semantics.md is normative. Behavior probes characterize current choices, including
+// choices FREEDOM-01 leaves open; unsupported cases below record known limitations.
 // oxlint-disable node/no-process-env
 
 import { describe, expect, test } from "bun:test";
@@ -117,7 +120,7 @@ const BEHAVIOUR: Record<number, string> = {
   132: "skipped",
   147: "skipped",
   241: "deepest first",
-  // Sibling order is unspecified; today a write runs its effects in creation order
+  // FREEDOM-01: characterization only; a conforming implementation may choose another order
   216: "creation order",
 };
 
@@ -131,7 +134,7 @@ describe.each(frameworks)("%s", (_, ng, dev) => {
         const name = `#${c.id} ${c.title}`;
         const quiet = dev && DEV_REFUSED.has(c.id) ? `Characterization: ${name}` : name;
         if (!dev && PRODUCTION_UNSUPPORTED.has(c.id)) {
-          test(`Accepted tradeoff: ${name}`, () => {
+          test(`Known limitation (unsupported usage): ${name}`, () => {
             expect.assertions(1);
             expect(runCase(ng, c)).toEqual({
               status: "fail",
