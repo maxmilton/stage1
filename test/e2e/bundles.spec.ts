@@ -58,8 +58,9 @@ const DOM_EXPORTS = [
 ];
 const ROOT_EXPORTS = [
   ...DOM_EXPORTS,
+  "IDLE",
   "TaskStatus",
-  "WAIT",
+  "abortable",
   "batch",
   "computed",
   "context",
@@ -74,6 +75,7 @@ const ROOT_EXPORTS = [
   "owner",
   "ownerOf",
   "provide",
+  "reloadable",
   "scheduledEffect",
   "scheduledSub",
   "scope",

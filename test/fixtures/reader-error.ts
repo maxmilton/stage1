@@ -1,7 +1,7 @@
 // Subprocess fixture for test/unit/examples.test.ts and test/unit/task.test.ts: bun test fails the
 // running test on an unhandled rejection (Bun 1.4.4), so whether a reader's throw while a load's
 // outcome lands is reported as one is observed here. Run: bun --preload ./test/setup.ts <this file>
-// once|search|task. At exit it prints the reason of each unhandled rejection, one per line.
+// once|search|task|thenable. At exit it prints each unhandled rejection's reason, one per line.
 // A script, not a test: its top level is the scenario
 // oxlint-disable vitest/require-hook
 import { Profile } from "../../examples/once.ts";
@@ -36,6 +36,27 @@ switch (process.argv[2]) {
       });
     });
     break;
+  case "thenable": {
+    const thenable = {
+      // oxlint-disable-next-line unicorn/no-thenable -- a thenable that is no promise is the input
+      then: (ok: (value: typeof poison) => void) => {
+        queueMicrotask(() => {
+          try {
+            ok(poison);
+          } catch {
+            // Drops what its callback throws, as one from before Promises/A+ may
+          }
+        });
+      },
+    } as PromiseLike<typeof poison>;
+    scope(() => {
+      const user = task(() => thenable);
+      effect(() => {
+        document.body.textContent = get(user).value?.name ?? "…";
+      });
+    });
+    break;
+  }
   default:
     throw new Error(`unknown example: ${process.argv[2]}`);
 }

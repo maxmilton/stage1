@@ -21,7 +21,7 @@ An app imports its signals from one of three tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task`, `leaseScope` | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task`, `abortable`, `reloadable`, `leaseScope` | apps with computeds, effects and owners |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub`, `transaction` | small apps: subs, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one sub per signal, no owners, no batch |
 
@@ -180,7 +180,7 @@ const rows = list(
 sub(items, rows);
 ```
 
-A row that owns several things makes them in a scope of its own, `tr.s = scope(() => { … })`, and `drop` disposes `tr.s` (without that `drop` the scope lives until the sub is disposed, and nothing warns). Make row effects in `create`: what `update` makes belongs to the sub. On clear and replace the list calls `rows.forEach(drop)`, so write `drop` to use only its first parameter.
+A row that owns several things makes them in a scope of its own, `tr.s = scope(() => { … })`, and `drop` disposes `tr.s` (without that `drop` the scope lives until the sub is disposed, and nothing warns). Make row effects in `create`: what `update` makes belongs to the sub. Wire the rows with `sub(items, rows)`, never `effect(() => rows(get(items)))`: an effect disposes what it owns before it runs again, so each change of the items would dispose the scope of every row it keeps. On clear and replace the list calls `rows.forEach(drop)`, so write `drop` to use only its first parameter.
 
 ### Context (`stage1`)
 
@@ -525,7 +525,7 @@ when(() => get(authenticated) && get(configLoaded), startApplication);
 - **Errors** reach the caller as an effect body's do: from `when` itself, or from the write that ran `predicate`. A throwing `predicate` keeps waiting on what it read before the throw; a throwing `fn` is not called again.
 - **`predicate` is pure**: it reads, and writes, disposes and creates nothing (nothing checks this); it returns a boolean, not a promise.
 
-To await a condition, wrap it: the promise settles once, and a `defer` rejects it if the caller's owner is disposed first. Call it under an owner: where nothing owns, the promise never rejects (development builds warn of the `defer`). Code after the `await` runs with no owner. Inside a `task`, return `WAIT` until the condition holds instead (see `task` below).
+To await a condition, wrap it: the promise settles once, and a `defer` rejects it if the caller's owner is disposed first. Call it under an owner: where nothing owns, the promise never rejects (development builds warn of the `defer`). Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return a plain value until it holds (see `task` below).
 
 ```ts
 import { defer, when } from "stage1";
@@ -550,7 +550,7 @@ An effect's or scope's cleanup already gives async work what it needs, and writi
 ```ts
 import { effect, get, signal, untracked } from "stage1";
 
-async function loadData(key: number, signal: AbortSignal) {
+async function loadData(key: number, abort: AbortSignal) {
   // ... your async code e.g. fetch
 }
 
@@ -592,10 +592,53 @@ effect(() => {
 - **`try` around the call**: a synchronous throw from the loader otherwise disposes a new effect or scope (the creating call throws) or reaches whoever wrote the input.
 - **`untracked`**: what the loader reads synchronously would otherwise subscribe the effect.
 - Never `effect(async () => …)`: an effect returns its cleanup or nothing (development builds throw). Read a signal the effect itself writes with `.v`, not `get`, or a landing that writes a value other than the one the effect read runs it again. Refresh with a tick the effect reads (see "Mutable data").
+- **A loader that may return a plain value or throw at once** (a cache): call it as `untracked(async () => loadData(key, ac.signal))`, a promise either way, which leaves no `try` to write (a plain value then shows a microtask later).
+- **After an `await`**, a load's code runs even if its run is over: check `abort.aborted` before it writes or sends anything more.
+- **Another key's value**: what the effect wrote stays until the next load lands, and a reader of the key and of that signal can run before the effect does (one made before it, say), with the new key and the old value. Where that matters, compare a key the value carries (in a computed), or give each key a scope, made in a `sub` of the key: `let pane: Scope | undefined; sub(id, (key) => { if (pane) dispose(pane); pane = scope(() => { /* the key's load, its state, its nodes */ }); })`. A reload of the same key stays inside it, and a key that the pane itself writes as it is made is followed (an effect in the `sub`'s place would not run again).
+- **Its own key**: a loader that writes the key it was called with, before its first `await` (trims it, say), does not run its effect again, so nothing loads the new key. Use a `sub` of the key: it is called again. Keep the last load's cleanup in a variable, which its next call, and a `defer`, calls.
+- **What a load opens** (a connection, a lock, a stream): a dropped outcome is told to nobody, so nobody closes it. Give it to the run's owner where it arrives: a `defer`, made before the first `await`, that closes it, or marks it to be closed when it comes.
+- **What a load changes**: do it where the outcome is shown, under the flag. Code after an `await` in the loader (data changed in place, a transaction, the next request) runs for a superseded load too, unless it asks `abort.aborted`. Around a transaction, catch a refusal in a `tx.savepoint`: a `catch` around the whole takes what a reader throws for one, with the values written.
+- **A save is not a load**: started in a run it is dropped, and aborted, by the next run and by the disposal. Start it where the user asks for it.
+- **Subscribe first, then load the snapshot**, with the subscription's `defer` before the first `await`: after it, the `defer` is never called, and what came meanwhile is lost.
+- **Schedule the readers, or the key**, not the load: in a `scheduledEffect` the last key's load goes on, and is shown, under the new key until the effect's turn.
+- **The `AbortSignal` is for what is in flight**: it is not aborted once the load has settled, so a listener added under it outlives the owner (`defer(listen(…))` does not). A promise that several readers share must not run under the first one's signal: give it to a `leaseScope` generation.
+- **Create first, publish last**, in a continuation's `within(parent, …)` (or `batch` the two): if a reader of what it writes disposes `parent`, what it creates after that lives on (development builds throw).
 
-Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows; [`examples/select.ts`](examples/select.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
+Which to use:
 
-**`task(fn)`** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready` or `TaskStatus.Error` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and `fn` returns `WAIT` to stay pending (while another task's value is not there yet). It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` and aborting stay with you. What stays with you (inputs, reading it, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
+<!-- prettier-ignore -->
+| a load that | is best written with |
+| --- | --- |
+| follows signals, and whose outcome something reads as state | `task(() => load(get(key)))` (below) |
+| follows signals and paints | the recipe |
+| an event starts (a submit, a button, a row's refresh) | the recipe, the last load's cleanup in a variable that the next start, and a `defer`, calls; or [`examples/latest.ts`](examples/latest.ts), which keeps it for you |
+| runs once, when a component is made | the recipe in a scope ([`examples/once.ts`](examples/once.ts)) |
+| begins something (a subscription, a mounted view), or delivers many times | an effect or scope that owns it, with the flag |
+| depends on another load | a `task` whose `fn` returns `IDLE` until the other's value carries the current key, or a scope per key (above) |
+
+Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows; [`examples/latest.ts`](examples/latest.ts) is one load at a time, the newest start's, its outcome given to a handler; [`examples/select.ts`](examples/select.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
+
+**`task(fn)`** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready`, `TaskStatus.Error`, or `TaskStatus.Idle` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and while there is nothing to load (another task's value is not there yet) `fn` returns `IDLE`, which drops the load in flight and the last value: the task is idle, with the fallback as its value, as before its first load (so a view that shows only the value, such as a list, needs no branch for it). A `set` of it is an ordinary write: the load in flight lands over it. It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` stays with you, and `abortable` (below) aborts. What stays with you (inputs, reading it, keys, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
+
+**`abortable(load)`** ties a load to the run that starts it, and gives it an `AbortSignal`: `task(() => abortable((abort) => fetchUser(get(id), abort)))`. Before the next run and on disposal, a load that has not landed is aborted and its outcome dropped. Without a `task`, give it both handlers: it is then the recipe above in one call (wrap a loader that reads signals in `untracked`):
+
+```ts
+effect(() => {
+  abortable((abort) => loadData(get(id), abort), show, showError);
+});
+```
+
+Call it once per run, around all the steps of a load (`abortable(async (abort) => { … }, show, showError)`). In a sub's callback or a list's create, make a scope per call and dispose the last one. It needs `AbortController` (Chrome 66, Firefox 57, Safari 12.1); `task` does not. The rest is in the header of [`src/composables/abortable.ts`](src/composables/abortable.ts).
+
+**`reloadable(fn)`** is `fn` with a `reload`, which runs what called it (a task, an effect, a computed) again:
+
+```ts
+const load = reloadable(() => fetchUser(get(id)));
+const user = task(load);
+button.onclick = load.reload;
+```
+
+The task keeps its value while a reload is pending, and the latest run wins. It needs no owner, so it can be made outside the task's scope; what it does in full is in the header of [`src/composables/reloadable.ts`](src/composables/reloadable.ts).
 
 ### Shared resources (`lease`, `leaseScope`)
 
@@ -662,7 +705,29 @@ dispose(b); // the last release: the generation's effect, then ws.close()
 - **Teardown** is a scope's: the generation's work newest first, then the cleanup `init` returned, untracked and under the owner of the code that made the last release (create nothing there). A generation that uses another resource holds it with `defer(other())`; its own teardown that needs that resource goes in a `defer` made after it, not in the returned cleanup.
 - **Errors**: a `start` or `init` that throws leaves the lease stopped (what `init` made is disposed) and the acquisition throws; a cleanup that throws reaches the last release, which an owner logs in development builds and drops in production ones.
 - **Reentrancy**: a scope's body and `within` do not batch, so a write in `start` at rest may run a reader that acquires the same lease before `start` returns: it joins the generation being started. A `start` that then throws while that acquisition is held is unsupported (development builds throw). An acquisition during the last release's cleanup starts the next generation before the old cleanup returns. Two resources that hold each other are never released.
-- **Async**: acquiring and releasing are synchronous. A later callback creates under the generation with `within(owner-kept-in-init, fn)`, which does nothing once that generation is disposed; writes to stable signals from such callbacks need their own guard (a flag the cleanup clears). Compose async startup and stale results with `task` or the "Async data" pattern.
+- **Async**: acquiring and releasing are synchronous. A later callback creates under the generation with `within(owner-kept-in-init, fn)`, which does nothing once that generation is disposed; writes to stable signals from such callbacks need their own guard (a flag the cleanup clears). Compose async startup and stale results with `task` or the "Async data" pattern; neither closes what a dropped load opened (a connection, a lock): whoever opens it owns its end.
+
+**Demand as a signal.** A handover (one consumer leaves, then the next arrives: routes, keyed panels) ends a `leaseScope` generation and starts another. A signal that is written twice in one `batch`, or in one run of an effect or sub (one that disposes the last panel and makes the next), is not seen to move, so what follows it goes on. (Two effects, one that leaves and one that arrives, are two runs: what follows it may run between them.)
+
+```ts
+import { defer, effect, get, lease, scope, set, signal } from "stage1";
+
+const held = signal(false);
+const hold = lease(() => {
+  set(held, true);
+  return () => set(held, false);
+});
+
+// An owner of its own, not a consumer's: the socket while something holds it
+const service = scope(() => {
+  effect(() => {
+    if (get(held)) defer(connect()); // connect() returns its cleanup
+  });
+});
+const panel = scope(() => {
+  defer(hold());
+});
+```
 
 **Cold computeds, explicitly.** stage1's computeds never go cold on their own: one nobody reads stays linked to its sources (each write still walks to it) until its owner disposes it. To make a shared derivation exist only while something needs it, build it in a `leaseScope` generation: the first lease makes it, consumers share one instance and one evaluation per change, and the last release disposes it, unlinking it from its sources and dropping its cache.
 
@@ -802,6 +867,8 @@ If using the standalone mode, synthetic click events, or `list`:
 - Firefox 36
 - Safari 9
 - Opera 25
+
+`task` also needs `Promise` (Chrome 32, Firefox 29, Opera 19), native or polyfilled, for what it loads (a plain value and `IDLE` need none).
 
 Some syntax require higher browser versions but can be transpiled e.g., arrow function expressions; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Arrow_functions#browser_compatibility)
 

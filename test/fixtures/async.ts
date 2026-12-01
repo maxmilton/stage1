@@ -1,16 +1,28 @@
-// Shared by the async tests (test/unit/task.test.ts, test/unit/examples.test.ts) and their
-// subprocess script (./reader-error.ts): loads settled by hand, a promise that catches what `then`
-// returns, a value whose display throws, and the subprocess run. A module of its own, not a test
-// file: importing a test file would run its tests again in the importer.
+// Shared by the async tests (test/unit: task, abortable, reloadable, async-*, and examples) and
+// their subprocess script (./reader-error.ts): loads settled by hand, scopes that end with a block,
+// what catches a reader's throw, a value whose display throws, and the subprocess run. A module of
+// its own, not a test file: importing a test file would run its tests again in the importer.
+//
 // Short names, as in the tests that use these (id-length is off for test files), and two-argument
 // then() calls, which settle or forward both outcomes:
 // oxlint-disable id-length promise/prefer-catch
+
+import { type TaskState, TaskStatus } from "../../src/composables/task.ts";
+import { dispose, type Scope, scope } from "../../src/signal.ts";
 
 export const noop = (): void => {};
 
 /** Returns once every callback chained on `p` so far has run (a promise runs them in order). */
 export const after = async (p: PromiseLike<unknown>): Promise<void> => {
   await p.then(noop, noop);
+};
+
+/** Returns once the promise callbacks queued until now, and those they queue, have run. */
+export const turn = async (): Promise<void> => {
+  // A macrotask, not a sleep
+  const { promise, resolve } = Promise.withResolvers<unknown>();
+  setImmediate(resolve);
+  await promise;
 };
 
 export interface Call<A, T> {
@@ -65,9 +77,10 @@ export class Caught<T> extends Promise<T> {
   /** What the promise the last `then` returned rejected with (undefined: it fulfilled). */
   public rejected: Promise<unknown> | undefined;
 
-  // Plain promises from `then`, so catching one does not recurse
-  public static override get [Symbol.species](): PromiseConstructor {
-    return Promise;
+  // Promise.resolve passes it through, so the code under test calls this then(); and then() returns
+  // plain promises, so catching one does not recurse
+  static {
+    Reflect.defineProperty(this.prototype, "constructor", { value: Promise });
   }
 
   // oxlint-disable-next-line unicorn/no-thenable -- catches what the code under test's then() returns
@@ -82,6 +95,35 @@ export class Caught<T> extends Promise<T> {
     return p;
   }
 }
+
+/**
+ * Runs `fn`, and catches the promise that each `then` called in it returns: a reader's throw while
+ * an outcome lands rejects that promise, which would fail the test as an unhandled rejection.
+ * Returns what `fn` returned, and what those promises were rejected with.
+ */
+// oxlint-disable promise/spec-only unicorn/no-thenable func-name-matching
+// oxlint-disable typescript/no-floating-promises
+export const catching = <T>(fn: () => T): { r: T; errors: unknown[] } => {
+  const errors: unknown[] = [];
+  const proto = Promise.prototype;
+  // oxlint-disable-next-line typescript/unbound-method -- called on each promise
+  const { then } = proto;
+  const push = (error: unknown): void => {
+    errors.push(error);
+  };
+  proto.then = function caught(this: Promise<unknown>, ...args: never[]): never {
+    const p: unknown = Reflect.apply(then, this, args);
+    Reflect.apply(then, p, [undefined, push]);
+    return p as never;
+  };
+  try {
+    return { r: fn(), errors };
+  } finally {
+    proto.then = then;
+  }
+};
+// oxlint-enable promise/spec-only unicorn/no-thenable func-name-matching
+// oxlint-enable typescript/no-floating-promises
 
 /** A user (`name`) or a hit (`title`) whose display throws. */
 export const poison = {
@@ -110,4 +152,32 @@ export const report = async (example: string): Promise<string> => {
     proc.exited,
   ]);
   return `${out}${err}${proc.signalCode ?? ""}`;
+};
+
+/** A promise that never settles. */
+export const never = (): Promise<never> => Promise.withResolvers<never>().promise;
+
+/** What `fn` makes, in a scope that ends with the block (`using`), or at `end`. */
+export const own = <T>(fn: () => T): Disposable & { r: T; sc: Scope; end: () => void } => {
+  let r!: T;
+  const sc = scope(() => {
+    r = fn();
+  });
+  const end = (): void => {
+    dispose(sc);
+  };
+  return { r, sc, end, [Symbol.dispose]: end };
+};
+
+const NAMES = {
+  [TaskStatus.Pending]: "pending",
+  [TaskStatus.Ready]: "ready",
+  [TaskStatus.Idle]: "idle",
+  [TaskStatus.Error]: "error",
+};
+
+/** A state as "status:value", and "!error" after a failure. */
+export const shown = (t: { readonly v: TaskState<unknown, unknown> }): string => {
+  const { v } = t;
+  return `${NAMES[v.status]}:${String(v.value)}${v.status === TaskStatus.Error ? `!${String(v.error)}` : ""}`;
 };

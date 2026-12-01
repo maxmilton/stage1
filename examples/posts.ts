@@ -1,8 +1,9 @@
 // Chained loads with `task` (src/composables/task.ts): the user named `name`, then
-// that user's posts. The posts wait (`WAIT`) while the user has no value and load again when the
-// user's id changes (not when the same user loads again); while they wait or load, the list has a
-// "loading" class, and the last posts stay until the next ones land. Each shows "error: …" when its
-// load fails; while the user's load has failed, the posts (the last user's) are hidden.
+// that user's posts. There are none, and nothing to load, while the user has no value; they load
+// again when the user's id changes (not when the same user loads again). While either loads, the
+// list has a "loading" class, and the last posts stay until the next ones land. Each shows
+// "error: …" when its load fails; while the user's load has failed, the posts (the last user's) are
+// hidden.
 //
 //   const name = signal("ada");
 //   const page = Posts(
@@ -17,6 +18,7 @@ import {
   computed,
   effect,
   get,
+  IDLE,
   list,
   type Scope,
   scope,
@@ -26,7 +28,6 @@ import {
   type TaskState,
   TaskStatus,
   untracked,
-  WAIT,
 } from "stage1";
 
 export interface User {
@@ -41,7 +42,7 @@ export interface Post {
 
 const NONE: readonly Post[] = [];
 
-/** A load's error, or "" (pending or ready). */
+/** A load's error, or "" (pending, ready, or idle). */
 const failed = (state: TaskState<unknown>): string =>
   state.status === TaskStatus.Error ? `error: ${String(state.error)}` : "";
 
@@ -66,8 +67,8 @@ export const Posts = (
     const userId = computed(() => get(user).value?.id);
     const posts = task(() => {
       const key = get(userId);
-      // No user yet: pending, with no load
-      return key === undefined ? WAIT : untracked(() => loadPosts(key));
+      // No user yet: nothing to load
+      return key === undefined ? IDLE : untracked(() => loadPosts(key));
     }, NONE);
     effect(() => {
       const state = get(user);
@@ -77,7 +78,11 @@ export const Posts = (
     effect(() => {
       const state = get(posts);
       status.textContent = failed(state);
-      ul.classList.toggle("loading", state.status === TaskStatus.Pending);
+      // The user's load too: the last user's posts stay, and may even land, while it goes on
+      ul.classList.toggle(
+        "loading",
+        get(user).status === TaskStatus.Pending || state.status === TaskStatus.Pending,
+      );
     });
     sub(
       computed(() => get(posts).value),

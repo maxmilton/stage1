@@ -2,13 +2,26 @@
 // patterns", "when", and "Selecting a row"), one describe per example. Loads are settled by hand; `after` waits for the
 // callbacks chained on a load's promise; timers are faked (`clock`). bun test fails the running
 // test on an unhandled rejection (Bun 1.4.4), so every test also checks that it leaves none;
-// whether a reader's throw is reported as one is observed in a subprocess
-// (test/fixtures/reader-error.ts). Run in both modes: `bun test` and `NODE_ENV=production bun
-// test`.
+// whether a reader's throw, or a handler's, is reported as one is observed in a subprocess
+// (test/fixtures/reader-error.ts, latest-error.ts). Run in both modes: `bun test` and
+// `NODE_ENV=production bun test`.
 
 import { beforeAll, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
-import { batch, type Computed, dispose, effect, get, set, type Signal, signal, sub } from "stage1";
+import {
+  batch,
+  type Computed,
+  defer,
+  dispose,
+  effect,
+  get,
+  scope,
+  set,
+  type Signal,
+  signal,
+  sub,
+} from "stage1";
 import * as lite from "stage1/lite";
+import { type Latest, latest, type Load } from "../../examples/latest.ts";
 import { Profile, type User } from "../../examples/once.ts";
 import { Pager } from "../../examples/pager.ts";
 import { type User as Author, type Post, Posts } from "../../examples/posts.ts";
@@ -18,7 +31,7 @@ import { Picker, type Item as PickerItem } from "../../examples/select.ts";
 import { type Todo, Todos } from "../../examples/todos.ts";
 import { Validate } from "../../examples/validate.ts";
 import { whenSource } from "../../examples/when-lite.ts";
-import { after, type Call, Caught, loader, poison, report } from "../fixtures/async.ts";
+import { after, type Call, Caught, loader, noop, poison, report, turn } from "../fixtures/async.ts";
 
 /** The text of each `li` under `parent`, in order. */
 const rows = (parent: Element): string[] =>
@@ -48,10 +61,7 @@ const clock = (): { advance: (ms: number) => Promise<void> } & Disposable => {
           timer.fn();
         }
       }
-      // A macrotask, not a sleep: the promise callbacks queued until then run before it
-      const turn = Promise.withResolvers<unknown>();
-      setImmediate(turn.resolve);
-      await turn.promise;
+      await turn();
     },
     [Symbol.dispose]: () => {
       setTimer.mockRestore();
@@ -450,6 +460,21 @@ describe("examples/profile.ts: Profile", () => {
     expect(c.text()).toBe("error: Error: bad");
   });
 
+  // Not what load's type allows, but what an untyped one may return
+  test("a query builder that load returns runs its query once", async () => {
+    expect.assertions(1);
+    let queries = 0;
+    const query = {
+      // oxlint-disable-next-line unicorn/no-thenable -- a query builder is the input
+      then: () => {
+        queries++;
+      },
+    };
+    using _ = card(() => query as unknown as Promise<User>);
+    await turn();
+    expect(queries).toBe(1);
+  });
+
   test("the latest id wins when an older load resolves after it", async () => {
     expect.assertions(1);
     const l = loader<number, User>(false);
@@ -538,12 +563,18 @@ describe("examples/todos.ts: Todos", () => {
   const app = (
     load: () => Promise<readonly Todo[]>,
     save: (todo: Todo) => Promise<unknown>,
-  ): { add: (title: string) => void; reload: () => void; rows: () => string[] } & Disposable => {
+  ): {
+    add: (title: string) => void;
+    reload: () => void;
+    row: () => Element | null;
+    rows: () => string[];
+  } & Disposable => {
     const parent = document.createElement("div");
     const t = Todos(parent, load, save);
     return {
       add: t.add,
       reload: t.reload,
+      row: () => parent.querySelector("li"),
       rows: () => rows(parent),
       [Symbol.dispose]: () => {
         dispose(t.scope);
@@ -602,6 +633,48 @@ describe("examples/todos.ts: Todos", () => {
     expect(l.calls).toHaveLength(1);
   });
 
+  test("a saved todo keeps its row while the list loads again", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([]);
+    a.add("eggs");
+    const row = a.row();
+    await s.calls[0].resolve("ok");
+    a.reload();
+    expect(a.row()).toBe(row);
+  });
+
+  test("saved todos that a later load does not list go", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    a.add("tea");
+    await s.calls[0].resolve("ok");
+    await s.calls[1].resolve("ok");
+    a.reload();
+    await l.calls[1].resolve([milk]);
+    expect(a.rows()).toEqual(["milk"]);
+  });
+
+  test("a saved todo that a load did not list stays gone while the list loads again", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    await s.calls[0].resolve("ok");
+    a.reload();
+    await l.calls[1].resolve([milk]);
+    a.reload();
+    expect(a.rows()).toEqual(["milk"]);
+  });
+
   test("a failed save puts the list back", async () => {
     expect.assertions(1);
     const l = loader<number, readonly Todo[]>();
@@ -627,7 +700,7 @@ describe("examples/todos.ts: Todos", () => {
     expect(a.rows()).toEqual(["milk"]);
   });
 
-  test("a failed save after another add loads the list again", async () => {
+  test("a failed save after another add takes only its own todo", async () => {
     expect.assertions(1);
     const l = loader<number, readonly Todo[]>();
     const s = loader<Todo, unknown>();
@@ -636,10 +709,72 @@ describe("examples/todos.ts: Todos", () => {
     a.add("eggs");
     a.add("tea");
     await s.calls[0].reject(new Error("x"));
-    expect(l.calls).toHaveLength(2);
+    expect(a.rows()).toEqual(["milk", "tea"]);
   });
 
-  test("a save after a reload loads the list again", async () => {
+  test("a todo whose save failed stays gone while the list loads again", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    await s.calls[0].reject(new Error("x"));
+    a.reload();
+    expect(a.rows()).toEqual(["milk"]);
+  });
+
+  test("a todo whose save fails while the list loads again goes", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    a.reload();
+    await s.calls[0].reject(new Error("x"));
+    expect(a.rows()).toEqual(["milk"]);
+  });
+
+  test("a todo being saved stays when a reload lands without it", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    a.reload();
+    await l.calls[1].resolve([milk]);
+    expect(a.rows()).toEqual(["milk", "eggs"]);
+  });
+
+  test("a todo being saved that a reload lists shows once", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    a.reload();
+    await l.calls[1].resolve([milk, s.calls[0].arg]);
+    expect(a.rows()).toEqual(["milk", "eggs"]);
+  });
+
+  test("a saved todo that a load lists shows once while the list loads again", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    await l.calls[0].resolve([milk]);
+    a.add("eggs");
+    a.reload();
+    await l.calls[1].resolve([milk, s.calls[0].arg]);
+    await s.calls[0].resolve("ok");
+    a.reload();
+    expect(a.rows()).toEqual(["milk", "eggs"]);
+  });
+
+  test("a save after a reload landed does not load the list again", async () => {
     expect.assertions(1);
     const l = loader<number, readonly Todo[]>();
     const s = loader<Todo, unknown>();
@@ -649,40 +784,61 @@ describe("examples/todos.ts: Todos", () => {
     a.reload();
     await l.calls[1].resolve([milk]);
     await s.calls[0].resolve("ok");
-    expect(l.calls).toHaveLength(3);
+    expect(l.calls).toHaveLength(2);
   });
 
-  test("an add while the list loads drops that load", async () => {
+  test("an add while the list loads shows the list that lands", async () => {
     expect.assertions(1);
     const l = loader<number, readonly Todo[]>();
     const s = loader<Todo, unknown>();
     using a = app(() => l.load(0), s.load);
     a.add("eggs");
     await l.calls[0].resolve([milk]);
-    expect(a.rows()).toEqual(["eggs"]);
-  });
-
-  test("an add while the list loads shows the loaded list once the save settles", async () => {
-    expect.assertions(1);
-    const l = loader<number, readonly Todo[]>();
-    const s = loader<Todo, unknown>();
-    using a = app(() => l.load(0), s.load);
-    a.add("eggs");
-    await l.calls[0].resolve([milk]);
-    await s.calls[0].resolve("ok");
-    await l.calls.at(-1)?.resolve([milk, s.calls[0].arg]);
     expect(a.rows()).toEqual(["milk", "eggs"]);
   });
 
-  test("a failed add while the list loads loads the list again", async () => {
+  test("a save that settles while the list loads does not load it again", async () => {
     expect.assertions(1);
     const l = loader<number, readonly Todo[]>();
     const s = loader<Todo, unknown>();
     using a = app(() => l.load(0), s.load);
     a.add("eggs");
+    await s.calls[0].resolve("ok");
+    expect(l.calls).toHaveLength(1);
+  });
+
+  test("a todo saved while the list loads stays when that load lands without it", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    a.add("eggs");
+    await s.calls[0].resolve("ok");
     await l.calls[0].resolve([milk]);
+    expect(a.rows()).toEqual(["milk", "eggs"]);
+  });
+
+  test("a todo saved while the list loads goes if a later load does not list it", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    a.add("eggs");
+    await s.calls[0].resolve("ok");
+    await l.calls[0].resolve([milk]);
+    a.reload();
+    await l.calls[1].resolve([milk]);
+    expect(a.rows()).toEqual(["milk"]);
+  });
+
+  test("a failed save while the list loads leaves that load to land", async () => {
+    expect.assertions(1);
+    const l = loader<number, readonly Todo[]>();
+    const s = loader<Todo, unknown>();
+    using a = app(() => l.load(0), s.load);
+    a.add("eggs");
     await s.calls[0].reject(new Error("x"));
-    await l.calls.at(-1)?.resolve([milk]);
+    await l.calls[0].resolve([milk]);
     expect(a.rows()).toEqual(["milk"]);
   });
 
@@ -823,6 +979,12 @@ describe("examples/posts.ts: Posts", () => {
     expect(p.posts).toHaveLength(0);
   });
 
+  test("no error shows while the user loads", () => {
+    expect.assertions(1);
+    using p = page();
+    expect(p.status()).toBe("");
+  });
+
   test("the posts have the loading class while the user loads", () => {
     expect.assertions(1);
     using p = page();
@@ -849,6 +1011,33 @@ describe("examples/posts.ts: Posts", () => {
     using p = page();
     await p.users[0].resolve(ada);
     await p.posts[0].reject(new Error("x"));
+    expect(p.loading()).toBe(false);
+  });
+
+  test("the loading class goes when the user fails to load", async () => {
+    expect.assertions(1);
+    using p = page();
+    await p.users[0].reject(new Error("x"));
+    expect(p.loading()).toBe(false);
+  });
+
+  // Regression: they showed as the next user's, loaded
+  test("the last user's posts have the loading class while the next user loads", async () => {
+    expect.assertions(1);
+    using p = page();
+    await p.users[0].resolve(ada);
+    await p.posts[0].resolve([{ id: 1, title: "Notes" }]);
+    set(p.name, "grace");
+    expect(p.loading()).toBe(true);
+  });
+
+  test("the loading class goes when the same user loads again", async () => {
+    expect.assertions(1);
+    using p = page();
+    await p.users[0].resolve(ada);
+    await p.posts[0].resolve([{ id: 1, title: "Notes" }]);
+    set(p.name, "Ada");
+    await p.users[1].resolve({ id: 1, name: "Ada" });
     expect(p.loading()).toBe(false);
   });
 
@@ -1592,5 +1781,918 @@ describe("examples/select.ts: Picker", () => {
     set(p.selected, 2);
     set(p.items, picks(3));
     expect([p.on(), p.ul.textContent]).toEqual([["#1"], "#1#2"]);
+  });
+});
+
+describe("examples/latest.ts: latest", () => {
+  const never = (): Promise<never> => Promise.withResolvers<never>().promise;
+
+  type Owned = Disposable & { end: () => void };
+
+  /** A scope that is disposed at the end of the block (`using`). */
+  const owned = (fn: () => void): Owned => {
+    const s = scope(fn);
+    const end = (): void => {
+      dispose(s);
+    };
+    return { end, [Symbol.dispose]: end };
+  };
+
+  interface Made extends Owned, Latest<string> {
+    /** What the handler was told, as "pending", "ready a", "error no". */
+    readonly told: string[];
+    readonly calls: Call<string, string>[];
+    /** Starts the load of `key`, settled by hand. */
+    readonly load: (key: string) => void;
+  }
+
+  /** A latest, and what its handler is told. `honour`: an abort rejects its loads, as fetch's. */
+  const made = (honour = true): Made => {
+    const told: string[] = [];
+    const api = loader<string, string>(honour);
+    let l!: Latest<string>;
+    const s = owned(() => {
+      l = latest<string>((status, result) => {
+        if (status === "pending") told.push(status);
+        else told.push(`${status} ${status === "error" ? (result as Error).message : result}`);
+      });
+    });
+    return {
+      ...s,
+      ...l,
+      told,
+      calls: api.calls,
+      load: (key) => {
+        l.start(({ signal: abort }) => api.load(key, abort));
+      },
+    };
+  };
+
+  /** Starts a load that never settles, whose abort calls `fn`. */
+  const aborting = (l: Pick<Latest<string>, "start">, fn: () => void): void => {
+    l.start(({ signal: abort }) => {
+      abort.addEventListener("abort", fn);
+      return never();
+    });
+  };
+
+  /** How often an effect that calls `fn` has run once the signal that `read` reads has changed. */
+  const runs = (fn: (l: Latest<string>, read: () => void) => void): number => {
+    const input = signal(0);
+    let n = 0;
+    using _ = owned(() => {
+      const l = latest<string>(noop);
+      effect(() => {
+        n++;
+        fn(l, () => {
+          get(input);
+        });
+      });
+    });
+    set(input, 1);
+    return n;
+  };
+
+  /** Two signals a handler writes when told `when`, and the pairs that an effect of both saw. */
+  const pair = (when: "pending" | "ready"): Owned & { l: Latest<string>; seen: string[] } => {
+    const a = signal(0);
+    const b = signal(0);
+    const seen: string[] = [];
+    let l!: Latest<string>;
+    const s = owned(() => {
+      effect(() => {
+        seen.push(`${get(a)} ${get(b)}`);
+      });
+      l = latest<string>((status) => {
+        if (status === when) {
+          set(a, 1);
+          set(b, 1);
+        }
+      });
+    });
+    return { ...s, l, seen };
+  };
+
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(latest<string>).returns.toEqualTypeOf<{
+      readonly start: (fn: (load: Load) => string | PromiseLike<string>) => void;
+      readonly stop: () => void;
+      readonly current: () => Load | undefined;
+    }>();
+    latest<string>((status, result) => {
+      if (status === "ready") expectTypeOf(result).toEqualTypeOf<string>();
+      else if (status === "error") expectTypeOf(result).toEqualTypeOf<unknown>();
+      else expectTypeOf(result).toEqualTypeOf<undefined>();
+    });
+    latest<string>((status) => {
+      expectTypeOf(status).toEqualTypeOf<"pending" | "ready" | "error">();
+    });
+  });
+
+  describe("what the handler is told", () => {
+    test("a start tells it pending, once fn returned", () => {
+      expect.assertions(1);
+      const log: string[] = [];
+      const l = latest((status) => {
+        log.push(status);
+      });
+      l.start(() => {
+        log.push("fn");
+        return never();
+      });
+      expect(log).toEqual(["fn", "pending"]);
+    });
+
+    test("a load that resolves is ready, with its value", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      await m.calls[0].resolve("A");
+      await turn();
+      expect(m.told).toEqual(["pending", "ready A"]);
+    });
+
+    test("a load that rejects is an error, with its reason", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      await m.calls[0].reject(new Error("no"));
+      await turn();
+      expect(m.told).toEqual(["pending", "error no"]);
+    });
+
+    test("a plain value is told after start returned", async () => {
+      expect.assertions(2);
+      using m = made();
+      m.start(() => "plain");
+      expect(m.told).toEqual(["pending"]);
+      await turn();
+      expect(m.told).toEqual(["pending", "ready plain"]);
+    });
+
+    test("a synchronous throw of fn is told after start returned", async () => {
+      expect.assertions(2);
+      using m = made();
+      m.start(() => {
+        throw new Error("sync");
+      });
+      expect(m.told).toEqual(["pending"]);
+      await turn();
+      expect(m.told).toEqual(["pending", "error sync"]);
+    });
+
+    // Accepted: the example calls the promise's own then (task and abortable do not)
+    test("a then set on a native promise that calls back at once is told inside start", async () => {
+      expect.assertions(1);
+      using m = made();
+      const load = Object.assign(Promise.resolve("real"), {
+        // oxlint-disable-next-line unicorn/no-thenable -- such a then is the input
+        then: (ok: (value: string) => void): void => {
+          ok("at once");
+        },
+      }) as unknown as Promise<string>;
+      m.start(() => load);
+      const inside = [...m.told];
+      await turn();
+      expect([inside, m.told]).toStrictEqual([["ready at once"], ["ready at once"]]);
+    });
+
+    test("a thenable that calls back at once is told after start returned", async () => {
+      expect.assertions(2);
+      using m = made();
+      m.start(() => ({
+        // oxlint-disable-next-line unicorn/no-thenable -- a thenable is the point
+        then: (ok): PromiseLike<never> => {
+          ok?.("now");
+          return never();
+        },
+      }));
+      expect(m.told).toEqual(["pending"]);
+      await turn();
+      expect(m.told).toEqual(["pending", "ready now"]);
+    });
+
+    test("a load that resolves with undefined is ready", async () => {
+      expect.assertions(1);
+      const told: unknown[] = [];
+      const l = latest<undefined>((...outcome) => {
+        told.push(outcome);
+      });
+      l.start(async () => {});
+      await turn();
+      expect(told[1]).toEqual(["ready", undefined]);
+    });
+
+    test("a start after a landing tells it again", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.start(() => "one");
+      await turn();
+      m.start(() => "two");
+      await turn();
+      expect(m.told).toEqual(["pending", "ready one", "pending", "ready two"]);
+    });
+  });
+
+  describe("supersession", () => {
+    test("a superseded load that resolves before the newer one is not told", async () => {
+      expect.assertions(1);
+      using m = made(false);
+      m.load("a");
+      m.load("b");
+      await m.calls[0].resolve("A");
+      await m.calls[1].resolve("B");
+      await turn();
+      expect(m.told).toEqual(["pending", "pending", "ready B"]);
+    });
+
+    test("a superseded load that resolves after the newer one is not told", async () => {
+      expect.assertions(1);
+      using m = made(false);
+      m.load("a");
+      m.load("b");
+      await m.calls[1].resolve("B");
+      await turn();
+      await m.calls[0].resolve("A");
+      await turn();
+      expect(m.told).toEqual(["pending", "pending", "ready B"]);
+    });
+
+    test("a superseded load that rejects is not told", async () => {
+      expect.assertions(1);
+      using m = made(false);
+      m.load("a");
+      m.load("b");
+      await m.calls[0].reject(new Error("late"));
+      await turn();
+      expect(m.told).toEqual(["pending", "pending"]);
+    });
+
+    test("a superseded load's AbortError is not told", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      m.load("b");
+      await turn();
+      expect(m.told).toEqual(["pending", "pending"]);
+    });
+
+    test("a load that resolved, and has not landed, is superseded by a start", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      const resolved = m.calls[0].resolve("A");
+      m.load("b");
+      await resolved;
+      await turn();
+      expect(m.told).toEqual(["pending", "pending"]);
+    });
+
+    test("a load after one that failed lands", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      await m.calls[0].reject(new Error("no"));
+      await turn();
+      m.load("b");
+      await m.calls[1].resolve("B");
+      await turn();
+      expect(m.told.slice(2)).toEqual(["pending", "ready B"]);
+    });
+  });
+
+  describe("stop", () => {
+    test("what is in flight is not told when it resolves", async () => {
+      expect.assertions(1);
+      using m = made(false);
+      m.load("a");
+      m.stop();
+      await m.calls[0].resolve("A");
+      await turn();
+      expect(m.told).toEqual(["pending"]);
+    });
+
+    test("what is in flight is not told when it rejects", async () => {
+      expect.assertions(1);
+      using m = made(false);
+      m.load("a");
+      m.stop();
+      await m.calls[0].reject(new Error("late"));
+      await turn();
+      expect(m.told).toEqual(["pending"]);
+    });
+
+    test("with nothing in flight it tells nothing", () => {
+      expect.assertions(1);
+      using m = made();
+      m.stop();
+      expect(m.told).toEqual([]);
+    });
+
+    test("a start after it begins a load", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      m.stop();
+      m.load("b");
+      await m.calls[1].resolve("B");
+      await turn();
+      expect(m.told).toEqual(["pending", "pending", "ready B"]);
+    });
+  });
+
+  describe("the signal", () => {
+    test("is not aborted when fn gets it", () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      expect(m.calls[0].signal?.aborted).toBe(false);
+    });
+
+    test("a start aborts the load in flight before it calls fn", () => {
+      expect.assertions(1);
+      using m = made(false);
+      m.load("a");
+      let aborted: boolean | undefined;
+      m.start(() => {
+        aborted = m.calls[0].signal?.aborted;
+        return "b";
+      });
+      expect(aborted).toBe(true);
+    });
+
+    test("stop aborts the load in flight", () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      m.stop();
+      expect(m.calls[0].signal?.aborted).toBe(true);
+    });
+
+    test("a load that landed is not aborted by the next start", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      await m.calls[0].resolve("A");
+      await turn();
+      m.load("b");
+      expect(m.calls[0].signal?.aborted).toBe(false);
+    });
+
+    test("a load that failed is not aborted by the next start", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      await m.calls[0].reject(new Error("no"));
+      await turn();
+      m.load("b");
+      expect(m.calls[0].signal?.aborted).toBe(false);
+    });
+
+    test("a load that landed is not aborted by the owner's end", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      await m.calls[0].resolve("A");
+      await turn();
+      m.end();
+      expect(m.calls[0].signal?.aborted).toBe(false);
+    });
+  });
+
+  describe("the signal, made when it is first read", () => {
+    /** Starts a load, settled by hand, that does not read its signal. */
+    const unread = (m: Made): { load: Load; resolve: (value: string) => Promise<void> } => {
+      const call = loader<string, string>();
+      let load!: Load;
+      m.start((started) => {
+        load = started;
+        return call.load("a");
+      });
+      return { load, resolve: call.calls[0].resolve };
+    };
+
+    test("is the same at each read", () => {
+      expect.assertions(1);
+      using m = made();
+      const { load } = unread(m);
+      const first = load.signal;
+      expect(load.signal).toBe(first);
+    });
+
+    test("is the same before its load is dropped as after", () => {
+      expect.assertions(1);
+      using m = made();
+      const { load } = unread(m);
+      const first = load.signal;
+      m.stop();
+      expect(load.signal).toBe(first);
+    });
+
+    // Process-global
+    test.serial("no AbortController is made for a load that does not read it", async () => {
+      expect.assertions(1);
+      using controllers = spyOn(globalThis, "AbortController");
+      using m = made();
+      unread(m);
+      // Superseded
+      const { resolve } = unread(m);
+      await resolve("a");
+      await turn();
+      // Stopped
+      unread(m);
+      m.stop();
+      expect(controllers).not.toHaveBeenCalled();
+    });
+
+    test("first read after a newer start, it is aborted", () => {
+      expect.assertions(1);
+      using m = made();
+      const { load } = unread(m);
+      unread(m);
+      expect(load.signal.aborted).toBe(true);
+    });
+
+    test("first read after a stop, it is aborted", () => {
+      expect.assertions(1);
+      using m = made();
+      const { load } = unread(m);
+      m.stop();
+      expect(load.signal.aborted).toBe(true);
+    });
+
+    test("first read after the owner's end, it is aborted", () => {
+      expect.assertions(1);
+      const m = made();
+      const { load } = unread(m);
+      m.end();
+      expect(load.signal.aborted).toBe(true);
+    });
+
+    test("first read after the load landed, it is not aborted", async () => {
+      expect.assertions(1);
+      using m = made();
+      const { load, resolve } = unread(m);
+      await resolve("a");
+      await turn();
+      expect(load.signal.aborted).toBe(false);
+    });
+
+    test("first read after a start that followed its load's landing, it is not aborted", async () => {
+      expect.assertions(1);
+      using m = made();
+      const { load, resolve } = unread(m);
+      await resolve("a");
+      await turn();
+      unread(m);
+      expect(load.signal.aborted).toBe(false);
+    });
+
+    test("the load in flight reads one that is not aborted", () => {
+      expect.assertions(1);
+      using m = made();
+      unread(m);
+      const { load } = unread(m);
+      expect(load.signal.aborted).toBe(false);
+    });
+  });
+
+  describe("current", () => {
+    test("before a start there is none", () => {
+      expect.assertions(1);
+      using m = made();
+      expect(m.current()).toBeUndefined();
+    });
+
+    test("in fn it is the load fn got", () => {
+      expect.assertions(1);
+      using m = made();
+      let is: boolean | undefined;
+      m.start((load) => {
+        is = m.current() === load;
+        return "a";
+      });
+      expect(is).toBe(true);
+    });
+
+    test("while a load is in flight it is that load", () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      m.load("b");
+      expect(m.current()?.signal).toBe(m.calls[1].signal);
+    });
+
+    test("when a load lands there is none, in the handler already", async () => {
+      expect.assertions(1);
+      const seen: unknown[] = [];
+      const l = latest<string>((status) => {
+        if (status === "ready") seen.push(l.current());
+      });
+      l.start(() => "a");
+      await turn();
+      expect(seen).toEqual([undefined]);
+    });
+
+    test("after a stop there is none", () => {
+      expect.assertions(1);
+      using m = made();
+      m.load("a");
+      m.stop();
+      expect(m.current()).toBeUndefined();
+    });
+  });
+
+  describe("abort listeners", () => {
+    test("the load that is aborted has lost its right by then", () => {
+      expect.assertions(1);
+      using m = made();
+      let still: boolean | undefined;
+      m.start((load) => {
+        load.signal.addEventListener("abort", () => {
+          still = m.current() === load;
+        });
+        return never();
+      });
+      m.stop();
+      expect(still).toBe(false);
+    });
+
+    test("a start made in one is newer: the start that aborted never calls fn", () => {
+      expect.assertions(1);
+      using m = made();
+      aborting(m, () => {
+        m.load("inner");
+      });
+      m.load("outer");
+      expect(m.calls.map((call) => call.arg)).toEqual(["inner"]);
+    });
+
+    test("a start made in one lands", async () => {
+      expect.assertions(1);
+      using m = made();
+      aborting(m, () => {
+        m.start(() => "inner");
+      });
+      m.start(() => "outer");
+      await turn();
+      expect(m.told).toEqual(["pending", "pending", "ready inner"]);
+    });
+
+    test("a start made in one that stop called lands", async () => {
+      expect.assertions(1);
+      using m = made();
+      aborting(m, () => {
+        m.start(() => "inner");
+      });
+      m.stop();
+      await turn();
+      expect(m.told).toEqual(["pending", "pending", "ready inner"]);
+    });
+
+    test("regression: a stop made in one drops the start that aborted", async () => {
+      expect.assertions(1);
+      using m = made();
+      aborting(m, m.stop);
+      m.start(() => "outer");
+      await turn();
+      expect(m.told).toEqual(["pending"]);
+    });
+
+    test("regression: one that ends the owner drops the start that aborted", async () => {
+      expect.assertions(1);
+      using m = made();
+      aborting(m, m.end);
+      m.start(() => "outer");
+      await turn();
+      expect(m.told).toEqual(["pending"]);
+    });
+  });
+
+  describe("fn", () => {
+    test("a start made in it supersedes the load it is making", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.start(() => {
+        m.start(() => "inner");
+        return "outer";
+      });
+      await turn();
+      expect(m.told).toEqual(["pending", "ready inner"]);
+    });
+
+    test("a stop made in it drops the load it is making", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.start(() => {
+        m.stop();
+        return "a";
+      });
+      await turn();
+      expect(m.told).toEqual([]);
+    });
+
+    test("the owner's end in it drops the load it is making", async () => {
+      expect.assertions(1);
+      using m = made();
+      m.start(() => {
+        m.end();
+        return "a";
+      });
+      await turn();
+      expect(m.told).toEqual([]);
+    });
+  });
+
+  describe("a handler", () => {
+    test("that starts in a landing begins the next load", async () => {
+      expect.assertions(1);
+      const pages: number[] = [];
+      const l = latest<number>((status, page) => {
+        if (status === "ready") {
+          pages.push(page);
+          if (page < 3) l.start(() => page + 1);
+        }
+      });
+      l.start(() => 1);
+      await turn();
+      expect(pages).toEqual([1, 2, 3]);
+    });
+
+    test("that starts when told pending supersedes that load", async () => {
+      expect.assertions(1);
+      const told: string[] = [];
+      let again = true;
+      const l = latest<string>((status, result) => {
+        told.push(`${status} ${String(result)}`);
+        if (again) {
+          again = false;
+          l.start(() => "two");
+        }
+      });
+      l.start(() => "one");
+      await turn();
+      expect(told).toEqual(["pending undefined", "pending undefined", "ready two"]);
+    });
+
+    test("that stops when told pending drops that load", async () => {
+      expect.assertions(1);
+      const told: string[] = [];
+      const l = latest<string>((status) => {
+        told.push(status);
+        l.stop();
+      });
+      l.start(() => "a");
+      await turn();
+      expect(told).toEqual(["pending"]);
+    });
+
+    test("that throws when told pending throws to the caller of start", () => {
+      expect.assertions(1);
+      const l = latest<string>(() => {
+        throw new Error("handler");
+      });
+      expect(() => {
+        l.start(never);
+      }).toThrow("handler");
+    });
+
+    test("that throws when told pending leaves the load in flight", async () => {
+      expect.assertions(1);
+      const told: string[] = [];
+      const l = latest<string>((status) => {
+        told.push(status);
+        if (status === "pending") throw new Error("handler");
+      });
+      try {
+        l.start(() => "a");
+      } catch {
+        // Told to the caller: the test before this one
+      }
+      await turn();
+      expect(told).toEqual(["pending", "ready"]);
+    });
+
+    test("that throws when told ready is reported, and not told its own error", () => {
+      expect.assertions(1);
+      const { stdout } = Bun.spawnSync(
+        [process.execPath, "--preload", "./test/setup.ts", "test/fixtures/latest-error.ts"],
+        // A bound: a run that never ends is killed
+        { timeout: 5000 },
+      );
+      expect(stdout.toString()).toBe("pending\nready\nunhandled Error: handler\n");
+    });
+  });
+
+  describe("started in an effect", () => {
+    test("what fn reads is not followed", () => {
+      expect.assertions(1);
+      const n = runs((l, read) => {
+        l.start(() => {
+          read();
+          return "a";
+        });
+      });
+      expect(n).toBe(1);
+    });
+
+    test("what an abort listener reads is not followed", () => {
+      expect.assertions(1);
+      const n = runs((l, read) => {
+        aborting(l, read);
+        l.stop();
+      });
+      expect(n).toBe(1);
+    });
+
+    test("what the handler reads when told pending is not followed", () => {
+      expect.assertions(1);
+      const input = signal(0);
+      let n = 0;
+      using _ = owned(() => {
+        const l = latest<string>(() => {
+          get(input);
+        });
+        effect(() => {
+          n++;
+          l.start(() => "a");
+        });
+      });
+      set(input, 1);
+      expect(n).toBe(1);
+    });
+
+    test("what fn makes goes with the effect's run", () => {
+      expect.assertions(1);
+      const input = signal(0);
+      const log: string[] = [];
+      using _ = owned(() => {
+        const l = latest<string>(noop);
+        effect(() => {
+          const value = get(input);
+          l.start(() => {
+            defer(() => {
+              log.push(`end ${value}`);
+            });
+            return "a";
+          });
+        });
+      });
+      set(input, 1);
+      expect(log).toEqual(["end 0"]);
+    });
+
+    test("what the effect itself reads is followed", () => {
+      expect.assertions(1);
+      const n = runs((l, read) => {
+        read();
+        l.start(() => "a");
+      });
+      expect(n).toBe(2);
+    });
+  });
+
+  describe("batches", () => {
+    test("what the handler writes when told ready is delivered as one", async () => {
+      expect.assertions(1);
+      using p = pair("ready");
+      p.l.start(() => "a");
+      await turn();
+      expect(p.seen).toEqual(["0 0", "1 1"]);
+    });
+
+    test("what the handler writes when told pending is delivered as one", () => {
+      expect.assertions(1);
+      using p = pair("pending");
+      p.l.start(() => "a");
+      expect(p.seen).toEqual(["0 0", "1 1"]);
+    });
+
+    test("in a batch, what the handler writes when told pending waits for the batch's end", () => {
+      expect.assertions(1);
+      using p = pair("pending");
+      batch(() => {
+        p.l.start(() => "a");
+        expect(p.seen).toEqual(["0 0"]);
+      });
+    });
+  });
+
+  describe("its owner's end", () => {
+    test("aborts the load in flight", () => {
+      expect.assertions(1);
+      const m = made();
+      m.load("a");
+      m.end();
+      expect(m.calls[0].signal?.aborted).toBe(true);
+    });
+
+    test("a load that resolves after it is not told", async () => {
+      expect.assertions(1);
+      const m = made(false);
+      m.load("a");
+      m.end();
+      await m.calls[0].resolve("A");
+      await turn();
+      expect(m.told).toEqual(["pending"]);
+    });
+
+    test("a load that rejects after it is not told", async () => {
+      expect.assertions(1);
+      const m = made(false);
+      m.load("a");
+      m.end();
+      await m.calls[0].reject(new Error("late"));
+      await turn();
+      expect(m.told).toEqual(["pending"]);
+    });
+
+    test("a start after it does not call fn", () => {
+      expect.assertions(1);
+      const m = made();
+      m.end();
+      m.load("a");
+      expect(m.calls.length).toBe(0);
+    });
+
+    test("a start that its abort's listener makes does not call fn", () => {
+      expect.assertions(1);
+      const m = made();
+      aborting(m, () => {
+        m.load("late");
+      });
+      m.end();
+      expect(m.calls.length).toBe(0);
+    });
+
+    test("a start after it tells nothing", async () => {
+      expect.assertions(1);
+      const m = made();
+      m.end();
+      m.start(() => "a");
+      await turn();
+      expect(m.told).toEqual([]);
+    });
+
+    test("made in an effect, it ends before the effect runs again", async () => {
+      expect.assertions(1);
+      const api = loader<number, string>(false);
+      const key = signal(1);
+      const told: string[] = [];
+      using _ = owned(() => {
+        effect(() => {
+          const k = get(key);
+          const l = latest<string>((status, result) => {
+            if (status === "ready") told.push(`${k} ${result}`);
+          });
+          l.start(() => api.load(k));
+        });
+      });
+      set(key, 2);
+      await api.calls[0].resolve("one");
+      await api.calls[1].resolve("two");
+      await turn();
+      expect(told).toEqual(["2 two"]);
+    });
+
+    test("made where nothing owns it, it has none, and lands", async () => {
+      expect.assertions(1);
+      const told: string[] = [];
+      const l = latest<string>((status) => {
+        told.push(status);
+      });
+      l.start(() => "a");
+      await turn();
+      expect(told).toEqual(["pending", "ready"]);
+    });
+  });
+
+  // Process-global: a defer where nothing owns warns, in development builds
+  test.serial("made where nothing owns it, it warns of nothing", () => {
+    expect.assertions(1);
+    using warn = spyOn(console, "warn").mockImplementation(noop);
+    latest<string>(noop);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("started from a sub of its key, a load that writes the key is followed", async () => {
+    expect.assertions(1);
+    const key = signal(1);
+    const landed: number[] = [];
+    using _ = owned(() => {
+      const l = latest<number>((status, result) => {
+        if (status === "ready") landed.push(result);
+      });
+      sub(key, (k) => {
+        l.start(() => {
+          // A redirect: the first key stands for the second
+          if (k === 1) set(key, 2);
+          return k;
+        });
+      });
+    });
+    await turn();
+    expect(landed).toEqual([2]);
   });
 });

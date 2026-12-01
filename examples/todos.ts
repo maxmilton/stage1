@@ -1,14 +1,12 @@
 // A list loaded with `task` (src/composables/task.ts), with optimistic adds: add()
-// shows the todo at once and saves it; if the save fails the list goes back to what it was.
-// reload() loads it again. The list is empty (the task's fallback) until the first load lands.
-// Errors are not shown here (examples/profile.ts shows them).
+// shows the todo at once and saves it; if the save fails only that todo goes. reload() loads the
+// list again. The list is empty (the task's fallback) until the first load lands. Errors are not
+// shown here (examples/profile.ts shows them).
 //
-// add() is an optimistic write (src/composables/task.ts, "Writes"): its `set` drops the load in
-// flight, and setting back the record it replaced lets that load land again only if it has not
-// settled. So a failed save puts the list back only if it was not loading (that load may have
-// settled since) and nothing replaced the added one (a reload, another add); otherwise the list is
-// loaded again once the save settles. An add while the list loads thus drops that load, and the
-// list loads again once the save settles.
+// What was added is an overlay over the loaded list, not written into it (a write there and a load
+// in flight cannot both stay): a load that lands meanwhile takes nothing away, and a failed save
+// has nothing to put back. A saved todo leaves the overlay for the list when the next load begins
+// (one in flight may have begun before the save): what that load lands says if it is still there.
 //
 //   const todos = Todos(
 //     panel,
@@ -25,6 +23,7 @@ import {
   computed,
   get,
   list,
+  reloadable,
   type Scope,
   scope,
   set,
@@ -32,8 +31,6 @@ import {
   sub,
   type Task,
   task,
-  type TaskState,
-  TaskStatus,
   untracked,
 } from "stage1";
 
@@ -45,29 +42,30 @@ export interface Todo {
 
 const NONE: readonly Todo[] = [];
 
+/** The `todos` that are not among `others`. */
+const without = (todos: readonly Todo[], others: readonly Todo[]): readonly Todo[] =>
+  todos.filter(({ id }) => others.every((other) => other.id !== id));
+
 export const Todos = (
   parent: Element,
   load: () => Promise<readonly Todo[]>,
   save: (todo: Todo) => Promise<unknown>,
 ): { scope: Scope; add: (title: string) => void; reload: () => void } => {
-  // reload(): a tick the task reads (README "Mutable data")
-  const tick = signal(0);
-  const reload = (): void => {
-    set(tick, tick.v + 1);
-  };
-  // Made in the scope (its owner), used by add
+  const fetchTodos = reloadable(() => untracked(load));
+  // Made in the scope (its owner), used by add and reload
   let todos!: Task<readonly Todo[], readonly Todo[]>;
+  const added = signal(NONE);
+  // Those of added that are saved
+  let stored = NONE;
   return {
     scope: scope(() => {
       const ul = parent.appendChild(document.createElement("ul"));
-      todos = task(() => {
-        get(tick);
-        return untracked(load);
-      }, NONE);
-      // The rows function takes arrays, not records; the computed also skips the landings that
-      // keep the array (pending, error)
+      todos = task(fetchTodos, NONE);
+      // Skips the landings that keep the array (pending, error)
+      const loaded = computed(() => get(todos).value);
       sub(
-        computed(() => get(todos).value),
+        // A load may list what was added, whether or not its save has settled
+        computed(() => [...get(loaded), ...without(get(added), get(loaded))]),
         list(
           ul,
           "id",
@@ -84,35 +82,27 @@ export const Todos = (
       );
     }),
     add: (title) => {
-      const prev = todos.v;
       // randomUUID needs a secure context (HTTPS or localhost)
       const todo: Todo = { id: crypto.randomUUID(), title };
-      const next: TaskState<readonly Todo[], readonly Todo[]> = {
-        status: TaskStatus.Ready,
-        value: [...prev.value, todo],
-      };
-      // Wins over a load in flight: that load never lands, so it is loaded again below
-      set(todos, next);
-      const settle = (saved: boolean): void => {
-        // Put back a record only while nothing replaced `next`, and never a pending one: had its
-        // load settled meanwhile, it would stay pending until the next run
-        if (todos.v === next && prev.status !== TaskStatus.Pending) {
-          if (!saved) set(todos, prev);
-        } else reload();
+      set(added, [...added.v, todo]);
+      const failed = (): void => {
+        set(added, without(added.v, [todo]));
       };
       try {
-        save(todo).then(
-          () => {
-            settle(true);
-          },
-          () => {
-            settle(false);
-          },
-        );
+        save(todo).then(() => {
+          stored = [...stored, todo];
+        }, failed);
       } catch {
-        settle(false);
+        failed();
       }
     },
-    reload,
+    reload: () => {
+      const { value } = todos.v;
+      // The list first: a todo in neither would lose its row
+      set(todos, { ...todos.v, value: [...value, ...without(stored, value)] });
+      set(added, without(added.v, stored));
+      stored = NONE;
+      fetchTodos.reload();
+    },
   };
 };

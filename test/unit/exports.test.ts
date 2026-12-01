@@ -73,10 +73,12 @@ describe("index", () => {
     ["trigger", "Function"],
     ["scheduledEffect", "Function"],
     ["scheduledSub", "Function"],
+    ["abortable", "Function"],
     ["task", "Function"],
     // A const enum, yet an object at runtime: Bun emits it (and inlines the members code reads)
     ["TaskStatus", "Object"],
-    ["WAIT", "Object"],
+    ["IDLE", "Object"],
+    ["reloadable", "Function"],
     ["lease", "Function"],
     ["leaseScope", "Function"],
     ["transaction", "Function"],
