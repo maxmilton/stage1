@@ -78,10 +78,10 @@ describe("dist files", () => {
 describe.each([
   // Measured 8435 B (Bun 1.4.5)
   ["src/index.ts", 7000, 9000],
-  // Measured 4596 B (Bun 1.4.5)
-  ["src/lite/index.ts", 3000, 5000],
-  // Measured 3103 B (Bun 1.4.5)
-  ["src/ultralite/index.ts", 2500, 3500],
+  // Lite keyed list: measured 3250 B (Bun 1.4.5)
+  ["src/lite/index.ts", 3000, 3500],
+  // Lite keyed list: measured 1763 B (Bun 1.4.5)
+  ["src/ultralite/index.ts", 1550, 1950],
 ])("%s", (entry, minBytes, maxBytes) => {
   // Explicit define: without one, Bun.build substitutes the test process's NODE_ENV.
   const bundle = async (nodeEnv: string) => {

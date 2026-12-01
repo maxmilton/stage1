@@ -1,12 +1,9 @@
-// stage1/lite's and stage1/ultralite's list: the same module as stage1's (its behaviour, wired
-// with each tier's sub, is in reconcile.test.ts), here what only the lite tiers show: what a lite
-// app bundles, and stage1/ultralite's sub calling back at once (it has no batch), so a write to the
-// items from a create re-enters the reconcile (stage1/lite's sub queues it, as stage1's does). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
 // oxlint-disable node/no-process-env
 
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { list as liteList } from "../../src/lite/index.ts";
 import { list, set, signal, sub } from "../../src/ultralite/index.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
@@ -81,5 +78,83 @@ describe("list on stage1/ultralite", () => {
     expect(error?.cause?.message ?? error?.message).toBe(
       "stage1: a list's rows were called again during their reconcile: a write to its items from a list callback was delivered at once (stage1/ultralite, or rows called outside every callback and batch)",
     );
+  });
+});
+
+describe.each([
+  ["lite", liteList],
+  ["ultralite", list],
+] as const)("%s keyed rows", (_, makeList) => {
+  test("a moved row keeps its key-capturing handler", () => {
+    expect.assertions(2);
+    const parent = document.createElement("div");
+    let clicked = "";
+    const render = makeList(parent, "id", (item: Item) => {
+      const row = span(item);
+      row.onclick = () => {
+        clicked = item.id;
+      };
+      return row;
+    });
+    render([{ id: "a" }, { id: "b" }]);
+    const original = parent.lastChild;
+    render([{ id: "b" }, { id: "a" }]);
+    (parent.firstChild as HTMLElement).click();
+    expect(parent.firstChild).toBe(original);
+    expect(clicked).toBe("b");
+  });
+
+  test("filtering leaves surviving rows in place", () => {
+    expect.assertions(1);
+    const parent = document.createElement("div");
+    const render = makeList(parent, "id", span);
+    const items = ["a", "b", "c", "d"].map((id) => ({ id }));
+    render(items);
+    const observer = new MutationObserver(() => {});
+    observer.observe(parent, { childList: true });
+    render([items[1], items[3]]);
+    expect(observer.takeRecords().some((record) => record.addedNodes.length > 0)).toBeFalse();
+    observer.disconnect();
+  });
+
+  test("a removed key gets a fresh row when it returns after a mixed edit", () => {
+    expect.assertions(5);
+    const parent = document.createElement("div");
+    const dropped: string[] = [];
+    const updated: string[] = [];
+    const render = makeList(
+      parent,
+      "id",
+      span,
+      (row, item) => {
+        updated.push(item.id);
+        row.textContent = item.id.toUpperCase();
+      },
+      (row) => {
+        if (row.parentNode === parent) dropped.push(row.textContent);
+      },
+    );
+    const a = { id: "a" };
+    const b = { id: "b" };
+    render([a, b, { id: "c" }]);
+    const old = parent.lastChild;
+    const retained = parent.firstChild;
+    render([b, { id: "d" }, { id: "a" }]);
+    expect(parent.textContent).toBe("bdA");
+    expect(parent.lastChild).toBe(retained);
+    expect(updated).toEqual(["a"]);
+    expect(dropped).toEqual(["c"]);
+    render([{ id: "c" }]);
+    expect(parent.firstChild).not.toBe(old);
+  });
+
+  test("drop sees the removed row attached", () => {
+    expect.assertions(1);
+    const parent = document.createElement("div");
+    const render = makeList(parent, "id", span, undefined, (row) => {
+      expect(row.parentNode).toBe(parent);
+    });
+    render([{ id: "a" }, { id: "b" }]);
+    render([{ id: "b" }]);
   });
 });

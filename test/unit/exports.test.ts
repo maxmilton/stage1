@@ -9,6 +9,7 @@ import * as reuseLiteExports from "../../src/legacy/reconcile/reuse-lite.ts";
 import * as reuseNodesExports from "../../src/legacy/reconcile/reuse-nodes.ts";
 import type { Transaction as LiteTransaction } from "../../src/lite/composables/transaction.ts";
 import * as liteExports from "../../src/lite/index.ts";
+import { list as liteList } from "../../src/lite/reconcile.ts";
 import type {
   Effect as LiteEffect,
   Scheduler as LiteScheduler,
@@ -183,9 +184,9 @@ describe("lite", () => {
     expect.assertions(1);
     expect(liteExports).not.toHaveProperty("default");
   });
-  test("shares list with stage1 (one list module for every tier)", () => {
+  test("exports the size-oriented keyed list", () => {
     expect.assertions(1);
-    expect(liteExports.list).toBe(indexExports.list);
+    expect(liteExports.list).toBe(liteList);
   });
   test("shares lease with stage1 (it needs no signals)", () => {
     expect.assertions(1);
@@ -251,9 +252,9 @@ describe("ultralite", () => {
     expect.assertions(1);
     expect(ultraliteExports).not.toHaveProperty("default");
   });
-  test("shares list with stage1 (one list module for every tier)", () => {
+  test("exports the size-oriented keyed list", () => {
     expect.assertions(1);
-    expect(ultraliteExports.list).toBe(indexExports.list);
+    expect(ultraliteExports.list).toBe(liteList);
   });
   test("shares lease with stage1 (it needs no signals)", () => {
     expect.assertions(1);

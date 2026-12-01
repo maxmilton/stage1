@@ -5,7 +5,7 @@
 // around the longest run of rows that kept their order, so no row moves unless it has to. New rows
 // with no others left to place go in in order.
 //
-// One module for every tier, and it imports no signal module: `list` returns the rows function, and
+// The full tier imports no signal module here: `list` returns the rows function, and
 // the app wires it with its tier's sub, `sub(items, rows)`. The list only reconciles: it keeps no
 // state per row beyond the row itself and exposes none, so finding a row (to select it, say) is the
 // app's, which already holds what it needs (README "Selecting a row"). The list never touches
@@ -28,9 +28,9 @@
 // Unspecified: duplicate keys; `drop`'s extra arguments on clear and replace.
 
 // oxlint-disable id-length no-bitwise no-continue oxclippy/similar-names
-// oxlint-disable node/no-process-env no-negated-condition unicorn/no-negated-condition
+// oxlint-disable node/no-process-env
 
-import { checkItems, recheckItems, report, watchRows } from "./dev.ts";
+import { guardList, watchRows } from "./dev.ts";
 import { noop } from "./utils.ts";
 
 /**
@@ -78,8 +78,6 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
   update: (node: N, item: T) => void = noop,
   drop?: (node: N) => void,
 ): ((items: readonly T[]) => void) => {
-  // Dev builds only: a reconcile is running (a write to the items delivered at once re-enters)
-  let busy = false;
   if (process.env.NODE_ENV !== "production") {
     // oxlint-disable-next-line no-param-reassign
     [create, update] = watchRows(create, update, drop);
@@ -133,9 +131,10 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
     }
     // Every row kept in place: the list keeps its array
     if (aStart === length && aStart > aEnd) return rows;
-    // Preallocated: rows are placed from both ends
-    const result = new Array<N>(length);
-    for (let i = 0; i < aStart; i++) result[i] = rows[i];
+    // A pure append can extend rows in place. Otherwise keep the prefix with a native copy;
+    // the remaining slots are overwritten as rows are placed from both ends.
+    const result = aStart > aEnd ? rows : rows.slice(0, length);
+    result.length = length;
     let bStart = aStart;
 
     // Match rows at both ends, identity first so unchanged items skip the key reads; a row that
@@ -205,35 +204,9 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
     return result;
   };
 
-  // Not returned directly: dev builds key the list guard's state by the rows function
-  // oxlint-disable-next-line oxclippy/let-and-return
   const apply = (next: readonly T[]): void => {
-    if (process.env.NODE_ENV !== "production") {
-      if (busy) {
-        report(
-          "critical",
-          "a list's rows were called again during their reconcile: a write to its items from a list callback was delivered at once (stage1/ultralite, or rows called outside every callback and batch)",
-        );
-      }
-      // After the busy check: a call made during a reconcile must not check or replace the guard's
-      // copy, which is of `next` until the reconcile ends
-      const old = checkItems(apply, data, next);
-      busy = true;
-      try {
-        rows = reconcile(next);
-      } catch (error) {
-        // The guard's error instead if an items array changed during the reconcile
-        recheckItems(apply, data, next, old, error);
-        report(
-          "critical",
-          "a list's create, update, or drop threw; its rows no longer match its items",
-          { cause: error },
-        );
-      } finally {
-        busy = false;
-      }
-    } else rows = reconcile(next);
+    rows = reconcile(next);
     data = next;
   };
-  return apply;
+  return process.env.NODE_ENV === "production" ? apply : guardList(apply);
 };

@@ -1,4 +1,4 @@
-// list: one signal-free module for every tier. `list` returns the rows function; the "on <tier>"
+// Keyed list behavior through each tier. `list` returns the rows function; the "on <tier>"
 // groups wire it with that tier's sub, which decides what becomes of a write to the items made
 // inside a callback: stage1's and stage1/lite's subs deliver it after the callback returns,
 // stage1/ultralite's calls back at once (nested). stage1/ultralite holds one sub per signal and has no batch, so tests that sub a signal
@@ -9,7 +9,7 @@
 // oxlint-disable node/no-process-env
 
 import { afterEach, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
-import * as lite from "../../src/lite/signal.ts";
+import * as lite from "../../src/lite/index.ts";
 import { list } from "../../src/reconcile.ts";
 import {
   batch,
@@ -27,7 +27,7 @@ import {
   sub,
   within,
 } from "../../src/signal.ts";
-import * as ultralite from "../../src/ultralite/signal.ts";
+import * as ultralite from "../../src/ultralite/index.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
 
@@ -249,6 +249,7 @@ interface Source<T> {
   readonly v: T;
 }
 interface Wiring {
+  readonly list: typeof list;
   /** What becomes of a write to the source made inside the callback (outside a batch). */
   readonly reentry: "nested" | "after";
   /** "one": a signal holds at most one live sub (a second is a dev error). */
@@ -268,6 +269,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
     {
       reentry: "after",
       subs: "many",
+      list,
       signal,
       set: set as Wiring["set"],
       batch,
@@ -280,6 +282,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
     {
       reentry: "after",
       subs: "many",
+      list: lite.list,
       signal: lite.signal,
       set: lite.set as Wiring["set"],
       batch: lite.batch,
@@ -292,6 +295,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
     {
       reentry: "nested",
       subs: "one",
+      list: ultralite.list,
       signal: ultralite.signal,
       set: ultralite.set as Wiring["set"],
       batch: undefined,
@@ -301,7 +305,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
   ],
 ];
 
-describe.each(TIERS)("on %s", (_tier, w) => {
+describe.each(TIERS)("on %s", (tier, w) => {
   const hasBatch = w.batch !== undefined;
   /** A list in a new parent on a new items signal, wired with the tier's sub. */
   const render = (
@@ -311,7 +315,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
     parent: HTMLElement = document.createElement("div"),
   ) => {
     const source = w.signal(items);
-    const rows = list(parent, "id", create, update);
+    const rows = w.list(parent, "id", create, update);
     const handle = w.sub(source, rows);
     return {
       parent,
@@ -371,7 +375,8 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       ]);
     });
 
-    test("moves only the row that moved later", () => {
+    // Only the full tier minimizes DOM moves.
+    test.if(tier === "stage1")("moves only the row that moved later", () => {
       expect.assertions(1);
       const rendered = render(lettered("abcdefghij"));
       expect(
@@ -381,7 +386,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       ).toEqual(["c"]);
     });
 
-    test("moves only the row that moved earlier", () => {
+    test.if(tier === "stage1")("moves only the row that moved earlier", () => {
       expect.assertions(1);
       const rendered = render(lettered("abcdefghij"));
       expect(
@@ -408,16 +413,19 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       expect(itemOrder(rendered.parent)).toEqual(["a", "x", "y", "z", "b"]);
     });
 
-    test("inserts only the new rows when the kept rows keep their order", () => {
-      expect.assertions(1);
-      const rendered = render(lettered("abcdef"));
-      const inserted = insertedIds(rendered.parent, () => {
-        rendered.set(lettered("abxdyf"));
-      });
-      expect(inserted.toSorted((x, y) => x.localeCompare(y))).toEqual(["x", "y"]);
-    });
+    test.if(tier === "stage1")(
+      "inserts only the new rows when the kept rows keep their order",
+      () => {
+        expect.assertions(1);
+        const rendered = render(lettered("abcdef"));
+        const inserted = insertedIds(rendered.parent, () => {
+          rendered.set(lettered("abxdyf"));
+        });
+        expect(inserted.toSorted((x, y) => x.localeCompare(y))).toEqual(["x", "y"]);
+      },
+    );
 
-    test("moves the fewest rows when no end matches", () => {
+    test.if(tier === "stage1")("moves the fewest rows when no end matches", () => {
       expect.assertions(1);
       const rendered = render(lettered("abcdefghij"));
       // Old order c d e f g h in the middle becomes d c e f h g: 4 rows can stay
@@ -428,7 +436,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
       ).toHaveLength(2);
     });
 
-    test("swaps two rows with two moves", () => {
+    test.if(tier === "stage1")("swaps two rows with two moves", () => {
       expect.assertions(1);
       const rendered = render(lettered("abcdef"));
       const inserted = insertedIds(rendered.parent, () => {
@@ -658,7 +666,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
         const first = render(ITEMS);
         w.dispose(first.handle);
         const parent = document.createElement("div");
-        w.sub(first.source, list(parent, "id", createItemNode));
+        w.sub(first.source, w.list(parent, "id", createItemNode));
         w.dispose(first.handle);
         first.set(lettered("x"));
         expect(itemOrder(parent)).toEqual(["x"]);
@@ -671,8 +679,8 @@ describe.each(TIERS)("on %s", (_tier, w) => {
         expect.assertions(1);
         const items = w.signal(ITEMS);
         const [first, second] = [document.createElement("div"), document.createElement("div")];
-        const one = w.sub(items, list(first, "id", createItemNode));
-        w.sub(items, list(second, "id", createItemNode));
+        const one = w.sub(items, w.list(first, "id", createItemNode));
+        w.sub(items, w.list(second, "id", createItemNode));
         w.dispose(one);
         w.set(items, lettered("xy"));
         expect([itemOrder(first), itemOrder(second)]).toEqual([
@@ -802,7 +810,7 @@ describe.each(TIERS)("on %s", (_tier, w) => {
         let wrote = false;
         w.sub(
           source,
-          list(parent, "id", (item: Item) => {
+          w.list(parent, "id", (item: Item) => {
             if (!wrote) {
               wrote = true;
               w.set(source, lettered("z"));

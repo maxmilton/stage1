@@ -283,3 +283,37 @@ export const recheckItems = (
   checkCopy(next, copy, { cause });
   checkCopy(data, old, { cause });
 };
+
+/** Development checks common to the full and lite keyed lists. */
+export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
+  let data: readonly T[] = [];
+  let busy = false;
+  // oxlint-disable-next-line oxclippy/let-and-return -- the array guard keys its state by apply
+  const apply = (next: readonly T[]): void => {
+    if (busy) {
+      report(
+        "critical",
+        "a list's rows were called again during their reconcile: a write to its items from a list callback was delivered at once (stage1/ultralite, or rows called outside every callback and batch)",
+      );
+    }
+    // After the busy check: a call made during a reconcile must not check or replace the guard's
+    // copy, which is of `next` until the reconcile ends
+    const old = checkItems(apply, data, next);
+    busy = true;
+    try {
+      run(next);
+    } catch (error) {
+      // The guard's error instead if an items array changed during the reconcile
+      recheckItems(apply, data, next, old, error);
+      report(
+        "critical",
+        "a list's create, update, or drop threw; its rows no longer match its items",
+        { cause: error },
+      );
+    } finally {
+      busy = false;
+    }
+    data = next;
+  };
+  return apply;
+};
