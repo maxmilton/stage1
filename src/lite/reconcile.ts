@@ -9,36 +9,40 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
   parent: Element,
   key: K,
   create: (item: T) => N,
-  update: (node: N, item: T) => void = noop,
+  update?: (node: N, item: T) => void,
   drop?: (node: N) => void,
 ): ((items: readonly T[]) => void) => {
   if (process.env.NODE_ENV !== "production") {
     // oxlint-disable-next-line no-param-reassign
-    [create, update] = watchRows(create, update, drop);
+    [create, update] = watchRows(create, update ?? noop, drop);
   }
   let rows = new Map<T[K], [T, N]>();
   const reconcile = (next: readonly T[]): void => {
     if (rows.size === 0) parent.textContent = "";
-    const result = new Map<T[K], [T, N]>();
-    let cursor = parent.firstChild;
+    const old = rows;
+    rows = new Map();
     for (const item of next) {
       const id = item[key];
-      let entry = rows.get(id);
+      let entry = old.get(id);
       if (entry) {
-        rows.delete(id);
-        if (entry[0] !== item) update(entry[1], item);
-        entry[0] = item;
+        old.delete(id);
+        if (entry[0] !== item) {
+          update?.(entry[1], item);
+          entry[0] = item;
+        }
       } else entry = [item, create(item)];
-      const row = entry[1];
-      if (row === cursor) cursor = row.nextSibling;
-      else parent.insertBefore(row, cursor);
-      result.set(id, entry);
+      rows.set(id, entry);
     }
-    for (const [, row] of rows.values()) {
+    // Remove stale rows first so a deletion never makes surviving siblings move.
+    for (const [, row] of old.values()) {
       drop?.(row);
       row.remove();
     }
-    rows = result;
+    let cursor = parent.firstChild;
+    for (const [, row] of rows.values()) {
+      if (row !== cursor) parent.insertBefore(row, cursor);
+      cursor = row.nextSibling;
+    }
   };
 
   return process.env.NODE_ENV === "production" ? reconcile : guardList(reconcile);
