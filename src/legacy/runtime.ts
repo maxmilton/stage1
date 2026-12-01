@@ -1,7 +1,7 @@
 import type { InferRefs, Refs } from "./types.ts";
 import { create } from "./utils.ts";
 
-const template = create("template");
+const template = /* @__PURE__ */ create("template");
 
 /**
  * Creates a DOM node from a compiled template.

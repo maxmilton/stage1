@@ -1,8 +1,11 @@
 import type { Refs } from "../types.ts";
 import { create } from "../utils.ts";
 
-const REFS: unique symbol = // oxlint-disable-next-line node/no-process-env
-  (process.env.NODE_ENV === "production" ? Symbol() : Symbol("REFS")) as never;
+// oxlint-disable node/no-process-env
+const REFS: unique symbol = (
+  process.env.NODE_ENV === "production" ? /* @__PURE__ */ Symbol() : /* @__PURE__ */ Symbol("REFS")
+) as never;
+// oxlint-enable node/no-process-env
 
 interface RefMeta {
   /** Ref key name. */
@@ -16,8 +19,8 @@ interface View extends ChildNode {
   [REFS]: readonly RefMeta[];
 }
 
-const compilerTemplate = create("template");
-const treeWalker = document.createTreeWalker(compilerTemplate);
+const compilerTemplate = /* @__PURE__ */ create("template");
+const treeWalker = /* @__PURE__ */ document.createTreeWalker(compilerTemplate);
 let str: string | null | undefined;
 
 const collector = /*@__NOINLINE__*/ (node: Node): string | undefined => {

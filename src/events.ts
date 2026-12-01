@@ -1,7 +1,12 @@
 import { checkClick } from "./dev.ts";
 
-export const ONCLICK: unique symbol = // oxlint-disable-next-line node/no-process-env
-  (process.env.NODE_ENV === "production" ? Symbol() : Symbol("ONCLICK")) as never;
+// oxlint-disable node/no-process-env
+export const ONCLICK: unique symbol = (
+  process.env.NODE_ENV === "production"
+    ? /* @__PURE__ */ Symbol()
+    : /* @__PURE__ */ Symbol("ONCLICK")
+) as never;
+// oxlint-enable node/no-process-env
 
 type ClickNode = Node & { [ONCLICK]?: (event: Event) => false | undefined };
 

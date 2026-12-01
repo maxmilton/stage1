@@ -63,10 +63,10 @@ export const checkCycle = (count: number, message: string): void => {
 };
 
 /** The effects whose run is a task's: `abortable` may give those a promise. */
-export const taskRuns = new WeakSet<object>();
+export const taskRuns = /* @__PURE__ */ new WeakSet<object>();
 
 /** Signals `checkNaN` has warned about. */
-const warned = new WeakSet<object>();
+const warned = /* @__PURE__ */ new WeakSet<object>();
 
 /**
  * Every tier's `set`: warns, once per signal, of a write of NaN to a signal that holds NaN. ===
@@ -83,7 +83,7 @@ export const checkNaN = (signal: { readonly v: unknown }, value: unknown): void 
 };
 
 /** The element whose handler `handleClick` last called for an event, and the target listened on. */
-const clicked = new WeakMap<Event, { node: Node; at: EventTarget | null }>();
+const clicked = /* @__PURE__ */ new WeakMap<Event, { node: Node; at: EventTarget | null }>();
 
 /**
  * `handleClick`, about to call `node`'s handler: warns when the walk had no element to stop at (its
@@ -233,7 +233,7 @@ export const checkRow = (owner: unknown, unscoped: boolean): void => {
 //   copy's TypeError, not the list's error.
 
 /** Per list (its rows function): a copy of the array it holds (during its reconcile, of `next`). */
-const copies = new WeakMap<object, readonly unknown[]>();
+const copies = /* @__PURE__ */ new WeakMap<object, readonly unknown[]>();
 
 /** Throws the guard's error if `array` no longer matches `copy`. */
 const checkCopy = (
