@@ -746,6 +746,16 @@ describe("compile", () => {
   });
 
   describe("end tags", () => {
+    test("accepts constructor as an element name", () => {
+      expect.assertions(1);
+      expect(compileNoMacro("<div><constructor>x</constructor><br></div>").success).toBe(true);
+    });
+
+    test("canonicalizes retained end tags", () => {
+      expect.assertions(1);
+      expect(compileNoMacro("<div></DIV   >", { keepEndTags: true }).html).toBe("<div></div>");
+    });
+
     const parse = (html: string) => {
       const template = document.createElement("template");
       template.innerHTML = html;

@@ -39,6 +39,7 @@ const IGNORED = set("html head body frameset frame");
 
 /** Children each table section accepts; anything else is moved or wrapped. */
 export const TABLE_CONTENT: Readonly<Partial<Record<string, ReadonlySet<string>>>> = {
+  __proto__: null as never,
   table: set("caption colgroup tbody tfoot thead script style"),
   tbody: set("tr script style"),
   thead: set("tr script style"),
@@ -65,6 +66,7 @@ export const HTML_NS = "http://www.w3.org/1999/xhtml";
 
 /** Elements whose end tag can go when the next sibling is one of these. */
 const OMIT_BEFORE: Readonly<Partial<Record<string, ReadonlySet<string>>>> = {
+  __proto__: null as never,
   li: set("li"),
   dt: set("dt dd"),
   dd: set("dd dt"),
@@ -179,6 +181,7 @@ const LIST_SCOPE = (key: string) =>
  * `[open elements, elements which end the search]`.
  */
 const CLOSERS: Readonly<Partial<Record<string, readonly [ReadonlySet<string>, Stop]>>> = {
+  __proto__: null as never,
   li: [set("li"), LIST_SCOPE],
   dd: [set("dd dt"), LIST_SCOPE],
   dt: [set("dd dt"), LIST_SCOPE],

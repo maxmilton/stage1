@@ -93,7 +93,6 @@ export function compile<R extends Refs<R> = object>(
   let verbatimDepth = 0;
   let isRawText = false;
   let textBuffer = "";
-  let isInsideRoot = false;
   let roots = 0;
   // Open elements; [0] holds the template's top level nodes
   const stack: Frame[] = [{ tag: "", key: "", ns: HTML_NS, index: 0, children: 0, text: 0 }];
@@ -105,15 +104,17 @@ export function compile<R extends Refs<R> = object>(
   // </p and </br in text, comments and attribute values, which are not end tags
   let inertP = 0;
   let inertBr = 0;
+  const totalP = template.match(P_END)?.length ?? 0;
+  const totalBr = template.match(BR_END)?.length ?? 0;
   const countInert = (text: string) => {
-    inertP += text.match(P_END)?.length ?? 0;
-    inertBr += text.match(BR_END)?.length ?? 0;
+    if (totalP) inertP += text.match(P_END)?.length ?? 0;
+    if (totalBr) inertBr += text.match(BR_END)?.length ?? 0;
   };
   // Each end tag in the output, swapped for "\0index\0" until it is known
   // whether the parser can infer it
   const ends: EndTag[] = [];
   // End tags since the last node, which are inferred at the end of the input
-  let trailing: EndTag[] = [];
+  let trailingStart = 0;
 
   // TODO: Better message detail once feature is done: https://github.com/oven-sh/bun/issues/39695
   const fail = (message: string) => {
@@ -124,7 +125,7 @@ export function compile<R extends Refs<R> = object>(
   };
 
   const claimRoot = () => {
-    if (isInsideRoot) return;
+    if (stack.length !== 1) return;
     if (++roots === 2) fail("Multiple root nodes");
   };
 
@@ -157,7 +158,7 @@ export function compile<R extends Refs<R> = object>(
       parent.pending.omit = canOmitEndTag(parent.pending, follower, parent.key);
       parent.pending = undefined;
     }
-    trailing = [];
+    trailingStart = ends.length;
     parent.text = text;
     return parent.children++;
   };
@@ -226,7 +227,6 @@ export function compile<R extends Refs<R> = object>(
       // oxlint-disable-next-line complexity
       element(node) {
         const { tagName: tag, namespaceURI: ns } = node;
-        const isRoot = !isInsideRoot;
         // Void elements have no end tag to hook into; onEndTag throws for them.
         // NOTE: `selfClosing` is deliberately not consulted — in HTML content
         // "/>" is ignored by the parser, so <div/> is an OPEN div which does
@@ -246,25 +246,24 @@ export function compile<R extends Refs<R> = object>(
         if (problem) fail(problem);
         if (select && !SELECT_CONTENT.has(tag)) select.rich = true;
 
-        if (isRoot) {
-          claimRoot();
-          isInsideRoot = hasEndTag;
-        }
+        claimRoot();
         if (isVerbatim) verbatimDepth++;
         if (isRaw) isRawText = true;
 
-        // Collect first; removing an attribute while iterating is not safe
-        const refAttrs: string[] = [];
-        for (const [name, value] of node.attributes) {
-          if (name[0] === "@") refAttrs.push(name);
-          countInert(value);
+        if (frames || totalP || totalBr) {
+          // Collect first; removing an attribute while iterating is not safe
+          const refAttrs: string[] = [];
+          for (const [name, value] of node.attributes) {
+            if (name[0] === "@") refAttrs.push(name);
+            countInert(value);
+          }
+          for (const name of refAttrs) node.removeAttribute(name);
+          if (refAttrs.length > 1) {
+            fail("Multiple ref markers on one element");
+          }
+          const lastRefAttr = refAttrs.at(-1);
+          if (lastRefAttr) addRef(lastRefAttr.slice(1));
         }
-        for (const name of refAttrs) node.removeAttribute(name);
-        if (refAttrs.length > 1) {
-          fail("Multiple ref markers on one element");
-        }
-        const lastRefAttr = refAttrs.at(-1);
-        if (lastRefAttr) addRef(lastRefAttr.slice(1));
         const index = step(tag);
 
         if (!hasEndTag) return;
@@ -302,7 +301,10 @@ export function compile<R extends Refs<R> = object>(
           const parent = stack.at(-1)!;
           // Implicitly closed by an ancestor's end tag; nothing to leave out
           parent.pending = undefined;
-          if (name === tag) {
+          if (name === tag && keepEndTags) {
+            end.before(`</${tag}>`, { html: true });
+            end.remove();
+          } else if (name === tag) {
             const entry: EndTag = {
               tag,
               omit: false,
@@ -311,7 +313,6 @@ export function compile<R extends Refs<R> = object>(
             end.before(`\0${ends.push(entry) - 1}\0`, { html: true });
             end.remove();
             parent.pending = entry;
-            trailing.push(entry);
           }
           if (tag === "p" && name === "p") closedP++;
           // The parser reopens a formatting element closed by another's end tag
@@ -321,7 +322,6 @@ export function compile<R extends Refs<R> = object>(
             if (select?.rich && select.refs) fail("Ref inside <select> with rich content");
             select = undefined;
           }
-          if (isRoot) isInsideRoot = false;
           if (isVerbatim) verbatimDepth--;
           if (isRaw) isRawText = false;
         });
@@ -333,19 +333,21 @@ export function compile<R extends Refs<R> = object>(
     fail("Empty html string");
   }
   // The parser closes everything left open at the end of the input
-  for (const entry of trailing) entry.omit = true;
+  for (let index = trailingStart; index < ends.length; index++) ends[index].omit = true;
   if (select?.rich && select.refs) fail("Ref inside <select> with rich content");
 
   // HTMLRewriter drops end tags with no open element, but the parser turns
   // </p> and </br> into elements
-  if ((template.match(P_END)?.length ?? 0) > closedP + inertP) fail("Unmatched </p>");
-  if ((template.match(BR_END)?.length ?? 0) > inertBr) fail("Unsupported </br>");
+  if (totalP > closedP + inertP) fail("Unmatched </p>");
+  if (totalBr > inertBr) fail("Unsupported </br>");
 
   return {
-    html: html.replace(/\0\d+\0/gu, (marker) => {
-      const { tag, omit } = ends[Number(marker.slice(1, -1))];
-      return omit && !keepEndTags ? "" : `</${tag}>`;
-    }),
+    html: keepEndTags
+      ? html
+      : html.replace(/\0\d+\0/gu, (marker) => {
+          const { tag, omit } = ends[Number(marker.slice(1, -1))];
+          return omit ? "" : `</${tag}>`;
+        }),
     k,
     d,
     p:
