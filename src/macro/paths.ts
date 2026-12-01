@@ -19,6 +19,12 @@ const COUNT_BASE = 48;
 
 /** Step kinds, by their code in `collect()`. */
 export const STEPS = "RNFULP";
+const ROOT = "0";
+const NEXT = "1"; // nextSibling
+const FIRST = "2"; // firstChild
+const UP = "3"; // parentNode
+const LAST = "4"; // lastChild
+const PREVIOUS = "5"; // previousSibling
 
 // How a visit to a sibling list reached its target child
 const FROM_HEAD = 0;
@@ -48,6 +54,7 @@ interface ListOption {
 interface SiblingList {
   /** Stays the same as the list's options change. */
   id: object;
+  /** Cheapest first, then shortest. */
   options: ListOption[];
   visits: number;
 }
@@ -92,32 +99,40 @@ const unvisited = (list: ListOption, from: number, to: number) =>
 const behind = (list: ListOption, other: ListOption) =>
   unvisited(list, 0, other.head) + unvisited(list, other.tail, other.size - 1);
 
+interface Score {
+  cost: number;
+  length: number;
+}
+
+const compare = (one: Score, two: Score) => one.cost - two.cost || one.length - two.length;
+
+/** Upper bound on the score difference if both follow the same continuation. */
+const difference = (own: ListOption, other: ListOption): Score => ({
+  cost: own.cost - other.cost + COST_WRAP * behind(own, other),
+  length: own.length - other.length,
+});
+
+const zero = { cost: 0, length: 0 };
+const lowest = { cost: -Infinity, length: 0 };
+const highest = { cost: Infinity, length: 0 };
+
 /** Options, less any another beats even after paying for every node only it has visited. */
 const pruneOptions = (options: readonly ListOption[]): ListOption[] => {
   const kept: ListOption[] = [];
-  const sorted = options.toSorted((one, two) => one.cost - two.cost || one.length - two.length);
+  const sorted = options.toSorted(compare);
   for (const next of sorted) {
-    if (!kept.some((other) => other.cost + COST_WRAP * behind(other, next) <= next.cost)) {
+    if (!kept.some((other) => compare(difference(other, next), zero) <= 0)) {
       kept.push(next);
     }
   }
   return kept;
 };
 
-const cheapest = (list: SiblingList): ListOption => {
-  let [best] = list.options;
-  for (const next of list.options) {
-    if (next.cost < best.cost || (next.cost === best.cost && next.length < best.length))
-      best = next;
-  }
-  return best;
-};
-
 /** Cost and encoded length of `walk`, with each list's cheapest option. */
 const measure = (walk: Walk) => {
   let { cost, length } = walk;
   for (const list of walk.lists) {
-    const best = cheapest(list);
+    const [best] = list.options;
     cost += best.cost;
     length += best.length;
   }
@@ -126,20 +141,23 @@ const measure = (walk: Walk) => {
 
 /** Whether `walk` costs no more than `other` whatever comes next. */
 const beats = (walk: Walk, other: Walk) => {
-  let cost = walk.cost;
+  const total = { cost: walk.cost - other.cost, length: walk.length - other.length };
   for (const [level, list] of other.lists.entries()) {
-    // The most any later route can cost more under this walk's list
-    let worst = -Infinity;
+    const own = walk.lists[level];
+    // For each of the other walk's options we can choose our best match.
+    let worst = lowest;
     for (const next of list.options) {
-      let best = Infinity;
-      for (const own of walk.lists[level].options) {
-        best = Math.min(best, own.cost + COST_WRAP * behind(own, next) - next.cost);
+      let best = highest;
+      for (const candidate of own.options) {
+        const delta = difference(candidate, next);
+        if (compare(delta, best) < 0) best = delta;
       }
-      worst = Math.max(worst, best);
+      if (compare(best, worst) > 0) worst = best;
     }
-    cost += worst;
+    total.cost += worst.cost;
+    total.length += worst.length;
   }
-  return cost <= other.cost;
+  return compare(total, zero) <= 0;
 };
 
 /** Settles the lists from `level` down, which no later ref passes. */
@@ -147,7 +165,7 @@ const close = (walk: Walk, level: number): Walk => {
   if (walk.lists.length <= level) return walk;
   let { cost, length, log } = walk;
   for (const list of walk.lists.slice(level)) {
-    const best = cheapest(list);
+    const [best] = list.options;
     cost += best.cost;
     length += best.length;
     log = { value: { list: list.id, picks: best.picks }, rest: log };
@@ -259,7 +277,7 @@ const advance = (
   ) => {
     for (let at = level; at < path.length; at++) siblings[at] = enter(siblings[at], at, visits);
     found.push({
-      cost: walk.cost + (climb === "R" ? COST_STEP : COST_CLIMB * climb.length),
+      cost: walk.cost + (climb === ROOT ? COST_STEP : COST_CLIMB * climb.length),
       length: walk.length + climb.length,
       lists: siblings,
       log: { value: { climb, visits }, rest: walk.log },
@@ -270,26 +288,20 @@ const advance = (
     const walk = close(before, across ? common + 1 : common);
     if (common === path.length && common === prev.length) {
       // The root ref takes no steps, so go back to the root to save it
-      add(walk, "R", common, walk.lists, []);
+      add(walk, ROOT, common, walk.lists, []);
+    } else if (common === prev.length) {
+      add(walk, "", common, [...walk.lists], []);
     } else {
-      if (common === prev.length) {
-        // Below the previous ref
-        add(walk, "", common, [...walk.lists], []);
-      } else if (across && (common || prev[common] < path[common])) {
+      if (across && (common || prev[common] < path[common])) {
         const reached = [...walk.lists];
         const visits: Visit[] = [];
         reached[common] = reach(walk.lists[common], visits);
-        add(walk, "U".repeat(prev.length - common - 1), common + 1, reached, visits);
+        add(walk, UP.repeat(prev.length - common - 1), common + 1, reached, visits);
       }
-      // Or climb higher, or go back to the root, and enter each list again;
-      // entering from the last child visits siblings later refs pass. Below
-      // the root, reach() already covers climbing to the branch's parent.
-      const deepest = across && common ? common - 1 : common;
-      for (let level = 0; level <= deepest; level++) {
-        if (level !== prev.length) {
-          add(walk, level ? "U".repeat(prev.length - level) : "R", level, [...walk.lists], []);
-        }
-      }
+      // Climbing above the common ancestor and returning visits it twice.
+      // Removing that loop saves moves; each wrapper is still paid for at most once.
+      // A root reset can bypass the climb entirely.
+      add(walk, ROOT, 0, [...walk.lists], []);
     }
   }
 
@@ -301,7 +313,7 @@ const advance = (
       const { cost, length } = measure(closed);
       return { walk: closed, cost, length };
     })
-    .toSorted((one, two) => one.cost - two.cost || one.length - two.length);
+    .toSorted(compare);
   const kept: Walk[] = [];
   for (const { walk } of candidates) if (!kept.some((other) => beats(other, walk))) kept.push(walk);
   return kept;
@@ -309,12 +321,12 @@ const advance = (
 
 /** The steps of a visit to a sibling list, by how it reached its target. */
 const visitSteps = (visit: Visit, pick: number) => {
-  if (pick === ACROSS) return "N".repeat(visit.target - visit.from);
+  if (pick === ACROSS) return NEXT.repeat(visit.target - visit.from);
   // Not across from the child it is at, so it climbed to their parent first
-  const climb = visit.from < 0 ? "" : "U";
+  const climb = visit.from < 0 ? "" : UP;
   return pick === FROM_TAIL
-    ? `${climb}L${"P".repeat(visit.size - 1 - visit.target)}`
-    : `${climb}F${"N".repeat(visit.target)}`;
+    ? `${climb}${LAST}${PREVIOUS.repeat(visit.size - 1 - visit.target)}`
+    : `${climb}${FIRST}${NEXT.repeat(visit.target)}`;
 };
 
 /** Writes out the moves `log` records, after the ref count character. */
@@ -339,10 +351,8 @@ const write = (refCount: number, log: Chain<Entry>): string => {
         if (how === undefined) throw new Error("Unsettled sibling list visit");
         steps += visitSteps(visit, how);
       }
-      for (let index = 0; index < steps.length; index++) {
-        const save = index === steps.length - 1 ? 8 : 0;
-        out += String.fromCodePoint(COUNT_BASE + STEPS.indexOf(steps[index]) + save);
-      }
+      // oxlint-disable-next-line unicorn/prefer-code-point -- each step is one ASCII digit
+      out += steps.slice(0, -1) + String.fromCharCode(steps.charCodeAt(steps.length - 1) + 8);
     }
   }
   return out;

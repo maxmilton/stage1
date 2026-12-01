@@ -90,8 +90,8 @@ describe("cheapest walk", () => {
     return nodes;
   };
 
-  /** What the walk `p` encodes costs. */
-  const walkCost = (root: Node, p: string) => {
+  /** Cost and number of moves in the encoded walk. */
+  const score = (root: Node, p: string) => {
     const seen = new Set<Node>([root]);
     let node = root;
     let cost = 0;
@@ -112,7 +112,7 @@ describe("cheapest walk", () => {
         seen.add(node);
       }
     }
-    return cost;
+    return { cost, length: p.length - 1 };
   };
 
   /** Dijkstra over (refs saved, node, visited nodes), with a queue per cost. */
@@ -120,13 +120,12 @@ describe("cheapest walk", () => {
     const nodes = nodesOf(root);
     const at = (node: Node | null) => (node ? nodes.indexOf(node) : -1);
     const targets = refs.map((node) => at(node));
-    const queue: (readonly [saved: number, index: number, visited: string])[][] = [
-      [[0, 0, "1".padEnd(nodes.length, "0")]],
-    ];
+    type State = readonly [saved: number, index: number, visited: string, length: number];
+    const queue: (State[] | undefined)[] = [[[0, 0, "1".padEnd(nodes.length, "0"), 0]]];
     const done = new Set<string>();
 
     /** Queues each move from a state reached for `cost`. */
-    const expand = (cost: number, saved: number, index: number, visited: string) => {
+    const expand = (cost: number, [saved, index, visited, length]: State) => {
       const node = nodes[index];
       const moves: [number, number][] = [[0, COST_STEP]];
       if (index) moves.push([at(node.parentNode), COST_STEP + COST_UP]);
@@ -138,25 +137,40 @@ describe("cheapest walk", () => {
       }
       for (const [next, step] of moves) {
         const after = `${visited.slice(0, next)}1${visited.slice(next + 1)}`;
-        queue[cost + step] ??= [];
-        const bucket = queue[cost + step];
-        bucket.push([saved, next, after]);
-        if (targets[saved] === next) bucket.push([saved + 1, next, after]);
+        const nextCost = cost + step;
+        queue[nextCost] ??= [];
+        const bucket = queue[nextCost];
+        bucket.push([saved, next, after, length + 1]);
+        if (targets[saved] === next) bucket.push([saved + 1, next, after, length + 1]);
       }
     };
 
     for (let cost = 0; cost < queue.length; cost++) {
-      for (const [saved, index, visited] of queue[cost] ?? []) {
-        if (saved === targets.length) return cost;
+      // All edge costs are positive, so this bucket is complete before it is visited.
+      const bucket = queue[cost]?.toSorted((a, b) => a[3] - b[3]);
+      for (const state of bucket ?? []) {
+        const [saved, index, visited, length] = state;
+        if (saved === targets.length) return { cost, length };
         const key = `${saved} ${index} ${visited}`;
         if (!done.has(key)) {
           done.add(key);
-          expand(cost, saved, index, visited);
+          expand(cost, state);
         }
       }
     }
-    return Infinity;
+    throw new Error("Could not reach refs");
   };
+
+  // Regression: the last sibling repays the extra wrapper cost of entering from the tail.
+  test("keeps the shorter route when a later ref makes the costs tie", () => {
+    expect.assertions(1);
+    const leaf = `${"<div>".repeat(12)}<b @a></b>${"</div>".repeat(12)}`;
+    const siblings = `<i></i>${leaf}<b @b></b><b @c></b>`;
+    const template = `${"<div>".repeat(7)}${siblings}${"</div>".repeat(7)}`;
+    const meta = compile(template, { keepEndTags: true });
+    const view = h(meta.html);
+    expect(score(view, meta.p)).toEqual(cheapest(view, [...view.querySelectorAll("b")]));
+  });
 
   // Small enough to search every walk
   const small = cases.filter((meta) => nodesOf(h(meta.full)).length <= 16);
@@ -173,7 +187,7 @@ describe("cheapest walk", () => {
       const view = h(meta.full);
       const refs = collectLegacy(view, meta.k, meta.d);
       const nodes = meta.k.map((name) => refs[name as keyof typeof refs]);
-      expect(walkCost(view, meta.p)).toBe(cheapest(view, nodes));
+      expect(score(view, meta.p)).toEqual(cheapest(view, nodes));
     },
   );
 });

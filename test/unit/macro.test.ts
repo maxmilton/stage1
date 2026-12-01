@@ -141,30 +141,33 @@ describe("compile", () => {
     expect(properties).toHaveLength(6);
   });
 
-  test("has empty k, d, and ref properties when no node refs", () => {
-    expect.assertions(4);
+  test("has empty ref metadata when no node refs", () => {
+    expect.assertions(5);
     const meta = compile(/* html */ "<div></div>");
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
   });
 
-  test("has empty k, d, and ref properties when no text refs", () => {
-    expect.assertions(4);
+  test("has empty ref metadata when no text refs", () => {
+    expect.assertions(5);
     const meta = compile(/* html */ "<div>a</div>");
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
   });
 
-  test("has empty k, d, and ref properties when no comment refs", () => {
-    expect.assertions(4);
+  test("has empty ref metadata when no comment refs", () => {
+    expect.assertions(5);
     const meta = compile(/* html */ "<div><!-- a --></div>");
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
   });
 
@@ -311,82 +314,90 @@ describe("compile", () => {
 
   // Escaping is emergent: "@" is a marker only as the first character, and nothing strips the backslash.
 
-  test("has empty k, d, and ref properties when escaped node ref", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when escaped node ref", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ "<div \\@a></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ "<div \\@a></div>");
   });
 
-  test("has empty k, d, and ref properties when escaped text ref", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when escaped text ref", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ "<div>\\@a</div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ "<div>\\@a</div>");
   });
 
-  test("has empty k, d, and ref properties when escaped comment ref", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when escaped comment ref", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ "<div><!-- \\@a --></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ "<div></div>");
   });
 
-  test("has empty k, d, and ref properties when escaped node ref with value", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when escaped node ref with value", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ '<div \\@a="x"></div>', { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ '<div \\@a="x"></div>');
   });
 
-  test("has empty k, d, and ref properties when html escaped @ text", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when html escaped @ text", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ "<div>&#64;</div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ "<div>&#64;</div>");
   });
 
-  test("has empty k, d, and ref properties when node marker is not the first character", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when node marker is not the first character", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ "<div a@b></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ "<div a@b></div>");
   });
 
-  test("has empty k, d, and ref properties when text marker is not the first character", () => {
-    expect.assertions(5);
+  test("has empty ref metadata when text marker is not the first character", () => {
+    expect.assertions(6);
     const meta = compile(/* html */ "<div>a@b</div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.ref).toBeEmptyObject();
     expect(meta.html).toBe(/* html */ "<div>a@b</div>");
   });
 
-  test("has empty k, d, and ref properties when comment marker is not the first character", () => {
-    expect.assertions(4);
+  test("has empty ref metadata when comment marker is not the first character", () => {
+    expect.assertions(5);
     const meta = compile(/* html */ "<div><!-- a@b --></div>", { keepEndTags: true });
     expect(meta.success).toBeTrue();
     expect(meta.k).toBeEmpty();
     expect(meta.d).toBeEmpty();
+    expect(meta.p).toBe("0");
     expect(meta.html).toBe(/* html */ "<div></div>");
   });
 
