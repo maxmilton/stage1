@@ -532,9 +532,10 @@ export const set = <T>(signal: Signal<T>, value: NoInfer<T>): void => {
 
 /** Runs what a write outside batches and runs reaches, through its first subscriber link `l`. */
 const notify = (l: Link, value: unknown): void => {
-  // Its only reader is an effect, and nothing is marked (I7): run it if what it read changed
+  // A differing direct observation proves eligibility. Restoration must check the other retained
+  // observations: self-suppressed writes can leave them stale even with only one link here.
   if (l.n === undefined && l.S.f & F.E) {
-    if (l.v !== value) flush(l.S);
+    if (l.v !== value || changed(l.S)) flush(l.S);
   } else {
     mark(l);
     if (tail !== 0) flush();

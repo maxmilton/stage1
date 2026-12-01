@@ -41,6 +41,16 @@ const mutations: readonly Mutation[] = [
     transform: (source) => replaceOnce(source, "if (changed(e)) run(e);", "run(e);"),
   },
   {
+    name: "suppress a sole reader using only the restored source observation",
+    witness: "OBS-restored-eligibility",
+    transform: (source) =>
+      replaceOnce(
+        source,
+        "if (l.v !== value || changed(l.S)) flush(l.S);",
+        "if (l.v !== value) flush(l.S);",
+      ),
+  },
+  {
     name: "replace earlier reads with the latest observation",
     witness: "OBS-multiple",
     transform: (source) =>
@@ -187,9 +197,16 @@ const validateOldDependencies = await loadFullVariant((source) =>
   ),
 );
 
+// Extra records may change traversal work, but cannot conceal another unsatisfied observation.
+// This is a bounded representation control, not a recommendation for its allocation costs.
+const recordEveryRead = await loadFullVariant((source) =>
+  replaceOnce(source, "  } else if (n.o !== runs) {", "  } else {"),
+);
+
 describe.each([
   ["first encountered error", firstError],
   ["validate old dependencies before comparing", validateOldDependencies],
+  ["retain repeated-read records", recordEveryRead],
 ] as const)("permitted variant: %s", (_name, api) => {
   for (const witness of contracts) {
     test(witness.id, () => {

@@ -302,6 +302,261 @@ export const sharedCases: readonly ContractCase<SharedAPI>[] = [
 
 export const fullCases: readonly ContractCase<FullAPI>[] = [
   witness(
+    "OBS-restored-eligibility",
+    (api: FullAPI) =>
+      (["sole", "repeat", "observer", "batch"] as const).flatMap((arrangement) =>
+        [0, 1].map((otherFinal) =>
+          withOwner(api, () => {
+            const source = api.signal(0);
+            const other = api.signal(0);
+            const seen: number[][] = [];
+            let first = true;
+            api.effect(() => {
+              const value = api.get(source);
+              if (arrangement === "repeat") api.get(source);
+              seen.push([value, api.get(other)]);
+              if (first) {
+                first = false;
+                api.set(source, 1);
+                api.set(other, 1);
+                if (otherFinal === 0) api.set(other, 0);
+              }
+            });
+            if (arrangement === "observer") api.sub(source, () => {});
+            const initial = seen.map((pair) => copy(pair));
+            api.set(source, 1); // Equal storage is still a no-op, even with stale observations.
+            const equalStorage = seen.map((pair) => copy(pair));
+            if (arrangement === "batch")
+              api.batch(() => {
+                api.set(source, 0);
+              });
+            else api.set(source, 0);
+            return {
+              arrangement,
+              otherFinal,
+              initial,
+              equalStorage,
+              restored: seen.map((pair) => copy(pair)),
+            };
+          }),
+        ),
+      ),
+    (observations) => {
+      for (const value of observations) {
+        expect(value.initial).toEqual([[0, 0]]);
+        expect(value.equalStorage).toEqual([[0, 0]]);
+        expect(value.restored).toEqual(
+          value.otherFinal === 0
+            ? [[0, 0]]
+            : [
+                [0, 0],
+                [0, 1],
+              ],
+        );
+      }
+    },
+  ),
+  witness(
+    "COMP-restored-validation",
+    (api: FullAPI) =>
+      (["changed", "equal", "changed failure", "cached failure"] as const).map((mode) =>
+        withOwner(api, () => {
+          const source = api.signal(0);
+          const other = api.signal(0);
+          const stable = { value: 0 };
+          const errors = [new Error("before"), new Error("after")];
+          let evaluations = 0;
+          const memo = api.computed(() => {
+            evaluations++;
+            const value = api.get(other);
+            if (mode === "changed failure") throw errors[value];
+            // oxlint-disable-next-line typescript/only-throw-error
+            if (mode === "cached failure") throw Number.NaN;
+            return mode === "equal" ? stable : { value };
+          });
+          const seen: string[] = [];
+          const outcomes: Outcome<{ value: number }>[] = [];
+          let first = true;
+          api.effect(() => {
+            api.get(source);
+            const outcome = attempt(() => api.get(memo));
+            outcomes.push(outcome);
+            if (!outcome.threw) seen.push(`return ${outcome.value.value}`);
+            else if (outcome.error === errors[0]) seen.push("throw before");
+            else if (outcome.error === errors[1]) seen.push("throw after");
+            else if (Number.isNaN(outcome.error)) seen.push("throw NaN");
+            else seen.push("unexpected failure");
+            if (first) {
+              first = false;
+              api.set(source, 1);
+              if (mode !== "cached failure") api.set(other, 1);
+            }
+          });
+          // Prime a clean outcome explicitly: admissible earlier validation timing is irrelevant.
+          const primed = attempt(() => api.get(memo));
+          const before = evaluations;
+          api.set(source, 0);
+          const last = outcomes.at(-1);
+          const cached =
+            last !== undefined
+            && (primed.threw
+              ? last.threw && Object.is(last.error, primed.error)
+              : !last.threw && last.value === primed.value);
+          return { mode, seen: [...seen], cached, stayedClean: evaluations === before };
+        }),
+      ),
+    (observations) => {
+      const expected = {
+        changed: ["return 0", "return 1"],
+        equal: ["return 0"],
+        "changed failure": ["throw before", "throw after"],
+        "cached failure": ["throw NaN"],
+      };
+      for (const value of observations) {
+        expect(value.seen).toEqual(expected[value.mode]);
+        expect(value.cached).toBe(true);
+        expect(value.stayedClean).toBe(true);
+      }
+    },
+  ),
+  witness(
+    "FORCE-restored-eligibility",
+    (api: FullAPI) =>
+      withOwner(api, () => {
+        const source = api.signal(0);
+        const other = api.signal(0);
+        let calls = 0;
+        api.effect(() => {
+          calls++;
+          api.get(source);
+          api.get(other);
+          if (calls === 1) {
+            api.set(source, 1);
+            api.trigger(other);
+            api.get(other);
+          }
+        });
+        const counts = [calls];
+        api.set(source, 1);
+        counts.push(calls);
+        api.set(source, 0);
+        counts.push(calls);
+        api.batch(() => {
+          api.set(source, 1);
+          api.set(source, 0);
+        });
+        counts.push(calls);
+        return { counts, values: [api.get(source), api.get(other)] };
+      }),
+    (value) => {
+      expect(value).toEqual({ counts: [1, 1, 2, 2], values: [0, 0] });
+    },
+  ),
+  witness(
+    "RUN-restored-boundaries",
+    (api: FullAPI) => {
+      const scheduled = withOwner(api, () => {
+        const source = api.signal(0);
+        const other = api.signal(0);
+        const jobs: (() => void)[] = [];
+        const seen: number[][] = [];
+        let first = true;
+        api.scheduledEffect(
+          () => {
+            seen.push([api.get(source), api.get(other)]);
+            if (first) {
+              first = false;
+              api.set(source, 1);
+              api.set(other, 1);
+            }
+          },
+          (job) => {
+            jobs.push(job);
+          },
+        );
+        const initial = { pending: jobs.length, seen: seen.map((pair) => copy(pair)) };
+        api.set(source, 0);
+        const requested = { pending: jobs.length, seen: seen.map((pair) => copy(pair)) };
+        api.set(other, 2);
+        const coalesced = { pending: jobs.length, seen: seen.map((pair) => copy(pair)) };
+        jobs.shift()?.();
+        const completed = { pending: jobs.length, seen: seen.map((pair) => copy(pair)) };
+        api.batch(() => {
+          api.set(other, 3);
+          api.set(other, 2);
+        });
+        return {
+          initial,
+          requested,
+          coalesced,
+          completed,
+          restored: { pending: jobs.length, seen: seen.map((pair) => copy(pair)) },
+        };
+      });
+      const failure = withOwner(api, () => {
+        const source = api.signal(0);
+        const other = api.signal(0);
+        const output = api.signal(0);
+        const seen: number[][] = [];
+        const drained: number[] = [];
+        api.effect(() => {
+          drained.push(api.get(output));
+        });
+        let first = true;
+        api.effect(() => {
+          seen.push([api.get(source), api.get(other)]);
+          if (first) {
+            first = false;
+            api.set(source, 1);
+            api.set(other, 1);
+          } else {
+            api.set(output, 1);
+            // oxlint-disable-next-line no-throw-literal typescript/only-throw-error
+            throw undefined;
+          }
+        });
+        const outcome = attempt(() => {
+          api.set(source, 0);
+        });
+        return {
+          payload: outcome.threw && outcome.error === undefined,
+          seen: seen.map((pair) => copy(pair)),
+          drained: [...drained],
+        };
+      });
+      return { scheduled, failure };
+    },
+    (value) => {
+      expect(value.scheduled).toEqual({
+        initial: { pending: 0, seen: [[0, 0]] },
+        requested: { pending: 1, seen: [[0, 0]] },
+        coalesced: { pending: 1, seen: [[0, 0]] },
+        completed: {
+          pending: 0,
+          seen: [
+            [0, 0],
+            [0, 2],
+          ],
+        },
+        restored: {
+          pending: 0,
+          seen: [
+            [0, 0],
+            [0, 2],
+          ],
+        },
+      });
+      expect(value.failure).toEqual({
+        payload: true,
+        seen: [
+          [0, 0],
+          [0, 1],
+        ],
+        drained: [0, 1],
+      });
+    },
+  ),
+  witness(
     "OBS-multiple",
     (api: FullAPI) =>
       withOwner(api, () => {

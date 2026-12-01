@@ -68,6 +68,23 @@ history can give a newly created subscriber an obligation that belongs to older 
 | Invalid old dependency of a consumer about to change branches | May validate it before discovering the changed branch                                                           |
 | Same cached failure versus a fresh failed evaluation          | Reuse the former; a different payload in the latter must propagate; repeated identical payloads may deduplicate |
 
+### Restoring one source
+
+One unsatisfied observation establishes that a candidate's history is not current; proving it
+current requires all its observations to be satisfied. An effect can retain reads of
+`s = 0, t = 0` after self-writing both sources to `1`. A later `set(s, 0)` changes storage and makes
+that effect a candidate: its retained `t = 0` still requires delivery against `t = 1`.
+
+Full's one-link notification shortcut can therefore deliver immediately when the triggering
+observation differs. When it matches, that comparison alone cannot justify skipping delivery.
+The current implementation validates the runner's retained history on this matching path.
+An equal-storage write remains a complete no-op under VAL-01.
+
+The [contract fixtures](../test/fixtures/signal-contract.ts) cover this obligation with
+`OBS-restored-eligibility`, `COMP-restored-validation`, `FORCE-restored-eligibility` and
+`RUN-restored-boundaries`: ordinary history, computed outcomes, retained force, scheduling and
+error delivery. The observations follow OBS-02/RUN-01; the shortcut is an implementation choice.
+
 ### Hide/change/show witness
 
 This example makes validation timing observable without changing the number of getter calls:
@@ -223,10 +240,10 @@ for a design choice on particular engines, not eternal constraints on every impl
 
 ## Known limitations and proposed changes
 
-These observations were originally checked against `ng` at
+The initial review used `ng` at
 [`bc9aa2547da3442d7a9274d9dc0849aef9c04736`](https://github.com/maxmilton/stage1/commit/bc9aa2547da3442d7a9274d9dc0849aef9c04736).
-The table records their current status. Unresolved limitations and implementation choices are
-not additional guarantees. Keep this table current when an implementation changes.
+The table records current status and later findings. Unresolved limitations and implementation
+choices are not additional guarantees. Keep this table current when an implementation changes.
 
 | ID        | Status or implementation choice                                                                                                                                                                                                                                    | Decision and acceptance evidence                                                                                                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -235,6 +252,7 @@ not additional guarantees. Keep this table current when an implementation change
 | LIMIT-03  | Lite's scheduled sub can lose a `trigger` when combined with writes before its next live call; full retains the forced invalidation. The lite source's I7/FIXME describes this deviation.                                                                          | Preserve forced invalidation independently of ordinary value restoration, or explicitly adopt a narrower tier contract. Test `trigger`, replacement, restoration, and the eventual scheduler callback together.   |
 | LIMIT-04  | Full run identifiers wrap after `2^30` runs. A surviving source stamp can collide with a later run and suppress a needed dependency. A reduced-mask copy reproduces the mechanism; it is not a native billion-run endurance test.                                  | Establish a valid stamp lifetime or rollover strategy. A reduced-width regression should distinguish a new consumer from an old stamp. Measure hot-path and size costs before adopting a representation.          |
 | LIMIT-05  | Full's shared walk stack retains popped links, and disposed handles retain some structural fields. Disposed computeds deliberately retain getters and cached outcomes.                                                                                             | Define concrete retained-root budgets and remove obsolete strong paths where worthwhile. Test retained dead handles and externally retained scheduled callbacks; audit reentrant teardown before clearing fields. |
+| LIMIT-06  | **Resolved.** Full's one-link notification shortcut could suppress a runner after restoring its triggering source, despite an unsatisfied retained observation of another dependency.                                                                              | OBS-02/RUN-01 already require delivery. See [restoring one source](#restoring-one-source) for the shortcut's proof obligation and regression witnesses.                                                           |
 | CHOICE-01 | Scheduler callbacks are reused. A stale invocation can consume a later request; an immediate duplicate doing nothing does not establish general stale-call immunity.                                                                                               | SCHED-01 requires at most one invocation per request. Generation-specific callbacks are an optional adapter or future feature, not a required core allocation.                                                    |
 | CHOICE-02 | Cleanup inherits the disposing execution's ambient owner, which can differ from the owner being disposed.                                                                                                                                                          | Keep the current rule; recommend capturing dependencies/context before teardown. Rejecting implicit creation during cleanup would be a separate compatibility decision.                                           |
 | CHOICE-03 | Repeated identical computed failures currently create new failure outcomes and can rerun consumers.                                                                                                                                                                | Keep the characterization test. Return-versus-throw distinction remains mandatory; deduplicating repeated failures needs its own decision.                                                                        |
