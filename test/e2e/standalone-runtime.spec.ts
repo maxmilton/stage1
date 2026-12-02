@@ -101,6 +101,16 @@ test.describe("collect", () => {
     expect(result).toBe("SPAN");
   });
 
+  test("finds a text ref decoded from a character reference", async ({ page }) => {
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => {
+      const { h, collect } = window.stage1;
+      const view = h(/* html */ "<div>&#64;label</div>");
+      return collect<{ label: Text }>(view, view).label === view.firstChild;
+    });
+    expect(result).toBe(true);
+  });
+
   type Case = { name: string; template: string } & (
     | { field: "keys"; expected: string[] }
     | { field: "html"; expected: string }
@@ -233,6 +243,34 @@ test.describe("scan", () => {
       return window.stage1.scan<{ a: Node }>(root).a === root.firstChild;
     });
     expect(result).toBe(true);
+  });
+
+  // Regression: removing a marker can synchronously invoke a custom element callback.
+  test("keeps the outer ref when marker removal reenters scan", async ({ page }) => {
+    await page.setContent(
+      /* html */ "<stage1-probe @outer></stage1-probe><div><i @inner></i></div>",
+    );
+    await page.addScriptTag({ path: jsPath });
+    const result = await page.evaluate(() => {
+      const [root, other] = document.body.children;
+      let nested = false;
+      class Probe extends HTMLElement {
+        public static readonly observedAttributes = ["@outer"];
+        public attributeChangedCallback(
+          _name: string,
+          _previous: string | null,
+          value: string | null,
+        ): void {
+          if (value === null && this === root) {
+            nested = window.stage1.scan<{ inner: Node }>(other).inner === other.firstChild;
+          }
+        }
+      }
+      customElements.define("stage1-probe", Probe);
+      const refs = window.stage1.scan<{ outer: Node }>(root);
+      return { nested, outer: refs.outer === root };
+    });
+    expect(result).toEqual({ nested: true, outer: true });
   });
 
   test("strips ref markers from the page", async ({ page }) => {

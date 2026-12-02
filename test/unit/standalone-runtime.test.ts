@@ -378,6 +378,12 @@ describe("collect", () => {
     expect(view.getAttributeNames()).toHaveLength(1);
   });
 
+  test("returns no refs from an unmarked view", () => {
+    expect.assertions(1);
+    const view = h(/* html */ "<div><span>text</span></div>");
+    expect(collect(view, view)).toEqual({});
+  });
+
   test("does not collect an escaped ref marker", () => {
     expect.assertions(1);
     const view = h(/* html */ String.raw`<div \@a></div>`);

@@ -7,12 +7,8 @@ const REFS: unique symbol = (
 ) as never;
 // oxlint-enable node/no-process-env
 
-interface RefMeta {
-  /** Ref key name. */
-  readonly k: string;
-  /** Distance from previous ref node or root. */
-  readonly d: number;
-}
+/** Entries of a flat array of ref keys and distances from the preceding ref or root. */
+type RefMeta = string | number;
 
 interface View extends ChildNode {
   /** @internal */
@@ -21,29 +17,24 @@ interface View extends ChildNode {
 
 const compilerTemplate = /* @__PURE__ */ create("template");
 const treeWalker = /* @__PURE__ */ document.createTreeWalker(compilerTemplate);
-let str: string | null | undefined;
 
 const collector = /*@__NOINLINE__*/ (node: Node): string | undefined => {
+  let str: string | null;
   if (node.nodeType === Node.ELEMENT_NODE) {
     const attrs = (node as Element).attributes;
     let index = attrs.length;
-
-    while (index--) {
+    do {
+      if (!index--) return undefined;
       str = attrs[index].name;
-      if (str[0] === "@") {
-        (node as Element).removeAttribute(str);
-        return str.slice(1);
-      }
-    }
-    // oxlint-disable-next-line typescript/consistent-return
-    return;
-  }
-
-  str = node.nodeValue;
-  if (str && str[0] === "@") {
+    } while (str[0] !== "@");
+    // Attribute removal can synchronously reenter scan().
+    (node as Element).removeAttribute(str);
+  } else {
+    str = node.nodeValue;
+    if (!str || str[0] !== "@") return undefined;
     node.nodeValue = "";
-    return str.slice(1);
   }
+  return str.slice(1);
 };
 
 /**
@@ -66,14 +57,14 @@ export const h = <T extends Node = Element>(template: string): View & T => {
   // oxlint-disable-next-line no-multi-assign
   let current: Node | null = (treeWalker.currentNode = node);
   let distance = 0;
+  let key: string | undefined;
 
   while (current) {
-    if ((str = collector(current))) {
-      metadata.push({ k: str, d: distance });
-      distance = 1;
-    } else {
-      distance++;
+    if ((key = collector(current))) {
+      metadata.push(key, distance);
+      distance = 0;
     }
+    distance++;
     current = treeWalker.nextNode();
   }
 
@@ -94,17 +85,18 @@ export const html = <T extends Node = Element>(
  */
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(root: Node, view: View): R => {
   const refs: Refs = {};
-  const len = view[REFS].length;
+  const metadata = view[REFS];
+  const len = metadata.length;
   let index = 0;
-  let metadata: RefMeta;
-  let distance: number;
-  treeWalker.currentNode = root;
+  // oxlint-disable-next-line no-multi-assign
+  let current = (treeWalker.currentNode = root);
 
-  for (; index < len; index++) {
-    metadata = view[REFS][index];
-    distance = metadata.d;
-    while (distance--) treeWalker.nextNode();
-    refs[metadata.k] = treeWalker.currentNode;
+  while (index < len) {
+    const key = metadata[index++] as string;
+    let distance = metadata[index++] as number;
+    // oxlint-disable-next-line typescript/no-non-null-assertion
+    while (distance--) current = treeWalker.nextNode()!;
+    refs[key] = current;
   }
 
   return refs as R;
