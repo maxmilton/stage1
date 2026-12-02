@@ -1,0 +1,10 @@
+#:schema https://raw.githubusercontent.com/crate-ci/typos/master/config.schema.json
+
+[files]
+ignore-dot = false
+
+[default]
+extend-ignore-re = ["(#|//)\\s*spellchecker:ignore-next-line\\n.*"]
+
+[default.extend-words]
+ba = "ba" # in bench tooling, for ordering

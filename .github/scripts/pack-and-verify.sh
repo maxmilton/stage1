@@ -83,6 +83,7 @@ src/legacy/types.ts
 src/legacy/utils.ts
 src/lite/composables/transaction.ts
 src/lite/index.ts
+src/lite/reconcile.ts
 src/lite/signal.ts
 src/macro.ts
 src/macro/paths.ts
