@@ -101,7 +101,8 @@ export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
   // function (../lite/composables/transaction.ts) is the same with that tier's batch and set:
   // passing them in costs bytes in every bundle
   if (k.length === 1) set(k[0], v[0]);
-  else if (k.length > 0) {
+  // oxlint-disable-next-line unicorn/explicit-length-check
+  else if (k.length) {
     batch(() => {
       for (let i = 0; i < k.length; i++) set(k[i], v[i]);
     });
