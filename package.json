@@ -80,7 +80,7 @@
     "eslint-plugin-oxlint": "1.89.0",
     "eslint-plugin-unicorn": "78.0.0",
     "happy-dom": "21.0.4",
-    "oxfmt": "0.74.0",
+    "oxfmt": "0.80.0",
     "oxlint": "1.89.0",
     "oxlint-tsgolint": "7.0.2008",
     "rolldown": "1.2.16",
