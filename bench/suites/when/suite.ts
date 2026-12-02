@@ -29,7 +29,8 @@ const entry = (
     `const skip = new Set(${quote(na)});`,
     "const log = [];",
     "let rows = [];",
-    `try { rows = ${fn}(api, (name) => cases.test(name) && !skip.has(name)); }`,
+    `const run = () => { rows = ${fn}(api, (name) => cases.test(name) && !skip.has(name)); };`,
+    `try { if (scope && ${quote(group)} !== "owned") drop(scope(run)); else run(); }`,
     "catch (error) { log.push(String(error?.stack ?? error)); }",
     `globalThis.benchReport(rows, log.length > 0 ? log.join("\\n") : undefined);`,
   ].join("\n");

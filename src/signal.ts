@@ -15,7 +15,7 @@
 // - I1 Marking propagates from a newly marked node to its subscribers, stopping at marked nodes.
 //   Ordinary runs restore that closure through repair. This is not a global invariant: validation
 //   clears a mark when it descends into a node, and a scheduled check may leave later computed
-//   deps marked under its unmarked runner until its callback or rejection repair (I10).
+//   deps marked under its unmarked runner until its callback (I10).
 //   Clearing on descent also makes validation terminate on cycles, which remain unsupported.
 // - I2 A link's `v` is the value its subscriber read, or, after a `trigger` of its dep, `queue`:
 //   no node holds it (unless a RangeError cut a trigger short), so the next check sees a change. A
@@ -57,13 +57,12 @@
 //   notification caused by a cleanup's write and that notification throws.
 // - I10 A scheduled effect or sub (`scheduledEffect`, `scheduledSub`) calls its fn in its first
 //   run, the flush that run ends, and the flush its scheduler's callback starts (live runs), as
-//   effect() and sub() do. Its other runs are checks: a check calls no fn, gives back the last live
-//   run's cursor (I5: `trim` keeps every dep, and the links keep the values that run read, I2) and
-//   its cleanup, and asks the scheduler once. The callback validates it again and starts a flush
+//   effect() and sub() do. Its other runs are checks: a check calls no fn, preserves the deps and
+//   cleanup of the last live run, and asks the scheduler once. F.S runners skip `trim`: a sub has
+//   one fixed dep, and a scheduled effect's check reads no new deps. A check leaves `v` as its
+//   cleanup, not a cursor (I5). The callback validates it again and starts a flush
 //   with it only if a value still differs. An effect is F.E|F.S between live runs (a check keeps
 //   its children and cleanup) and F.E during them (its teardown, and writes that reach it, as I6).
-//   A rejected submission keeps that cleanup and validates remaining marked deps before throwing:
-//   no callback was accepted to finish validation, so future writes must be able to mark it again.
 //
 // Execution choices (FREEDOM-01; what this core does, not promises):
 // - Sibling order: creation order (the stack drain). Several errors in one flush: the last one
@@ -121,6 +120,7 @@
 
 import {
   checkCycle,
+  checkedSchedule,
   checkNaN,
   checkReturn,
   checkRow,
@@ -618,8 +618,8 @@ const climb = (e: Node): Node => {
 /**
  * Re-runs effect or sub `e` from a flush, as its tracker and owner (I7: nothing to give back; its
  * teardown's cleanups run as its own too): its teardown, if it has children or a cleanup (a sub
- * keeps them: its F.S is tested only then), then its fn, tracked; then drops the deps it did not
- * read again.
+ * keeps them), then its fn, tracked. A live effect drops the deps it did not read again; a sub
+ * has one fixed dep and a scheduled effect's check preserves every dep (I10).
  */
 const run = (e: Node): void => {
   // Dev builds: an endless write loop throws (the bound is far above any loop that settles); the
@@ -634,7 +634,7 @@ const run = (e: Node): void => {
     if (e.f & F.D) return;
   }
   runs = ids = (ids + 1) & Id.MASK;
-  // A scheduled check keeps the previous cleanup even if submission throws; live effects reset it.
+  // A scheduled check keeps the previous cleanup; live effects reset it.
   let fn: unknown = e.v;
   try {
     fn = (e.g as () => unknown)();
@@ -644,7 +644,8 @@ const run = (e: Node): void => {
     // Disposed during its run: dispose what the rest of it linked and made, and its cleanup
     if (e.f & F.D) kill(e);
     else {
-      trim(e, last);
+      // Subs have one fixed dependency; scheduled effect checks preserve their entire live set.
+      if (!(e.f & F.S)) trim(e, last);
       if (e.f & F.M) repair(e);
     }
   }
@@ -854,9 +855,8 @@ export const trigger = <T>(signal: Signal<T>): void => {
  * computed: `queueMicrotask`, `requestAnimationFrame`, `setTimeout`, or a queue drained from one of
  * those. Calling back before returning or repeating an old request is unsupported (dev checks catch
  * calls during reactive execution). Callback identity may be reused across requests. Submission
- * must perform no reactive work; it runs inside the runner's check. A failed request must throw
- * before retaining the callback. Return values and callback arguments are ignored.
- * Rejection preserves the last live execution; a later eligible invalidation can request again.
+ * must not throw or perform reactive work; it runs inside the runner's check. Return values and
+ * callback arguments are ignored.
  */
 export type Scheduler = (run: () => void) => unknown;
 
@@ -873,8 +873,6 @@ export const scheduledEffect = (
   fn: () => void | (() => void),
   schedule: Scheduler = queueMicrotask,
 ): Effect => {
-  // The cursor (I5) its last live run ended with: every dep is at or before it
-  let last: Link | undefined;
   let pending = false;
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production") checkCallback();
@@ -897,25 +895,13 @@ export const scheduledEffect = (
       F.E,
       (): unknown => {
         const e = tracker as Node;
-        if (!(e.f & F.S)) {
-          try {
-            return fn();
-          } finally {
-            last = e.v as Link | undefined;
-          }
-        }
-        // A check: the run's end stores the cleanup back and trims nothing
+        if (!(e.f & F.S)) return fn();
+        // A check: the run's end preserves deps and stores the cleanup back.
         const cleanup = e.v;
-        e.v = last;
         // Pending only once the call returns: one that throws leaves the next change to ask again
         if (!pending) {
-          try {
-            schedule(commit);
-          } catch (error) {
-            // No callback will finish validation: marked deps must not block future invalidation.
-            repair(e);
-            throw error;
-          }
+          if (process.env.NODE_ENV !== "production") checkedSchedule(schedule, commit);
+          else schedule(commit);
           pending = true;
         }
         return cleanup;
@@ -961,7 +947,6 @@ export const scheduledSub = <T>(
     create(
       F.E | F.S,
       (): void => {
-        const e = tracker as Node;
         if (state & 2) {
           const value = get(source);
           tracker = undefined;
@@ -973,13 +958,10 @@ export const scheduledSub = <T>(
               calling--;
             }
           } else fn(value);
-        } else {
-          // A check: its one dep is its cursor, so the run's end trims nothing
-          e.v = e.d;
-          if (!state) {
-            schedule(commit);
-            state = 1;
-          }
+        } else if (!state) {
+          if (process.env.NODE_ENV !== "production") checkedSchedule(schedule, commit);
+          else schedule(commit);
+          state = 1;
         }
       },
       undefined,

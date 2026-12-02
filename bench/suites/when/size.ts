@@ -25,16 +25,21 @@ const condition = (form: "predicate" | "source", i: number): string =>
     ? `when(() => get(s${i}) > 0, () => { nodes[${i}].textContent = "ready"; });`
     : `whenSource(s${i}, (v) => v > 0, () => { nodes[${i}].textContent = "ready"; });`;
 
-const view = (head: string, count: number, bind: ((i: number) => string)[]): string =>
+const view = (
+  head: string,
+  count: number,
+  bind: ((i: number) => string)[],
+  owned: boolean,
+): string =>
   [
     head,
-    "export const view = (nodes) => {",
+    owned ? "export const view = (nodes) => scope(() => {" : "export const view = (nodes) => {",
     ...Array.from({ length: count }, (_, i) => [
       `  const s${i} = signal(0);`,
       ...bind.map((line) => `  ${line(i)}`),
       `  nodes[${i}].onclick = () => { set(s${i}, get(s${i}) + 1); };`,
     ]).flat(),
-    "};",
+    owned ? "});" : "};",
   ].join("\n");
 
 export const sizeEntries = async (variant: string): Promise<SizeSet> => {
@@ -53,14 +58,26 @@ export const sizeEntries = async (variant: string): Promise<SizeSet> => {
       : (i: number): string => `effect(() => { nodes[${i}].className = String(get(s${i})); });`;
   const cond = (i: number): string => condition(meta.form, i);
   const lib = `import { ${fn} } from ${quote(libPath)};`;
-  const app = `import { ${observer}, get, set, signal } from ${tier};\n${lib}`;
+  const owned = meta.tier === "stage1";
+  const scopeImport = owned ? "scope, " : "";
+  const app = `import { ${scopeImport}${observer}, get, set, signal } from ${tier};\n${lib}`;
   return {
     files: { [libPath]: text.slice(0, at) },
     entries: {
-      base: view(`import { ${observer}, get, set, signal } from ${tier};`, 1, [show]),
-      one: view(`import { get, set, signal } from ${tier};\n${lib}`, 1, [cond]),
-      app1: view(app, 1, [show, cond]),
-      app8: view(app, 8, [show, cond]),
+      base: view(
+        `import { ${scopeImport}${observer}, get, set, signal } from ${tier};`,
+        1,
+        [show],
+        owned,
+      ),
+      one: view(
+        `import { ${scopeImport}get, set, signal } from ${tier};\n${lib}`,
+        1,
+        [cond],
+        owned,
+      ),
+      app1: view(app, 1, [show, cond], owned),
+      app8: view(app, 8, [show, cond], owned),
     },
     info: `${meta.tier}, ${meta.form} form (${fn})`,
   };

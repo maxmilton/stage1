@@ -317,3 +317,14 @@ export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
   };
   return apply;
 };
+
+// A scheduler must accept its request without throwing. The live callback runs later.
+export const checkedSchedule = (schedule: (run: () => void) => unknown, run: () => void): void => {
+  try {
+    schedule(run);
+  } catch (error) {
+    report("critical", "a scheduler threw during submission; schedulers must not throw", {
+      cause: error,
+    });
+  }
+};

@@ -65,17 +65,12 @@
 //   not run either): `held` is false at those points, so such a throw only ends the pass early,
 //   and later writes still start passes. A batch and a held first call clear or restore `held` in
 //   a `finally` of their own loop-free frame before any other call.
-// - I7 Scheduled subs (`scheduledSub`): a sub whose callback calls fn in its first call, the pass
-//   that delivers that call's writes, and the pass its scheduler's callback starts (live); any
-//   other call only asks the scheduler once. Its record works as every sub's (stored before each
-//   call), so it holds the signal's value at rest. Unless disposed (`noop`), the scheduler's
-//   callback starts a pass on a head of the sub's own, whose record is the value fn last got and
-//   whose value the signal's: it calls this sub alone, only if the value differs (so a change
-//   undone calls nothing), in O(1) however many subs the signal has. A call that gets the value of
-//   the call before it can only follow a trigger (I3: the record was that value, which the walk
-//   calls past only once voided), so the delivered value becomes `queue`. The converse does not
-//   hold: a trigger that shares a batch or callback with a set can go unnoticed (the FIXME in
-//   `scheduledSub`).
+// - I7 Scheduled subs: initial and scheduled-callback passes are live (state 2), so their writes
+//   can call fn again after it returns. Otherwise the sub's callback asks the scheduler (idle 0)
+//   once (pending 1). A head of its own, p, delivers this sub alone in O(1); p.c stores fn's
+//   last live value, before the call. The ordinary handle's t points at p until disposed. trigger
+//   voids p.c independently of the scheduling record, so replacement/restoration cannot erase
+//   force. The marker is installed before the initial call, and cleared on disposal.
 //
 // Execution choices (FREEDOM-01; what this core does, not promises):
 // - Sibling order: the first sub, then the nodes newest first; across signals, the newest queue
@@ -102,9 +97,7 @@
 //
 // Delivery details and implementation limitations:
 // - A trigger, then a set back to the value a sub was last called with, before it is called (in a
-//   batch or a callback) still calls it: an extra call, never a missed one (a scheduled sub can
-//   miss one: I7). That scheduled-trigger gap is a known limitation, not shared full/lite behavior:
-//   ../../docs/signal-design.md#known-limitations-and-proposed-changes.
+//   batch or a callback) still calls it: an extra call, never a missed one.
 //   A sub that triggers its own signal on every call is an endless write loop.
 // - Queue growth: one entry per write made while `held` that changes a signal with a sub (a
 //   batch's writes, a callback's), so a batch of n such writes holds n entries until its end; the
@@ -126,7 +119,7 @@
 // oxlint-disable unicorn/explicit-length-check
 // oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
-import { checkCycle, checkNaN, report, valueName } from "../dev.ts";
+import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
 // A disposed sub's callback: list apps ship it already
 import { noop } from "../utils.ts";
 
@@ -151,6 +144,8 @@ interface Head {
   g: Function | undefined;
   /** The value of the first sub's last call (stored before the call). */
   c: unknown;
+  /** Scheduled sub's live delivery record, only present for a scheduled sub. */
+  t?: Head | undefined;
   /** Never set. */
   p?: undefined;
 }
@@ -163,6 +158,8 @@ interface Node {
   s: Node | undefined;
   /** The callback; `noop` once disposed. */
   g: Function;
+  /** Scheduled sub's live delivery record. */
+  t?: Head | undefined;
   /** The previous (newer) node, or the signal; undefined once disposed. */
   p: Head | Node | undefined;
 }
@@ -179,6 +176,9 @@ const queue: Head[] = [];
  * the queue is empty and the running pass has caught nothing.
  */
 let dirty = false;
+// 0: no scheduled sub made; 1: scheduled.
+// Without scheduledSub, a second-pass minifier can fold the mode and drop optional work.
+let scheduling = 0;
 
 // The exports are typed by annotation, so their bodies take signals and nodes with no local alias
 
@@ -217,24 +217,15 @@ export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
   }
 }) as never;
 
-/**
- * Calls `fn` with the signal's value now and after each change, until disposed. Writes the first
- * call makes are delivered after it returns (a write to the signal calls `fn` again): at rest
- * before `sub` returns; inside a callback or batch when that callback returns or the outermost
- * batch ends. If the first call throws, the sub is disposed before those writes are delivered and
- * the error rethrown; at rest, if their delivery throws, the sub is disposed too (inside a
- * callback or batch, the write or batch end delivering them rethrows it, and the sub stays).
- */
-export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
-  s: Head,
-  fn: Function,
-): Head | Node => {
+// Install the optional scheduled marker before the first user call (I7).
+const subscribe = (s: Head, fn: Function, t?: Head): Head | Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "sub");
   // A free slot means no nodes, so `next` is undefined then
   const next = s.s;
   const x: Head | Node =
     s.g === undefined ? ((s.g = fn), (s.c = s.v), s) : (s.s = { v: s.v, s: next, g: fn, p: s });
   if (next !== undefined) next.p = x as Node;
+  if (scheduling !== 0 && t !== undefined) x.t = t;
   // Inside a callback or batch (`held` set: callbacks restore it in their own frames) the holder
   // delivers the first call's writes, and the catch only disposes and rethrows. At rest the call is
   // held like a batch; the finally clears `held` before any other call (I6: an overflow at `fn`'s
@@ -260,12 +251,26 @@ export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
     throw error;
   }
   return x;
-}) as never;
+};
 
-/** Stops a sub. Idempotent: a disposed node has no `p`, so disposing again only stores `noop`. */
+/**
+ * Calls `fn` with the signal's value now and after each change, until disposed. Writes the first
+ * call makes are delivered after it returns (a write to the signal calls `fn` again): at rest
+ * before `sub` returns; inside a callback or batch when that callback returns or the outermost
+ * batch ends. If the first call throws, the sub is disposed before those writes are delivered and
+ * the error rethrown; at rest, if their delivery throws, the sub is disposed too (inside a
+ * callback or batch, the write or batch end delivering them rethrows it, and the sub stays).
+ */
+export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
+  s: Head,
+  fn: Function,
+) => subscribe(s, fn)) as never;
+
+/** Stops a sub. Idempotent: a disposed node has no `p` or scheduled marker. */
 export const dispose: (handle: Effect) => void = ((x: Node): void => {
   if (process.env.NODE_ENV !== "production") checkHandle(x);
   x.g = noop;
+  if (scheduling !== 0 && x.t !== undefined) x.t = undefined;
   if (x.p !== undefined) {
     const next = (x.p.s = x.s);
     if (next !== undefined) next.p = x.p;
@@ -387,28 +392,31 @@ export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
   // No signal holds `queue`: every record now differs from the value, and `v` from it for `set`. A
   // signal's `v` sits where a node's record does, so one walk from the signal voids both
   s.c = queue;
-  for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) x.v = queue;
+  for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) {
+    x.v = queue;
+    if (scheduling !== 0 && x.t !== undefined) x.t.c = queue;
+  }
   set(s as never, value);
 }) as never;
 
 /**
  * For each accepted request, calls `run` at most once, later, outside every callback and batch:
  * `queueMicrotask`, `requestAnimationFrame`, `setTimeout`, or a queue drained from one of those.
- * Calling back before returning or repeating an old request is unsupported (dev checks catch
- * calls during reactive execution). Callback identity may be reused across requests.
- * Submission must perform no reactive work. A failed request must throw before retaining the
- * callback. Return values and callback arguments are ignored. See ../../docs/signal-semantics.md.
+ * Calling back before returning or repeating an old request is unsupported (dev checks catch calls
+ * during reactive execution). Callback identity may be reused across requests. Submission must not
+ * throw or perform reactive work. Return values and callback arguments are ignored. See
+ * ../../docs/signal-semantics.md.
  */
 export type Scheduler = (run: () => void) => unknown;
 
 /**
  * Calls `fn(value)` now, as `sub` does. After that, a change asks `schedule` (default
  * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
- * the latest value, and none if the value is back to the one `fn` last got (a trigger still calls
- * it, unless the same batch or callback also sets the signal). That call runs in a pass, as a
- * sub's: writes `fn` makes are delivered after it returns, and one to the signal calls `fn` again
- * then. Disposing it drops a pending call. Coalescing pending changes does not promise at most
- * one live call per scheduler callback or animation frame.
+ * the latest value, and none if the value is back to the one `fn` last got without an outstanding
+ * trigger. Its callback runs in a pass, as a sub's: writes `fn` makes are delivered after
+ * it returns, and one to the signal calls `fn` again then. Disposing it drops a pending call.
+ * Coalescing pending changes does not promise at most one live call per scheduler callback or
+ * animation frame.
  */
 export const scheduledSub: <T>(
   signal: Signal<T>,
@@ -416,36 +424,21 @@ export const scheduledSub: <T>(
   schedule?: Scheduler,
 ) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Head | Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "scheduledSub");
-  // The value fn last got (`queue` after a trigger), and the value of the call before
-  let last: unknown;
-  let seen: unknown;
+  // The synthetic head is both the retained live observation and the one-sub delivery pass.
+  // trigger can void its record directly, independently of the ordinary scheduling sub's record.
+  // Making it with signal keeps the pass on the same head shape as ordinary delivery.
+  const p: Head = signal(queue) as never;
+  if (scheduling === 0) scheduling = 1;
   // 0: idle, 1: pending, 2: live (I7)
   let state = 2;
   const call = (value: unknown): void => {
-    if (state === 2) fn((last = seen = value));
-    else {
-      // FIXME: A trigger goes unnoticed when the same batch or callback also sets the signal (one
-      // call delivers both, so the value differs from `seen`). If the value then ends at the object
-      // fn last got, fn is not called and its view is stale (stage1's scheduledSub calls it). Two
-      // ways there, with A the object fn last got:
-      //   batch(() => { A.n = 1; trigger(s); set(s, B); }); set(s, A);
-      //   set(s, B); batch(() => { set(s, A); A.n = 1; trigger(s); });
-      // A later trigger repairs it; a tick never meets it
-      if (value === seen) last = queue;
-      seen = value;
-      // After the call: one that throws leaves the next change to ask again
-      if (state === 0) {
-        schedule(commit);
-        state = 1;
-      }
+    if (state === 2) fn((p.c = value));
+    else if (state === 0) {
+      if (process.env.NODE_ENV === "production") schedule(commit);
+      else checkedSchedule(schedule, commit);
+      state = 1;
     }
   };
-  // A head of its own, so the call is a pass of one sub (O(1): a walk of `s` would visit every sub
-  // of it per call). Its record is the value fn last got, its value the signal's: the pass calls
-  // only when they differ. The sub's own record already holds the value (every pass of `s` stores
-  // it), so a write fn makes to the signal calls fn again
-  // From `signal`, so `flush` sees one shape; its value is stored before each pass
-  const p: Head = signal(queue) as never;
   p.g = call;
   // No pending test: an extra call finds the record equal to the value, or calls fn early
   const commit = (): void => {
@@ -454,7 +447,6 @@ export const scheduledSub: <T>(
     }
     // Read only here, after `sub` returned. Disposed (`noop`): the pending call is dropped
     if (h.g === call) {
-      p.c = last;
       p.v = s.v;
       state = 2;
       try {
@@ -464,7 +456,7 @@ export const scheduledSub: <T>(
       }
     }
   };
-  const h: Head | Node = sub(s as never, call as never) as never;
+  const h = subscribe(s, call, p);
   state = 0;
   return h;
 }) as never;

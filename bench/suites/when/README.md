@@ -44,9 +44,10 @@ A condition is a signal's parity: an even value leaves it false, an odd one sati
 | `mem`   | `mem_pending`    | bytes per condition | 100 000 pending on one signal, handles kept, after a collection |
 |         | `mem_done`       | bytes per condition | the same after the write that satisfied them all                |
 
-Every case but the owned group's runs where nothing owns, so `when` makes its root scope there and
-`restore` does not; the owned group is where the two take the same path. Sizes aim at ~10 ms per
-sample on `when`, from a smoke run on a 2-vCPU VM; lite runs the once cases several times faster,
+Full-tier cases run under an explicit shared scope outside measurement; lite cases are unchanged.
+The historical owned group remains for comparison with its earlier measurements. Historical
+ownerless measurements below are not directly comparable to the revised full-tier workloads. Sizes
+aim at ~10 ms per sample on `when`, from a smoke run on a 2-vCPU VM; lite runs the once cases several times faster,
 so its samples are short by design (`now_1000` 0.1–0.6 ms). Every bundle first calls `prelude.ts`,
 the scheduled suite's (the store suite's core state plus lite's).
 
@@ -69,7 +70,7 @@ plus the condition, `app8` eight such bindings. mem counts bytes, which do not d
 machine (chrome-maglev's heap layout is chrome's): on a cloud machine time `^(?!mem)` and read mem
 from any run.
 
-## First runs (2026-11-29)
+## First runs (2026-11-29; historical ownerless contract)
 
 A 2-vCPU cloud VM (Xeon at 2.1 GHz, docker, tree accounting): bun 1.4.5, node 26.13.1, Chrome for
 Testing 159.0.8154.6 (Playwright 1.65.1's pin). Records `when/when-confirm1` (35 rounds in 20 min,

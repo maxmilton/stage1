@@ -142,7 +142,7 @@ the existing memory/depth/dev groups identify assertions that are not portable c
 | OWN-01     | [Full signal tests](../test/unit/signal.test.ts): owner scopes, parent-first validation, `within`, synchronous context restoration                                                                            |
 | LIFE-01    | [Full signal tests](../test/unit/signal.test.ts): LIFO teardown, reentrant disposal, active-run completion; shared tests for cancellation                                                                     |
 | ERR-01     | [Full signal tests](../test/unit/signal.test.ts) and [shared tier contract](../test/unit/lite-contract.test.ts): ordinary errors, failed creation, cleanup and delivery failures                              |
-| SCHED-01   | [Scheduled tests](../test/unit/signal-scheduled.test.ts): manual scheduler, pending resources, rejected submissions, restored values, live flushes and disposal                                               |
+| SCHED-01   | [Scheduled tests](../test/unit/signal-scheduled.test.ts): manual scheduler, pending resources, submission diagnostics, restored values, live flushes and disposal                                             |
 | CTX-01     | [Context tests](../test/unit/context.test.ts): immediate owner, shadowing, replacement, lifetime, nonreactivity                                                                                               |
 | FREEDOM-01 | Per-consumer assertions and both write orders in the above suites; [external conformance probes](../test/unit/signal-conformance.test.ts) explicitly characterize current choices                             |
 
@@ -247,9 +247,9 @@ choices are not additional guarantees. Keep this table current when an implement
 
 | ID        | Status or implementation choice                                                                                                                                                                                                                                    | Decision and acceptance evidence                                                                                                                                                                                  |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LIMIT-01  | **Resolved.** Rejected full scheduler submissions preserve the last live observations, outstanding direct force and resources, and leave later invalidation able to request again. The previous defects lost returned cleanup or stranded a computed dependency.   | [SCHED-01](signal-semantics.md#sched-01) now guarantees this behavior. Ordinary regressions and portable witnesses cover both original failure paths and their interactions with delivery, history and lifecycle. |
+| LIMIT-01  | **Retired by contract change.** Scheduler submission must not throw.                                                                                                                                                                                               | The former recovery guarantee is deliberately removed; development diagnoses a rejected submission.                                                                                                               |
 | LIMIT-02  | In production, a `within` target disposed during its callback can acquire children that live until another disposal. Existing dev checks reject this case. Active-run self-disposal has separate completion cleanup and does not fix arbitrary `within` callbacks. | Decide whether to retain the lifetime precondition or guarantee disposal of late work at an explicit boundary. Exercise reconciliation and reentrant teardown before changing it.                                 |
-| LIMIT-03  | Lite's scheduled sub can lose a `trigger` when combined with writes before its next live call; full retains the forced invalidation. The lite source's I7/FIXME describes this deviation.                                                                          | Preserve forced invalidation independently of ordinary value restoration, or explicitly adopt a narrower tier contract. Test `trigger`, replacement, restoration, and the eventual scheduler callback together.   |
+| LIMIT-03  | **Resolved.** Lite preserves forced invalidation through replacement and restoration for supported schedulers.                                                                                                                                                     | [SCHED-01](signal-semantics.md#sched-01) retains force semantics; rejection recovery is no longer promised.                                                                                                       |
 | LIMIT-04  | Full run identifiers wrap after `2^30` runs. A surviving source stamp can collide with a later run and suppress a needed dependency. A reduced-mask copy reproduces the mechanism; it is not a native billion-run endurance test.                                  | Establish a valid stamp lifetime or rollover strategy. A reduced-width regression should distinguish a new consumer from an old stamp. Measure hot-path and size costs before adopting a representation.          |
 | LIMIT-05  | Full's shared walk stack retains popped links, and disposed handles retain some structural fields. Disposed computeds deliberately retain getters and cached outcomes.                                                                                             | Define concrete retained-root budgets and remove obsolete strong paths where worthwhile. Test retained dead handles and externally retained scheduled callbacks; audit reentrant teardown before clearing fields. |
 | LIMIT-06  | **Resolved.** Full's one-link notification shortcut could suppress a runner after restoring its triggering source, despite an unsatisfied retained observation of another dependency.                                                                              | OBS-02/RUN-01 already require delivery. See [restoring one source](#restoring-one-source) for the shortcut's proof obligation and regression witnesses.                                                           |
@@ -257,20 +257,15 @@ choices are not additional guarantees. Keep this table current when an implement
 | CHOICE-02 | Cleanup inherits the disposing execution's ambient owner, which can differ from the owner being disposed.                                                                                                                                                          | Keep the current rule; recommend capturing dependencies/context before teardown. Rejecting implicit creation during cleanup would be a separate compatibility decision.                                           |
 | CHOICE-03 | Repeated identical computed failures currently create new failure outcomes and can rerun consumers.                                                                                                                                                                | Keep the characterization test. Return-versus-throw distinction remains mandatory; deduplicating repeated failures needs its own decision.                                                                        |
 
-The [scheduled tests](../test/unit/signal-scheduled.test.ts) cover LIMIT-01 as ordinary regressions;
-the [portable witnesses](../test/unit/signal-portable.test.ts) also exercise resources, retained
-history and same-flush retries.
-The rejection path preserves cleanup and validates remaining marked computed dependencies;
-successful submissions do not gain a blanket dependency scan. This
-restores future invalidation reachability without recording a live execution or automatically
-retrying. The contract does not require this repair algorithm.
+The scheduled tests retain successful submission, forced invalidation, and live exception
+coverage. Rejection recovery witnesses are superseded by development diagnostics. This avoids
+full's dependency repair and lite's rejection epochs while deliberately not guaranteeing
+continued delivery after a scheduler violates the submission protocol.
 
-The same scheduled tests retain expected-failure acceptance tests for LIMIT-03's mixed
-trigger/write orderings; full passes the matching cases. The
-[mechanism tests](../test/unit/signal-mechanisms.test.ts) contain LIMIT-04's reduced-mask acceptance
-test. Those expected failures express proposed fixes, not current guarantees.
 LIMIT-02 remains an unsupported-lifetime characterization with development diagnostics.
-LIMIT-05 still needs explicit retention budgets and corresponding tests.
+A disposed scheduled effect's externally retained callback no longer retains its last live
+observation through a saved dependency cursor; a memory-quality test covers this path. The
+remaining LIMIT-05 paths still need explicit retention budgets and corresponding tests.
 
 Native stack-exhaustion recovery remains a best-effort quality goal; an ordinary
 application-thrown `RangeError` remains covered by ERR-01.

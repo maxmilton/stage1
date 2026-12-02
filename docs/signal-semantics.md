@@ -5,14 +5,14 @@ within the stated scope; **unspecified** leaves implementations free to choose. 
 describe implementation invariants, not additional public guarantees. Known limitations and
 proposed changes are recorded in [Signal design](signal-design.md#known-limitations-and-proposed-changes).
 
-| Capability                                     | Full | Lite                           | Ultralite                            |
-| ---------------------------------------------- | ---- | ------------------------------ | ------------------------------------ |
-| Signals, immediate initial subscription        | Yes  | Yes                            | Yes                                  |
-| Multiple independent subscriptions             | Yes  | Yes                            | No: one live subscription per signal |
-| Batched, non-reentrant write delivery          | Yes  | Yes                            | No: delivery recurses synchronously  |
-| Computeds, tracked effects, ownership, context | Yes  | No                             | No                                   |
-| `trigger`, scheduled subscriptions             | Yes  | Yes, with the limitation below | No                                   |
-| Scheduled effects                              | Yes  | No                             | No                                   |
+| Capability                                     | Full | Lite | Ultralite                            |
+| ---------------------------------------------- | ---- | ---- | ------------------------------------ |
+| Signals, immediate initial subscription        | Yes  | Yes  | Yes                                  |
+| Multiple independent subscriptions             | Yes  | Yes  | No: one live subscription per signal |
+| Batched, non-reentrant write delivery          | Yes  | Yes  | No: delivery recurses synchronously  |
+| Computeds, tracked effects, ownership, context | Yes  | No   | No                                   |
+| `trigger`, scheduled subscriptions             | Yes  | Yes  | No                                   |
+| Scheduled effects                              | Yes  | No   | No                                   |
 
 Compatibility means satisfying the applicable rules, not producing identical callback traces.
 Ultralite is a deliberately different delivery model. A compiler implementation must establish
@@ -70,7 +70,7 @@ observations. RUN-02 still suppresses an effect's immediate self-redelivery.
 Force is shallow: a direct computed reader may need evaluation, but its equal result can stop
 propagation to consumers of that computed. It does not force every transitive callback. A
 trigger of a temporary value followed by restoration may therefore cause redundant direct
-delivery. Scheduling has the lite exception in SCHED-01.
+delivery.
 
 ## OBS-01
 
@@ -287,7 +287,7 @@ A constructor that throws disposes the node it created and, in full, its owned r
 Later live execution failures do not automatically dispose the runner, roll back writes or restore
 the previous execution's resources. Full retains dependencies and resources from the executed
 portion subject to ordinary lifecycle rules. Cleanup failures follow LIFE-01; computed failures
-follow COMP-01; rejected scheduler submissions follow SCHED-01.
+follow COMP-01; scheduler submission must not throw (SCHED-01).
 
 **Ultralite:** a callback error propagates directly to its caller. A failing initial callback
 removes the subscription. There is no remaining queue to drain.
@@ -314,25 +314,17 @@ During the delivery pass initiated by its callback, a scheduled runner behaves a
 effect/sub counterpart. Further writes can therefore produce additional live executions in
 that pass; this is not an exactly-once-per-frame guarantee.
 
-If submission throws before retaining the callback, no request was accepted. Its error follows
-ERR-01: other eligible synchronous work still drains before an error escapes the delivery
-boundary. A scheduler that retains the callback and then throws is outside the protocol.
-
-**Full:** rejection itself neither invokes the live callback nor discards the runner's retained
-observations, outstanding direct force, owned resources or cleanup. Recovery may validate dirty
-computed dependencies under COMP-01 without replacing the runner's last live observations.
-A later eligible invalidation is processed normally and can submit a new request, including
-through those computed dependencies and later in the same outer flush. The runtime does not
-retry merely because submission failed.
+Submission must not throw, even before retaining its callback. Development builds diagnose a
+synchronous submission exception with its original cause. Production does not recover failed
+requests; subsequent delivery is unsupported in either mode. If a custom scheduler can fail,
+handle that internally and arrange an asynchronous fallback only when the failed attempt did
+not retain the callback. A scheduler's returned promise is ignored, as are other return values.
 
 A later live callback that throws follows ERR-01's partial-execution rules; it does not restore
 the resources of a preceding live execution.
 
-Full preserves forced invalidation from `trigger` through scheduled validation. **Lite currently
-can miss a scheduled trigger when a `set` shares its batch/callback and the source is restored
-before the scheduled callback.** This is an explicit compatibility gap, not permitted general
-loss of ordinary value changes; see the
-[design notes](signal-design.md#known-limitations-and-proposed-changes).
+Forced invalidation from `trigger` survives scheduled validation, including ordinary value
+replacement and restoration. It is consumed by live execution or disposal.
 
 ## CTX-01
 

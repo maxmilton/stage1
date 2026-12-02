@@ -17,8 +17,8 @@
 // list's next call (./dev.ts).
 // An item changed in place keeps its row as rendered: `update` runs only for a new object.
 // `create`, `update` and `drop` must not throw (unsupported: the rows no longer match the items,
-// though a connected parent is put back); a dev build says so, wrapping the error. Calling the rows
-// function again while it reconciles is unsupported; a dev build throws. When a stage1 or
+// a connected parent can remain detached in production); a dev build restores the parent and
+// wraps the error. Calling the rows function again while it reconciles is unsupported; a dev build throws. When a stage1 or
 // stage1/lite sub runs the reconcile, a create, update or drop callback that writes the items
 // reconciles again after it (those subs deliver a write made in a callback after that callback
 // returns). A write delivered at once re-enters: under stage1/ultralite's sub (it has no batch), or
@@ -97,17 +97,25 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
     const host = next.length > 0 && parent.isConnected ? parent.parentNode : null;
     const after = parent.nextSibling;
     if (host) parent.remove();
-    // A throwing create (unsupported) still leaves the parent where it was
-    try {
-      // A loop, not `next.map(create)`: map would also pass create the index and the array, and
-      // measured 1.2× slower in JSC and in V8's optimising tier. Preallocated, as map's result is
-      const length = next.length;
-      const built = new Array<N>(length);
-      for (let i = 0; i < length; i++) parent.appendChild((built[i] = create(next[i])));
-      return built;
-    } finally {
-      if (host) host.insertBefore(parent, after);
+    // Restore the parent on a failed rebuild in development only; the production loop is direct.
+    // The small duplicate loop avoids a production closure or call.
+    if (process.env.NODE_ENV !== "production") {
+      try {
+        const length = next.length;
+        const built = new Array<N>(length);
+        for (let i = 0; i < length; i++) parent.appendChild((built[i] = create(next[i])));
+        return built;
+      } finally {
+        if (host) host.insertBefore(parent, after);
+      }
     }
+    // A loop, not `next.map(create)`: map would also pass create the index and the array, and
+    // measured 1.2× slower in JSC and in V8's optimising tier. Preallocated, as map's result is.
+    const length = next.length;
+    const built = new Array<N>(length);
+    for (let i = 0; i < length; i++) parent.appendChild((built[i] = create(next[i])));
+    if (host) host.insertBefore(parent, after);
+    return built;
   };
 
   // oxlint-disable-next-line complexity

@@ -22,6 +22,7 @@ import {
   trigger,
   within,
 } from "../../src/signal.ts";
+import { own } from "../fixtures/async.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -51,409 +52,459 @@ describe("when", () => {
   describe("conditions", () => {
     test("an initially true predicate calls fn before when returns", () => {
       expect.assertions(1);
-      let calls = 0;
-      when(
-        () => true,
-        () => {
-          calls++;
-        },
-      );
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        let calls = 0;
+        when(
+          () => true,
+          () => {
+            calls++;
+          },
+        );
+        expect(calls).toBe(1);
+      });
     });
 
     test("an initially false predicate does not call fn", () => {
       expect.assertions(1);
-      let calls = 0;
-      when(
-        () => get(signal(false)),
-        () => {
-          calls++;
-        },
-      );
-      expect(calls).toBe(0);
+      using _ = own(() => {
+        let calls = 0;
+        when(
+          () => get(signal(false)),
+          () => {
+            calls++;
+          },
+        );
+        expect(calls).toBe(0);
+      });
     });
 
     test("a write that makes the predicate true calls fn once", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-        },
-      );
-      set(ready, true);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+          },
+        );
+        set(ready, true);
+        expect(calls).toBe(1);
+      });
     });
 
     test("fn is not called again when the predicate turns false and true again", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-        },
-      );
-      set(ready, true);
-      set(ready, false);
-      set(ready, true);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+          },
+        );
+        set(ready, true);
+        set(ready, false);
+        set(ready, true);
+        expect(calls).toBe(1);
+      });
     });
 
     test("the predicate runs once per changed read until it holds, then never", () => {
       expect.assertions(1);
-      const progress = signal(0);
-      let runs = 0;
-      when(
-        () => {
-          runs++;
-          return get(progress) >= 3;
-        },
-        () => {},
-      );
-      for (let i = 1; i <= 6; i++) set(progress, i);
-      // The first run, then 1, 2, 3
-      expect(runs).toBe(4);
+      using _ = own(() => {
+        const progress = signal(0);
+        let runs = 0;
+        when(
+          () => {
+            runs++;
+            return get(progress) >= 3;
+          },
+          () => {},
+        );
+        for (let i = 1; i <= 6; i++) set(progress, i);
+        // The first run, then 1, 2, 3
+        expect(runs).toBe(4);
+      });
     });
 
     test("an initially true predicate is not run again by writes to what it read", () => {
       expect.assertions(1);
-      const ready = signal(true);
-      let runs = 0;
-      when(
-        () => {
-          runs++;
-          return get(ready);
-        },
-        () => {},
-      );
-      set(ready, false);
-      set(ready, true);
-      expect(runs).toBe(1);
+      using _ = own(() => {
+        const ready = signal(true);
+        let runs = 0;
+        when(
+          () => {
+            runs++;
+            return get(ready);
+          },
+          () => {},
+        );
+        set(ready, false);
+        set(ready, true);
+        expect(runs).toBe(1);
+      });
     });
 
     test("a predicate that reads nothing and returns false never calls fn", () => {
       expect.assertions(1);
-      const unrelated = signal(0);
-      let calls = 0;
-      when(
-        () => false,
-        () => {
-          calls++;
-        },
-      );
-      set(unrelated, 1);
-      expect(calls).toBe(0);
+      using _ = own(() => {
+        const unrelated = signal(0);
+        let calls = 0;
+        when(
+          () => false,
+          () => {
+            calls++;
+          },
+        );
+        set(unrelated, 1);
+        expect(calls).toBe(0);
+      });
     });
 
     test("a short-circuited read does not run the predicate when written", () => {
       expect.assertions(1);
-      const a = signal(false);
-      const b = signal(false);
-      let runs = 0;
-      when(
-        () => {
-          runs++;
-          return get(a) && get(b);
-        },
-        () => {},
-      );
-      set(b, true);
-      expect(runs).toBe(1);
+      using _ = own(() => {
+        const a = signal(false);
+        const b = signal(false);
+        let runs = 0;
+        when(
+          () => {
+            runs++;
+            return get(a) && get(b);
+          },
+          () => {},
+        );
+        set(b, true);
+        expect(runs).toBe(1);
+      });
     });
 
     test("a read the predicate reaches later calls fn when it becomes true", () => {
       expect.assertions(1);
-      const a = signal(false);
-      const b = signal(false);
-      let calls = 0;
-      when(
-        () => get(a) && get(b),
-        () => {
-          calls++;
-        },
-      );
-      set(a, true);
-      set(b, true);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const a = signal(false);
+        const b = signal(false);
+        let calls = 0;
+        when(
+          () => get(a) && get(b),
+          () => {
+            calls++;
+          },
+        );
+        set(a, true);
+        set(b, true);
+        expect(calls).toBe(1);
+      });
     });
 
     test("a predicate reading a computed calls fn when the computed's value makes it true", () => {
       expect.assertions(1);
-      const n = signal(0);
-      const doubled = computed(() => get(n) * 2);
-      let calls = 0;
-      when(
-        () => get(doubled) > 4,
-        () => {
-          calls++;
-        },
-      );
-      set(n, 2);
-      set(n, 3);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const n = signal(0);
+        const doubled = computed(() => get(n) * 2);
+        let calls = 0;
+        when(
+          () => get(doubled) > 4,
+          () => {
+            calls++;
+          },
+        );
+        set(n, 2);
+        set(n, 3);
+        expect(calls).toBe(1);
+      });
     });
 
     test("a trigger of what the predicate read runs it again", () => {
       expect.assertions(1);
-      const items: number[] = [];
-      const box = signal(items);
-      let calls = 0;
-      when(
-        () => get(box).length > 0,
-        () => {
-          calls++;
-        },
-      );
-      items.push(1);
-      trigger(box);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const items: number[] = [];
+        const box = signal(items);
+        let calls = 0;
+        when(
+          () => get(box).length > 0,
+          () => {
+            calls++;
+          },
+        );
+        items.push(1);
+        trigger(box);
+        expect(calls).toBe(1);
+      });
     });
   });
 
   describe("tracking", () => {
     test("fn's reads subscribe nothing: a write to what fn read calls nothing", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      const data = signal(0);
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-          get(data);
-        },
-      );
-      set(ready, true);
-      set(data, 1);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const ready = signal(false);
+        const data = signal(0);
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+            get(data);
+          },
+        );
+        set(ready, true);
+        set(data, 1);
+        expect(calls).toBe(1);
+      });
     });
 
     test("fn's writes to what the predicate read do not call fn again", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-          set(ready, false);
-          set(ready, true);
-        },
-      );
-      set(ready, true);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+            set(ready, false);
+            set(ready, true);
+          },
+        );
+        set(ready, true);
+        expect(calls).toBe(1);
+      });
     });
 
     test("an initially true fn whose writes run the predicate's reads again is called once", () => {
       expect.assertions(1);
-      const ready = signal(true);
-      const done = signal(false);
-      // Runs during the flush that ends when()'s first run, before when returns
-      effect(() => {
-        if (get(done)) trigger(ready);
+      using _ = own(() => {
+        const ready = signal(true);
+        const done = signal(false);
+        // Runs during the flush that ends when()'s first run, before when returns
+        effect(() => {
+          if (get(done)) trigger(ready);
+        });
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+            set(done, true);
+          },
+        );
+        expect(calls).toBe(1);
       });
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-          set(done, true);
-        },
-      );
-      expect(calls).toBe(1);
     });
 
     test("fn's reads do not subscribe an enclosing effect", () => {
       expect.assertions(1);
-      const data = signal(0);
-      let runs = 0;
-      effect(() => {
-        runs++;
-        when(
-          () => true,
-          () => {
-            get(data);
-          },
-        );
+      using _ = own(() => {
+        const data = signal(0);
+        let runs = 0;
+        effect(() => {
+          runs++;
+          when(
+            () => true,
+            () => {
+              get(data);
+            },
+          );
+        });
+        set(data, 1);
+        expect(runs).toBe(1);
       });
-      set(data, 1);
-      expect(runs).toBe(1);
     });
 
     test("the predicate's reads do not subscribe the effect that called when", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let runs = 0;
-      effect(() => {
-        runs++;
-        when(
-          () => get(ready),
-          () => {},
-        );
+      using _ = own(() => {
+        const ready = signal(false);
+        let runs = 0;
+        effect(() => {
+          runs++;
+          when(
+            () => get(ready),
+            () => {},
+          );
+        });
+        set(ready, true);
+        expect(runs).toBe(1);
       });
-      set(ready, true);
-      expect(runs).toBe(1);
     });
 
     test("fn's writes reach their readers after fn returns", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      const out = signal(0);
-      const order: string[] = [];
-      effect(() => {
-        order.push(`read ${get(out)}`);
+      using _ = own(() => {
+        const ready = signal(false);
+        const out = signal(0);
+        const order: string[] = [];
+        effect(() => {
+          order.push(`read ${get(out)}`);
+        });
+        when(
+          () => get(ready),
+          () => {
+            set(out, 1);
+            order.push("fn end");
+          },
+        );
+        set(ready, true);
+        expect(order).toEqual(["read 0", "fn end", "read 1"]);
       });
-      when(
-        () => get(ready),
-        () => {
-          set(out, 1);
-          order.push("fn end");
-        },
-      );
-      set(ready, true);
-      expect(order).toEqual(["read 0", "fn end", "read 1"]);
     });
 
     test("an initially true fn's writes reach their readers before when returns", () => {
       expect.assertions(1);
-      const out = signal(0);
-      const order: string[] = [];
-      effect(() => {
-        order.push(`read ${get(out)}`);
+      using _ = own(() => {
+        const out = signal(0);
+        const order: string[] = [];
+        effect(() => {
+          order.push(`read ${get(out)}`);
+        });
+        when(
+          () => true,
+          () => {
+            set(out, 1);
+            order.push("fn end");
+          },
+        );
+        order.push("returned");
+        expect(order).toEqual(["read 0", "fn end", "read 1", "returned"]);
       });
-      when(
-        () => true,
-        () => {
-          set(out, 1);
-          order.push("fn end");
-        },
-      );
-      order.push("returned");
-      expect(order).toEqual(["read 0", "fn end", "read 1", "returned"]);
     });
   });
 
   describe("cancellation", () => {
     test("disposing the returned handle first cancels fn", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      const pending = when(
-        () => get(ready),
-        () => {
-          calls++;
-        },
-      );
-      dispose(pending);
-      set(ready, true);
-      expect(calls).toBe(0);
-    });
-
-    test("disposing the scope it was called in first cancels fn", () => {
-      expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      const parent = scope(() => {
-        when(
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        const pending = when(
           () => get(ready),
           () => {
             calls++;
           },
         );
-      });
-      dispose(parent);
-      set(ready, true);
-      expect(calls).toBe(0);
-    });
-
-    test("an effect's re-run caused by the same write disposes its pending observer first", () => {
-      expect.assertions(1);
-      const generation = signal(0);
-      const ready = signal(false);
-      const seen: number[] = [];
-      effect(() => {
-        const g = get(generation);
-        when(
-          () => get(ready),
-          () => {
-            seen.push(g);
-          },
-        );
-      });
-      batch(() => {
-        set(generation, 1);
+        dispose(pending);
         set(ready, true);
+        expect(calls).toBe(0);
       });
-      expect(seen).toEqual([1]);
     });
 
-    test("under a sub, a pending observer outlives the sub's later calls", () => {
+    test("disposing the scope it was called in first cancels fn", () => {
       expect.assertions(1);
-      const tick = signal(0);
-      const ready = signal(false);
-      let calls = 0;
-      sub(tick, (t) => {
-        if (t === 0) {
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        const parent = scope(() => {
           when(
             () => get(ready),
             () => {
               calls++;
             },
           );
-        }
+        });
+        dispose(parent);
+        set(ready, true);
+        expect(calls).toBe(0);
       });
-      set(tick, 1);
-      set(ready, true);
-      expect(calls).toBe(1);
+    });
+
+    test("an effect's re-run caused by the same write disposes its pending observer first", () => {
+      expect.assertions(1);
+      using _ = own(() => {
+        const generation = signal(0);
+        const ready = signal(false);
+        const seen: number[] = [];
+        effect(() => {
+          const g = get(generation);
+          when(
+            () => get(ready),
+            () => {
+              seen.push(g);
+            },
+          );
+        });
+        batch(() => {
+          set(generation, 1);
+          set(ready, true);
+        });
+        expect(seen).toEqual([1]);
+      });
+    });
+
+    test("under a sub, a pending observer outlives the sub's later calls", () => {
+      expect.assertions(1);
+      using _ = own(() => {
+        const tick = signal(0);
+        const ready = signal(false);
+        let calls = 0;
+        sub(tick, (t) => {
+          if (t === 0) {
+            when(
+              () => get(ready),
+              () => {
+                calls++;
+              },
+            );
+          }
+        });
+        set(tick, 1);
+        set(ready, true);
+        expect(calls).toBe(1);
+      });
     });
 
     test("disposing the handle after fn ran does nothing", () => {
       expect.assertions(1);
-      let calls = 0;
-      const done = when(
-        () => true,
-        () => {
-          calls++;
-        },
-      );
-      dispose(done);
-      dispose(done);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        let calls = 0;
+        const done = when(
+          () => true,
+          () => {
+            calls++;
+          },
+        );
+        dispose(done);
+        dispose(done);
+        expect(calls).toBe(1);
+      });
     });
 
     test("of two observers one write satisfies, each disposing the other in fn, one calls fn", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      const handles: Effect[] = [1, 0].map((other) =>
-        when(
-          () => get(ready),
-          () => {
-            calls++;
-            dispose(handles[other]);
-          },
-        ),
-      );
-      set(ready, true);
-      expect(calls).toBe(1);
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        const handles: Effect[] = [1, 0].map((other) =>
+          when(
+            () => get(ready),
+            () => {
+              calls++;
+              dispose(handles[other]);
+            },
+          ),
+        );
+        set(ready, true);
+        expect(calls).toBe(1);
+      });
     });
 
     test("several observers of one signal each call fn once", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      const count = (): void => {
-        calls++;
-      };
-      for (let i = 0; i < 3; i++) when(() => get(ready), count);
-      set(ready, true);
-      set(ready, false);
-      set(ready, true);
-      expect(calls).toBe(3);
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        const count = (): void => {
+          calls++;
+        };
+        for (let i = 0; i < 3; i++) when(() => get(ready), count);
+        set(ready, true);
+        set(ready, false);
+        set(ready, true);
+        expect(calls).toBe(3);
+      });
     });
   });
 
@@ -563,22 +614,16 @@ describe("when", () => {
       expect(order).toEqual(["run 0", "cleanup 0", "run 1"]);
     });
 
-    test("called where nothing owns, an effect fn creates keeps running", () => {
+    test.skipIf(!DEV)("ownerless registration throws before evaluating the predicate", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      const data = signal(0);
-      const seen: number[] = [];
-      when(
-        () => get(ready),
-        () => {
-          effect(() => {
-            seen.push(get(data));
-          });
-        },
-      );
-      set(ready, true);
-      set(data, 1);
-      expect(seen).toEqual([0, 1]);
+      expect(() =>
+        when(
+          () => {
+            throw new Error("predicate evaluated");
+          },
+          () => {},
+        ),
+      ).toThrow(/^stage1: when outside an effect, sub, or scope$/u);
     });
 
     test("owner() in fn is the owner when was called under", () => {
@@ -685,196 +730,218 @@ describe("when", () => {
   describe("batches", () => {
     test("a predicate true then false again within one batch does not call fn", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-        },
-      );
-      batch(() => {
-        set(ready, true);
-        set(ready, false);
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+          },
+        );
+        batch(() => {
+          set(ready, true);
+          set(ready, false);
+        });
+        expect(calls).toBe(0);
       });
-      expect(calls).toBe(0);
     });
 
     test("a predicate made true in a batch calls fn at the batch end", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      const order: string[] = [];
-      when(
-        () => get(ready),
-        () => {
-          order.push("fn");
-        },
-      );
-      batch(() => {
-        set(ready, true);
-        order.push("batch end");
-      });
-      expect(order).toEqual(["batch end", "fn"]);
-    });
-
-    test("called inside a batch, an initially true predicate calls fn at once", () => {
-      expect.assertions(1);
-      const order: string[] = [];
-      batch(() => {
+      using _ = own(() => {
+        const ready = signal(false);
+        const order: string[] = [];
         when(
-          () => true,
+          () => get(ready),
           () => {
             order.push("fn");
           },
         );
-        order.push("batch end");
+        batch(() => {
+          set(ready, true);
+          order.push("batch end");
+        });
+        expect(order).toEqual(["batch end", "fn"]);
       });
-      expect(order).toEqual(["fn", "batch end"]);
+    });
+
+    test("called inside a batch, an initially true predicate calls fn at once", () => {
+      expect.assertions(1);
+      using _ = own(() => {
+        const order: string[] = [];
+        batch(() => {
+          when(
+            () => true,
+            () => {
+              order.push("fn");
+            },
+          );
+          order.push("batch end");
+        });
+        expect(order).toEqual(["fn", "batch end"]);
+      });
     });
   });
 
   describe("errors", () => {
     test("an initial predicate throw rethrows from when", () => {
       expect.assertions(1);
-      expect(() =>
-        when(
-          () => {
-            throw new Error("predicate");
-          },
-          () => {},
-        ),
-      ).toThrow("predicate");
+      using _ = own(() => {
+        expect(() =>
+          when(
+            () => {
+              throw new Error("predicate");
+            },
+            () => {},
+          ),
+        ).toThrow("predicate");
+      });
     });
 
     test("after an initial predicate throw, writes to what it read call nothing", () => {
       expect.assertions(1);
-      const n = signal(0);
-      let calls = 0;
-      try {
+      using _ = own(() => {
+        const n = signal(0);
+        let calls = 0;
+        try {
+          when(
+            () => {
+              if (get(n) === 0) throw new Error("predicate");
+              return true;
+            },
+            () => {
+              calls++;
+            },
+          );
+        } catch {
+          // Asserted by the test above
+        }
+        set(n, 1);
+        expect(calls).toBe(0);
+      });
+    });
+
+    test("a later predicate throw reaches the writer", () => {
+      expect.assertions(1);
+      using _ = own(() => {
+        const n = signal(0);
         when(
           () => {
-            if (get(n) === 0) throw new Error("predicate");
-            return true;
+            if (get(n) === 1) throw new Error("predicate");
+            return get(n) === 2;
+          },
+          () => {},
+        );
+        expect(() => {
+          set(n, 1);
+        }).toThrow("predicate");
+      });
+    });
+
+    test("after a later predicate throw, the observer still waits on what it read", () => {
+      expect.assertions(1);
+      using _ = own(() => {
+        const n = signal(0);
+        let calls = 0;
+        when(
+          () => {
+            if (get(n) === 1) throw new Error("predicate");
+            return get(n) === 2;
           },
           () => {
             calls++;
           },
         );
-      } catch {
-        // Asserted by the test above
-      }
-      set(n, 1);
-      expect(calls).toBe(0);
-    });
-
-    test("a later predicate throw reaches the writer", () => {
-      expect.assertions(1);
-      const n = signal(0);
-      when(
-        () => {
-          if (get(n) === 1) throw new Error("predicate");
-          return get(n) === 2;
-        },
-        () => {},
-      );
-      expect(() => {
-        set(n, 1);
-      }).toThrow("predicate");
-    });
-
-    test("after a later predicate throw, the observer still waits on what it read", () => {
-      expect.assertions(1);
-      const n = signal(0);
-      let calls = 0;
-      when(
-        () => {
-          if (get(n) === 1) throw new Error("predicate");
-          return get(n) === 2;
-        },
-        () => {
-          calls++;
-        },
-      );
-      try {
-        set(n, 1);
-      } catch {
-        // Asserted by the test above
-      }
-      set(n, 2);
-      expect(calls).toBe(1);
+        try {
+          set(n, 1);
+        } catch {
+          // Asserted by the test above
+        }
+        set(n, 2);
+        expect(calls).toBe(1);
+      });
     });
 
     test("a computed's throw reaches the writer, and the observer still waits", () => {
       expect.assertions(2);
-      const n = signal(0);
-      const checked = computed(() => {
-        if (get(n) === 1) throw new Error("computed");
-        return get(n) === 2;
+      using _ = own(() => {
+        const n = signal(0);
+        const checked = computed(() => {
+          if (get(n) === 1) throw new Error("computed");
+          return get(n) === 2;
+        });
+        let calls = 0;
+        when(
+          () => get(checked),
+          () => {
+            calls++;
+          },
+        );
+        expect(() => {
+          set(n, 1);
+        }).toThrow("computed");
+        set(n, 2);
+        expect(calls).toBe(1);
       });
-      let calls = 0;
-      when(
-        () => get(checked),
-        () => {
-          calls++;
-        },
-      );
-      expect(() => {
-        set(n, 1);
-      }).toThrow("computed");
-      set(n, 2);
-      expect(calls).toBe(1);
     });
 
     test("an initially true fn's throw rethrows from when", () => {
       expect.assertions(1);
-      expect(() =>
-        when(
-          () => true,
-          () => {
-            throw new Error("fn");
-          },
-        ),
-      ).toThrow("fn");
+      using _ = own(() => {
+        expect(() =>
+          when(
+            () => true,
+            () => {
+              throw new Error("fn");
+            },
+          ),
+        ).toThrow("fn");
+      });
     });
 
     test("a later fn throw reaches the writer, and fn is not called again", () => {
       expect.assertions(2);
-      const ready = signal(false);
-      let calls = 0;
-      when(
-        () => get(ready),
-        () => {
-          calls++;
-          throw new Error("fn");
-        },
-      );
-      expect(() => {
+      using _ = own(() => {
+        const ready = signal(false);
+        let calls = 0;
+        when(
+          () => get(ready),
+          () => {
+            calls++;
+            throw new Error("fn");
+          },
+        );
+        expect(() => {
+          set(ready, true);
+        }).toThrow("fn");
+        set(ready, false);
         set(ready, true);
-      }).toThrow("fn");
-      set(ready, false);
-      set(ready, true);
-      expect(calls).toBe(1);
+        expect(calls).toBe(1);
+      });
     });
 
     test("a later fn throw does not stop the other effects the write runs", () => {
       expect.assertions(1);
-      const ready = signal(false);
-      const seen: boolean[] = [];
-      when(
-        () => get(ready),
-        () => {
-          throw new Error("fn");
-        },
-      );
-      effect(() => {
-        seen.push(get(ready));
+      using _ = own(() => {
+        const ready = signal(false);
+        const seen: boolean[] = [];
+        when(
+          () => get(ready),
+          () => {
+            throw new Error("fn");
+          },
+        );
+        effect(() => {
+          seen.push(get(ready));
+        });
+        try {
+          set(ready, true);
+        } catch {
+          // Asserted by the test above
+        }
+        expect(seen).toEqual([false, true]);
       });
-      try {
-        set(ready, true);
-      } catch {
-        // Asserted by the test above
-      }
-      expect(seen).toEqual([false, true]);
     });
   });
 
@@ -883,15 +950,18 @@ describe("when", () => {
       expect.assertions(1);
       const refs: WeakRef<object>[] = [];
       // One signal each: a stray conservative stack root (JSC) then keeps one pair, not all
-      const handles = Array.from({ length: 20 }, () => {
-        const ready = signal(false);
-        const predicate = (): boolean => get(ready);
-        const fn = (): void => {};
-        refs.push(new WeakRef(predicate), new WeakRef(fn));
-        const handle = when(predicate, fn);
-        set(ready, true);
-        return handle;
-      });
+      using root = own(() =>
+        Array.from({ length: 20 }, () => {
+          const ready = signal(false);
+          const predicate = (): boolean => get(ready);
+          const fn = (): void => {};
+          refs.push(new WeakRef(predicate), new WeakRef(fn));
+          const handle = when(predicate, fn);
+          set(ready, true);
+          return handle;
+        }),
+      );
+      const handles = root.r;
       await Bun.sleep(0); // a WeakRef keeps its target until the current job ends
       Bun.gc(true);
       // Reading `handles` keeps every handle alive until here

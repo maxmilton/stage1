@@ -1,6 +1,6 @@
 // when: a one-shot reactive condition, built on the full core (../signal.ts).
 //
-//   when(() => get(authenticated) && get(configLoaded), startApplication);
+//   scope(() => { when(() => get(authenticated) && get(configLoaded), startApplication); });
 //
 // An effect that disposes itself the first time its predicate holds, then calls `fn`: a terminal
 // condition, not a stream. Nothing of it runs after that (`effect(() => { if (p()) fn(); })` keeps
@@ -16,8 +16,7 @@
 //   do.
 // - Owner: `fn` runs as the code that called `when`. What it creates (an effect, scope, task, or
 //   `defer`) belongs to the owner `when` was called under, and `owner()` in `fn` is that owner;
-//   called where nothing owns, `when` makes a root scope for it (never disposed: what `fn` creates
-//   lives as top-level code's does; one more node per such call). The observer belongs to that
+//   an owner is required (development builds throw without one). The observer belongs to that
 //   owner too: disposing the owner, or the returned handle, before `predicate` holds cancels `fn`
 //   (an owner effect that one write re-runs disposes it before it would run: parent-first).
 // - The handle is the observer's: disposing it after `fn` ran does nothing. Kept, it keeps neither
@@ -32,25 +31,29 @@
 // (`scheduledEffect` for the observer) is not this function: it would observe at the scheduler's
 // boundaries instead of each flush's.
 
-import { dispose, type Effect, effect, owner, scope, within } from "../signal.ts";
-import { noop } from "../utils.ts";
+// oxlint-disable node/no-process-env
+
+import { report } from "../dev.ts";
+import { dispose, type Effect, effect, owner, within } from "../signal.ts";
 
 /**
  * Calls `fn` once, untracked and as its caller's code, the first time `predicate` returns true: at
  * once if it does already, else in the flush of the write that makes it true. Until then
  * `predicate` runs as an effect's body; that effect is disposed before `fn` runs. Returns that
- * effect: disposing it, or its owner, cancels `fn`.
+ * effect: disposing it, or its owner, cancels `fn`. Requires an effect, sub, or scope owner.
  */
 export const when = (predicate: () => boolean, fn: () => void): Effect => {
-  // `fn` runs under the caller's owner, which outlives the observer; with none, a root of its own
-  const caller = owner();
-  const target = caller === undefined ? scope(noop) : caller;
+  const target = owner();
+  if (process.env.NODE_ENV !== "production" && target === undefined) {
+    report("critical", "when outside an effect, sub, or scope");
+  }
   return effect(() => {
     if (predicate()) {
       // The running effect's own handle: a variable assigned from `effect()` is still unset while
       // its first run, or the flush after it, runs this
       dispose(owner() as Effect);
-      within(target, fn);
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- an owner is required
+      within(target!, fn);
     }
   });
 };

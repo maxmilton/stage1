@@ -20,6 +20,7 @@ import {
   effect,
   get,
   owner,
+  scheduledEffect,
   type Scope,
   scope,
   set,
@@ -6427,6 +6428,29 @@ describe("Quality: depth", () => {
 });
 
 describe("Quality: memory", () => {
+  test("a disposed scheduled effect's retained callback does not retain its last observed value", async () => {
+    expect.assertions(1);
+    const jobs: (() => void)[] = [];
+    const alive = await survivors(() => {
+      const source = signal<object>({ old: true });
+      const value = source.v;
+      const handle = scheduledEffect(
+        () => {
+          get(source);
+        },
+        (run) => {
+          jobs.push(run);
+        },
+      );
+      set(source, {});
+      dispose(handle);
+      return value;
+    });
+    // Keep the accepted callbacks alive through collection, then let them run.
+    for (const run of jobs) run();
+    expect(alive).toBeLessThan(10);
+  });
+
   test("a disposed computed is collectable while its source lives", async () => {
     expect.assertions(1);
     const source = signal(1);

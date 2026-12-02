@@ -85,9 +85,9 @@ const mutations: readonly Mutation[] = [
     succeeded = true;
   } finally {`,
         ),
-        `      trim(e, last);
+        `      if (!(e.f & F.S)) trim(e, last);
       if (e.f & F.M) repair(e);`,
-        `      trim(e, last);
+        `      if (!(e.f & F.S)) trim(e, last);
       if (!succeeded && (e.f & F.S) && e.d !== undefined) e.d.v = previousObservation;
       if (e.f & F.M) repair(e);`,
       ),
@@ -139,21 +139,6 @@ const mutations: readonly Mutation[] = [
     name: "skip reactive ancestor validation",
     witness: "OWN-parent",
     transform: (source) => replaceOnce(source, "  if (e.o !== undefined) e = climb(e);", ""),
-  },
-  {
-    name: "discard the previous cleanup when scheduler submission throws",
-    witness: "SCHED-reject-resources",
-    transform: (source) => replaceOnce(source, "  let fn: unknown = e.v;", "  let fn: unknown;"),
-  },
-  {
-    name: "leave later computed dependencies marked after scheduler rejection",
-    witness: "SCHED-reject-reachability",
-    transform: (source) =>
-      replaceOnce(
-        source,
-        "            repair(e);\n            throw error;",
-        "            throw error;",
-      ),
   },
 ];
 

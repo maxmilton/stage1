@@ -1,16 +1,15 @@
 // The scheduled runners' contract (src/signal.ts I10, src/lite/signal.ts I7): scheduledEffect and
 // scheduledSub run like effect and sub at creation and in the flush (lite: the pass) their
 // scheduler's callback starts; a change between those asks the scheduler once, and the callback
-// runs them only if a value they read still differs. scheduledSub's subs-only contract runs on
+// runs them only if an observation differs or was forced. scheduledSub's subs-only contract runs on
 // stage1 and stage1/lite; what needs a graph or owners (computed sources, tracking, ownership)
 // runs on stage1 alone. Most tests drive a manual scheduler; some run the default
 // (queueMicrotask). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun
 // test` (the dev checks groups skip).
-// SCHED-01 in docs/signal-semantics.md states the supported scheduler contract. Known limitation
-// targets use test.failing while the runtime differs; they are not current guarantees. Link identity
-// is an implementation check and collectability is a runtime-specific quality check.
+// SCHED-01 in docs/signal-semantics.md states the supported scheduler contract. Link identity is
+// an implementation check and collectability is a runtime-specific quality check.
 
-import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
 import {
@@ -821,137 +820,38 @@ describe("scheduledEffect writes and errors", () => {
     expect(seen).toEqual([0, 1]);
   });
 
-  test("a scheduler that throws: the write gets its error", () => {
-    expect.assertions(1);
-    const a = signal(0);
-    scheduledEffect(
-      () => {
-        get(a);
-      },
-      () => {
-        throw new Error("scheduler");
-      },
-    );
-    expect(() => {
-      set(a, 1);
-    }).toThrow("scheduler");
-  });
-
-  test("a scheduler that throws once: the next change asks again, and its callback runs it", () => {
-    expect.assertions(1);
-    const m = manual();
-    let fail = true;
-    const a = signal(0);
-    const seen: number[] = [];
-    scheduledEffect(
-      () => {
-        seen.push(get(a));
-      },
-      (run) => {
-        if (fail) throw new Error("scheduler");
-        m.schedule(run);
-      },
-    );
-    thrownBy(() => {
-      set(a, 1);
-    });
-    fail = false;
-    set(a, 2);
-    m.flush();
-    expect(seen).toEqual([0, 2]);
-  });
-
-  // Rejected submissions keep no job and preserve the last live run's resources and observations.
-  describe("rejected scheduler cleanup", () => {
-    let log: string[];
-    let beforeDispose: string[];
-    beforeEach(() => {
+  test.each([new Error("scheduler"), undefined, 42])(
+    "submission errors are diagnosed in development (%p)",
+    (cause) => {
+      expect.assertions(DEV ? 3 : 1);
       const a = signal(0);
-      log = [];
-      const error = new Error("scheduler");
       const handle = scheduledEffect(
         () => {
           get(a);
-          return () => {
-            log.push("cleanup");
-          };
         },
         () => {
-          throw error;
+          // oxlint-disable-next-line typescript/only-throw-error -- arbitrary submission payload
+          throw cause;
         },
       );
       try {
-        if (
-          thrownBy(() => {
-            set(a, 1);
-          }) !== error
-        )
-          throw new Error("missing scheduler rejection");
-        beforeDispose = [...log];
+        try {
+          set(a, 1);
+        } catch (error) {
+          if (DEV) {
+            const diagnostic = error as Error;
+            expect(diagnostic.message).toBe(
+              "stage1: a scheduler threw during submission; schedulers must not throw",
+            );
+            expect(Object.hasOwn(diagnostic, "cause")).toBe(true);
+            expect(diagnostic.cause).toBe(cause);
+          } else expect(error).toBe(cause);
+        }
       } finally {
         dispose(handle);
       }
-    });
-
-    test("[SCHED-01] rejected scheduling preserves the last cleanup", () => {
-      expect({ beforeDispose, afterDispose: log }).toEqual({
-        beforeDispose: [],
-        afterDispose: ["cleanup"],
-      });
-    });
-  });
-
-  describe("rejected scheduler computed dependency", () => {
-    let seen: number[][];
-    let beforeFlush: number[][];
-    let pending: number;
-    beforeEach(() => {
-      const m = manual();
-      const error = new Error("scheduler");
-      let reject = true;
-      const a = signal(0);
-      const b = signal(0);
-      const c = computed(() => get(b) * 2);
-      seen = [];
-      const handle = scheduledEffect(
-        () => {
-          seen.push([get(a), get(c)]);
-        },
-        (run) => {
-          if (reject) throw error; // reject before retaining the callback: SCHED-01
-          m.schedule(run);
-        },
-      );
-      try {
-        const rejected = thrownBy(() => {
-          batch(() => {
-            set(a, 1); // The live run observed this direct source before c.
-            set(b, 1);
-          });
-        });
-        if (rejected !== error) throw new Error("missing scheduler rejection");
-        reject = false;
-        set(b, 2); // only the later computed dependency changes
-        beforeFlush = [...seen];
-        ({ pending } = m);
-        m.flush();
-      } finally {
-        dispose(handle);
-        dispose(c);
-      }
-    });
-
-    test("[SCHED-01] a computed-only change requests again after rejection", () => {
-      expect({ beforeFlush, pending, afterFlush: seen }).toEqual({
-        beforeFlush: [[0, 0]],
-        pending: 1,
-        afterFlush: [
-          [0, 0],
-          [1, 4],
-        ],
-      });
-    });
-  });
+    },
+  );
 
   // Regression: links recorded a returned value and a thrown one alike
   test("a computed that flips between returning and throwing the same value asks, and runs it", () => {
@@ -1174,63 +1074,148 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     expect(lengths).toEqual([0, 1]);
   });
 
-  // LIMIT-03: the same sequence is a passing full-tier reference and an expected failure on lite.
-  describe.each([
+  test.each([
     ["trigger, replacement, restoration", true],
     ["replacement, restoration, trigger", false],
-  ] as const)("mixed writes: %s", (_sequence, triggerFirst) => {
-    let seen: number[];
-    let beforeFlush: number[];
-    let pending: number;
-    beforeEach(() => {
-      const m = manual();
-      const original = { value: 0 };
-      const replacement = { value: 2 };
-      const s = t.signal(original);
-      seen = [];
-      const handle = t.scheduledSub(
-        s,
-        (value) => {
-          seen.push(value.value);
-        },
-        m.schedule,
-      );
-      try {
-        if (triggerFirst) {
-          t.batch(() => {
-            original.value = 1;
-            t.trigger(s);
-            t.set(s, replacement);
-          });
-          t.set(s, original);
-        } else {
+  ] as const)("[SCHED-01] mixed writes %s preserve force", (_sequence, triggerFirst) => {
+    expect.assertions(1);
+    const m = manual();
+    const original = { value: 0 };
+    const replacement = { value: 2 };
+    const s = t.signal(original);
+    const seen: number[] = [];
+    const handle = t.scheduledSub(
+      s,
+      (value) => {
+        seen.push(value.value);
+      },
+      m.schedule,
+    );
+    try {
+      if (triggerFirst) {
+        t.batch(() => {
+          original.value = 1;
+          t.trigger(s);
           t.set(s, replacement);
-          t.batch(() => {
-            t.set(s, original);
-            original.value = 1;
-            t.trigger(s);
-          });
-        }
-        beforeFlush = [...seen];
-        ({ pending } = m);
-        m.flush();
-      } finally {
-        t.dispose(handle);
+        });
+        t.set(s, original);
+      } else {
+        t.set(s, replacement);
+        t.batch(() => {
+          t.set(s, original);
+          original.value = 1;
+          t.trigger(s);
+        });
+      }
+      const beforeFlush = [...seen];
+      const { pending } = m;
+      m.flush();
+      expect({ beforeFlush, pending, afterFlush: seen }).toEqual({
+        beforeFlush: [0],
+        pending: 1,
+        afterFlush: [0, 1],
+      });
+    } finally {
+      t.dispose(handle);
+    }
+  });
+
+  test("[SCHED-01] a mixed trigger in another subscription survives restoration", () => {
+    expect.assertions(1);
+    const m = manual();
+    const original = { value: 0 };
+    const s = t.signal(original);
+    const action = t.signal(false);
+    const seen: number[] = [];
+    const handle = t.scheduledSub(
+      s,
+      (v) => {
+        seen.push(v.value);
+      },
+      m.schedule,
+    );
+    const writer = t.sub(action, (v) => {
+      if (v) {
+        original.value = 1;
+        t.trigger(s);
+        t.set(s, { value: 2 });
       }
     });
+    try {
+      t.set(action, true);
+      t.set(s, original);
+      m.flush();
+      expect(seen).toEqual([0, 1]);
+    } finally {
+      t.dispose(writer);
+      t.dispose(handle);
+    }
+  });
 
-    (t === LITE ? test.failing : test)(
-      t === LITE
-        ? "Known limitation [LIMIT-03]: a mixed trigger survives replacement and restoration"
-        : "[SCHED-01] a mixed trigger survives replacement and restoration",
+  test("[VAL-01] a scheduled sub created after a trigger does not inherit force", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal({ value: 0 });
+    const original = s.v;
+    let olderCalls = 0;
+    let calls = 0;
+    const older = t.scheduledSub(
+      s,
       () => {
-        expect({ beforeFlush, pending, afterFlush: seen }).toEqual({
-          beforeFlush: [0],
-          pending: 1,
-          afterFlush: [0, 1],
-        });
+        olderCalls++;
       },
+      m.schedule,
     );
+    let handle: unknown;
+    try {
+      t.batch(() => {
+        t.trigger(s);
+        handle = t.scheduledSub(
+          s,
+          () => {
+            calls++;
+          },
+          m.schedule,
+        );
+      });
+      t.set(s, { value: 1 });
+      t.set(s, original);
+      m.flush();
+      expect([olderCalls, calls]).toEqual([2, 1]);
+    } finally {
+      if (handle !== undefined) t.dispose(handle);
+      t.dispose(older);
+    }
+  });
+
+  test("[SCHED-01] a live self-trigger is consumed by the follow-up live call", () => {
+    expect.assertions(1);
+    const m = manual();
+    const original = { value: 0 };
+    const s = t.signal(original);
+    const seen: number[] = [];
+    const h = t.scheduledSub(
+      s,
+      (v) => {
+        seen.push(v.value);
+        if (v.value === 1) {
+          original.value = 2;
+          t.trigger(s);
+        }
+      },
+      m.schedule,
+    );
+    try {
+      original.value = 1;
+      t.trigger(s);
+      m.flush();
+      t.set(s, { value: 3 });
+      t.set(s, original);
+      m.flush();
+      expect(seen).toEqual([0, 1, 2]);
+    } finally {
+      t.dispose(h);
+    }
   });
 
   test("disposed while a callback is pending: the callback calls nothing", () => {
@@ -1353,45 +1338,37 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     expect([before, seen]).toEqual([[0], [0, 2]]);
   });
 
-  test("a scheduler that throws: the write gets its error", () => {
-    expect.assertions(1);
-    const s = t.signal(0);
-    t.scheduledSub(
-      s,
-      () => {},
-      () => {
-        throw new Error("scheduler");
-      },
-    );
-    expect(() => {
-      t.set(s, 1);
-    }).toThrow("scheduler");
-  });
-
-  test("a scheduler that throws once: the next change asks again", () => {
-    expect.assertions(1);
-    const m = manual();
-    let fail = true;
-    const s = t.signal(0);
-    const seen: number[] = [];
-    t.scheduledSub(
-      s,
-      (value) => {
-        seen.push(value);
-      },
-      (run) => {
-        if (fail) throw new Error("scheduler");
-        m.schedule(run);
-      },
-    );
-    thrownBy(() => {
-      t.set(s, 1);
-    });
-    fail = false;
-    t.set(s, 2);
-    m.flush();
-    expect(seen).toEqual([0, 2]);
-  });
+  test.each([new Error("scheduler"), undefined, 42])(
+    "submission errors are diagnosed in development (%p)",
+    (cause) => {
+      expect.assertions(DEV ? 3 : 1);
+      const source = t.signal(0);
+      const handle = t.scheduledSub(
+        source,
+        () => {},
+        () => {
+          // oxlint-disable-next-line typescript/only-throw-error -- arbitrary submission payload
+          throw cause;
+        },
+      );
+      try {
+        try {
+          t.set(source, 1);
+        } catch (error) {
+          if (DEV) {
+            const diagnostic = error as Error;
+            expect(diagnostic.message).toBe(
+              "stage1: a scheduler threw during submission; schedulers must not throw",
+            );
+            expect(Object.hasOwn(diagnostic, "cause")).toBe(true);
+            expect(diagnostic.cause).toBe(cause);
+          } else expect(error).toBe(cause);
+        }
+      } finally {
+        t.dispose(handle);
+      }
+    },
+  );
 
   test("by default, it calls fn in a microtask", async () => {
     expect.assertions(2);
@@ -1446,9 +1423,10 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
           run();
         },
       );
-      expect(() => {
+      const error = thrownBy(() => {
         t.set(s, 1);
-      }).toThrow(/^stage1: a scheduler called back inside/u);
+      }) as Error;
+      expect((error.cause as Error).message).toMatch(/^stage1: a scheduler called back inside/u);
     });
 
     test("the other tier's signal throws", () => {
@@ -1470,6 +1448,22 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
         });
       }).toThrow(/^stage1: a scheduler called back inside/u);
     });
+  });
+});
+
+describe("scheduledSub on stage1/lite only", () => {
+  test("a disposed first scheduled sub's callback is collectable while the source lives", async () => {
+    expect.assertions(1);
+    const sources: lite.Signal<number>[] = [];
+    const alive = await survivors(() => {
+      const s = lite.signal(0);
+      sources.push(s);
+      const fn = (): void => {};
+      lite.dispose(lite.scheduledSub(s, fn));
+      return fn;
+    });
+    for (const s of sources) lite.set(s, 1);
+    expect(alive).toBeLessThan(10);
   });
 });
 
@@ -1617,9 +1611,13 @@ describe.if(DEV)("scheduledEffect dev checks", () => {
         run();
       },
     );
-    expect(() => {
-      set(a, 1);
-    }).toThrow("stage1: a scheduler called back inside a batch, run, or computed");
+    expect(
+      thrownBy(() => {
+        set(a, 1);
+      }),
+    ).toMatchObject({
+      cause: { message: "stage1: a scheduler called back inside a batch, run, or computed" },
+    });
   });
 
   test("a callback inside a batch throws", () => {

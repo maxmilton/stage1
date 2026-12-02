@@ -63,6 +63,7 @@ set(items, [
 - `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the node for each surviving key. The full tier minimizes DOM moves. Both lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
 - The sub is the handle: dispose it, or its owner, to stop following the signal. The rows stay in the DOM.
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
+- A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
 - The lite tiers have no owners: a sub lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1` or `stage1/lite` sub runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
 - Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` a signal with no sub to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
 
@@ -333,9 +334,9 @@ scheduledSub(items, rows, requestAnimationFrame); // reconcile the latest pendin
 - In the flush its callback starts (and at its first run) it is an effect or a sub: a write that reaches it there, from an effect its run wrote to, runs it again in that flush, so it settles before the callback returns. Its own writes are as `effect`'s (no run again) and `sub`'s (`fn` again after it returns, until the value is stable), and writes in a scheduled sub's `fn` are batched. `owner()` in `fn` is its handle.
 - A write that reaches it while its run is pending still costs a validation and a check (a run that calls no `fn`): the saving is the work `fn` does not do. For a value written far more often than it is shown, keep it outside signals (a buffer, or a loop of your own) and publish it once per frame.
 - Each accepted scheduler request must call back at most once, later, from a microtask, frame or timer: outside every batch, run and computed (development checks catch a call before the scheduler returns, or inside a batch). Submission must perform no reactive work. Callback identity can be reused: repeating an old request's callback after another request is unsupported. Values passed to the callback and the scheduler's return value are ignored.
-- A rejected request must throw before retaining its callback. Other eligible work drains before an error reaches the delivery boundary. In full, rejection preserves the runner's observations, outstanding direct force and owned resources/cleanup. A later eligible invalidation can request again, including later in the same flush; rejection alone does not retry. See [SCHED-01](docs/signal-semantics.md#sched-01).
+- Scheduler submission must not throw. Development builds diagnose a thrown submission with its cause; production does not recover, and subsequent delivery is unsupported. A custom scheduler may fall back to another asynchronous queue only if its failed attempt did not retain the callback. Do not confuse submission errors with later live callback errors. See [SCHED-01](docs/signal-semantics.md#sched-01).
 - To run many in one microtask or frame, pass a scheduler of your own that queues callbacks and drains them there: each scheduled effect asks once per pending run, so a plain array will do. `task` stays as it is: read it in a scheduled effect.
-- `stage1/lite`'s `scheduledSub` keeps these timings, with its sub's rules: its call runs in a pass (writes `fn` makes are delivered after it returns), and it owns nothing. A trigger normally forces delivery, but mixing a trigger and a set in the same held period can lose that notification: a [known full/lite difference](docs/signal-design.md#known-limitations-and-proposed-changes). Inside a callback or batch, a development build throws for the scheduler's call.
+- `stage1/lite`'s `scheduledSub` keeps these timings, with its sub's rules: its call runs in a pass (writes `fn` makes are delivered after it returns), and it owns nothing. A trigger forces delivery even when ordinary writes replace and restore the value. Inside a callback or batch, a development build throws for the scheduler's call.
 - `stage1/ultralite` has no scheduled sub, as it holds no module state: coalesce in its one sub, and cancel the frame when you dispose it.
 
 ```ts
@@ -521,22 +522,24 @@ The cost: nothing outside a transaction (it uses `.v`, `set` and `batch` only, a
 `when(predicate, fn)` calls `fn` once, the first time `predicate` returns true, and then stops observing: a terminal condition (ready, connected, closed, done), not a stream.
 
 ```ts
-import { get, signal, when } from "stage1";
+import { get, scope, signal, when } from "stage1";
 
 const authenticated = signal(false);
 const configLoaded = signal(false);
 
-when(() => get(authenticated) && get(configLoaded), startApplication);
+const app = scope(() => {
+  when(() => get(authenticated) && get(configLoaded), startApplication);
+});
 ```
 
 - **Now or later**: `predicate` runs before `when` returns, so a condition that already holds calls `fn` then. Otherwise `predicate` runs as an effect's body: its reads are tracked, short circuits included, and each write that changes one runs it again. It sees what each flush sees, not each write: `set(ready, true); set(ready, false)` in a batch calls nothing.
 - **Once**: the observer is disposed before `fn` runs, so nothing `fn` writes runs `predicate` again, and later writes cost nothing. `fn` is untracked; its writes reach their readers after it returns. An effect that tests the condition instead (`effect(() => { if (get(ready)) init(); })`) keeps observing, and calls `init` again whenever a read changes while the condition holds.
-- **Owner**: `fn` runs as the code that called `when`: what it creates (effects, scopes, a `task`, a `defer`) belongs to that code's owner, as if created there. Called where nothing owns, `fn`'s creations are roots, as top-level code's are (`when` makes a root scope for them: one more node per such call, 48–128 B by engine).
+- **Owner**: `fn` runs as the code that called `when`: what it creates (effects, scopes, a `task`, a `defer`) belongs to that code's owner, as if created there. An owner is required: call `when` in an effect, sub, scope, or `within`. Development builds throw at registration without one; production does not check.
 - **Cancel**: `when` returns the observer. Dispose it, or the owner `when` was called under, before the condition holds and `fn` is never called. Disposing it after `fn` ran does nothing.
 - **Errors** reach the caller as an effect body's do: from `when` itself, or from the write that ran `predicate`. A throwing `predicate` keeps waiting on what it read before the throw; a throwing `fn` is not called again.
 - **`predicate` is pure**: it reads, and writes, disposes and creates nothing (nothing checks this); it returns a boolean, not a promise.
 
-To await a condition, wrap it: the promise settles once, and a `defer` rejects it if the caller's owner is disposed first. Call it under an owner: where nothing owns, the promise never rejects (development builds warn of the `defer`). Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return a plain value until it holds (see `task` below).
+To await a condition, wrap it: the promise settles once, and a `defer` rejects it if the caller's owner is disposed first. Call it under an owner. Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return a plain value until it holds (see `task` below).
 
 ```ts
 import { defer, when } from "stage1";
@@ -550,7 +553,7 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
   });
 ```
 
-`when` adds about 100 B brotli to an app that already uses effects (less where it uses `scope` and `within` too); an app that does not import it ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
+An app that does not import `when` ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
 
 The lite tiers track nothing: one signal's condition is a sub that disposes itself, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported).
 

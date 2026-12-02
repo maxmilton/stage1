@@ -745,30 +745,34 @@ describe.each(TIERS)("on %s", (tier, w) => {
       } else expect(caught.message).toBe("create failed");
     });
 
-    test("a throwing create in the first build puts a connected parent back", () => {
-      expect.assertions(2);
-      const host = document.createElement("div");
-      const parent = document.createElement("ul");
-      host.append("before", parent, "after");
-      document.body.append(host);
-      try {
-        const rendered = render(
-          [],
-          (item) => {
-            if (item.id === "bad") throw new Error("create failed");
-            return createItemNode(item);
-          },
-          undefined,
-          parent,
-        );
-        expect(() => {
-          rendered.set([ITEMS[0], { id: "bad", label: "" }]);
-        }).toThrow();
-        expect(host.childNodes[1]).toBe(parent);
-      } finally {
-        host.remove();
-      }
-    });
+    test.if(DEV || tier !== "stage1").each([false, true])(
+      "a throwing create in a rebuild puts a connected parent back (replacement: %p)",
+      (replacement) => {
+        expect.assertions(2);
+        const host = document.createElement("div");
+        const parent = document.createElement("ul");
+        host.append("before", parent, "after");
+        document.body.append(host);
+        try {
+          const rendered = render(
+            [],
+            (item) => {
+              if (item.id === "bad") throw new Error("create failed");
+              return createItemNode(item);
+            },
+            undefined,
+            parent,
+          );
+          if (replacement) rendered.set([{ id: "previous", label: "" }]);
+          expect(() => {
+            rendered.set([ITEMS[0], { id: "bad", label: "" }]);
+          }).toThrow();
+          expect(host.childNodes[1]).toBe(parent);
+        } finally {
+          host.remove();
+        }
+      },
+    );
 
     test.if(w.reentry === "after")(
       "an update that writes the items leaves the rows matching them",
