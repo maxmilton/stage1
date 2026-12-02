@@ -12,14 +12,13 @@
 // Rounds and the reach of `*` count the judged arms only (information arms still count in the walls
 // and the budget); an engine with no A/A record has no σ ("?"), never a borrowed one.
 //   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:2%|case:5%[@p75]] [--budget=20m]
-
 // Records come from JSON, so lookups the types call total can miss
 // oxlint-disable node/no-sync typescript/no-unnecessary-condition no-continue oxclippy/similar-names
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { RECORDS } from "./config.ts";
+import { MAX_BUDGET_S, RECORDS } from "./config.ts";
 import { ENGINES, pageFamily } from "./engines.ts";
-import type { RunRecord } from "./record.ts";
+import { aggregateCases, inAggregate, isHeap, type RunRecord } from "./record.ts";
 import { masked } from "./report.ts";
 import {
   capOf,
@@ -35,7 +34,7 @@ import {
   paired,
   rulePower,
 } from "./stats.ts";
-import { variantOf } from "./suite.ts";
+import { type ColumnSources, variantOf } from "./suite.ts";
 
 /** Older records' engine names a new engine borrows walls and σ from. */
 const ALIASES: Record<string, string[]> = {
@@ -127,7 +126,7 @@ export const smokeEstimate = (
   if (groups === undefined) return undefined;
   let extraMs = 0;
   for (const [kase, { columns }] of Object.entries(run.results[engine] ?? {})) {
-    const samples = kase.startsWith("mem")
+    const samples = isHeap(run, kase)
       ? []
       : (columns[column]?.rounds.flatMap((each) => each ?? []) ?? []);
     if (samples.length > 0) extraMs += SMOKE_TO_FULL * median(samples);
@@ -142,41 +141,63 @@ export interface Wall {
 }
 
 /** The wall of `variant` on engine `name` in one record (smoke: its estimate), if it ran there. */
-const wallIn = ({ file, run }: Loaded, name: string, variant: string): Wall | undefined => {
+const wallIn = (
+  { file, run }: Loaded,
+  name: string,
+  variant: string,
+  root?: string,
+  exact = false,
+): Wall | undefined => {
   const column = run.columns.find(
-    (each) => variantOf(each) === variant && run.wall[name]?.[each] !== undefined,
+    (each) =>
+      (run.columnSources?.[each]?.variant ?? variantOf(each)) === variant
+      && (!exact || (run.columnSources?.[each]?.root ?? run.root) === root)
+      && run.wall[name]?.[each] !== undefined,
   );
   if (column === undefined) return undefined;
   const seconds = run.smoke
     ? smokeEstimate(run, name, column)
     : sum(Object.values(run.wall[name][column])) / run.rounds / 1000;
-  return seconds === undefined ? undefined : { seconds, from: short(file) };
+  return seconds === undefined
+    ? undefined
+    : {
+        seconds,
+        from: short(file),
+        ...(root !== undefined
+          && (run.columnSources?.[column]?.root ?? run.root) !== root && {
+            note: `root ${run.columnSources?.[column]?.root ?? run.root ?? "unknown"}`,
+          }),
+      };
 };
 
 /**
  * s per round of `variant` on `engine` (or an alias), from the newest record in this order: the
  * same --cases before any other (other cases are another workload: full-suite walls planned a
  * two-case run 3.6–9× too long per engine), then measured full-size walls before smoke estimates,
- * then the engine before its aliases.
+ * within a case selection prefer the requested root, then the engine before its aliases.
  */
 const directWall = (
   runs: Loaded[],
   engine: string,
   variant: string,
   cases: string,
+  root?: string,
 ): Wall | undefined => {
   const names = [engine, ...(ALIASES[engine] ?? [])];
   const tiers = [true, false].flatMap((same) =>
-    [false, true].flatMap((smoke) => names.map((name) => ({ same, smoke, name }))),
+    (root === undefined ? [false] : [true, false]).flatMap((exact) =>
+      [false, true].flatMap((smoke) => names.map((name) => ({ same, exact, smoke, name }))),
+    ),
   );
-  for (const { same, smoke, name } of tiers) {
+  for (const { same, exact, smoke, name } of tiers) {
     for (const loaded of runs) {
       const wall =
         loaded.run.smoke === smoke && (loaded.run.cases === cases) === same
-          ? wallIn(loaded, name, variant)
+          ? wallIn(loaded, name, variant, root, exact)
           : undefined;
       if (wall !== undefined) {
         const notes = [
+          ...(wall.note ? [wall.note] : []),
           ...(name === engine ? [] : [`via ${name}`]),
           ...(smoke ? ["est."] : []),
           ...(same ? [] : [`cases /${loaded.run.cases}/`]),
@@ -192,14 +213,15 @@ export const wallOf = (
   runs: Loaded[],
   engines: string[],
   engine: string,
-  variant: string,
+  source: { variant: string; root?: string },
   cases: string,
 ): Wall | undefined => {
-  const direct = directWall(runs, engine, variant, cases);
+  const { variant, root } = source;
+  const direct = directWall(runs, engine, variant, cases, root);
   if (direct !== undefined) return direct;
   let slowest: Wall | undefined;
   for (const other of engines) {
-    const wall = other === engine ? undefined : directWall(runs, other, variant, cases);
+    const wall = other === engine ? undefined : directWall(runs, other, variant, cases, root);
     if (wall !== undefined && (slowest === undefined || wall.seconds > slowest.seconds))
       slowest = wall;
   }
@@ -211,12 +233,12 @@ export const wallOf = (
   );
 };
 
-/** The A/A twin's comparisons to the base over an engine's timed cases (not mem, not cold). */
+/** The A/A twin's comparisons to the base over an engine's aggregate cases. */
 const aaPairs = (run: RunRecord, engine: string, base: string, aa: string): Paired[] =>
   Object.entries(run.results[engine]).flatMap(([kase, { columns }]) => {
     const left = columns[base];
     const right = columns[aa];
-    if (kase.startsWith("mem") || kase.startsWith("cold") || !left || !right) return [];
+    if (!inAggregate(run, kase) || !left || !right || left.ops !== right.ops) return [];
     const compared = paired(left.rounds, right.rounds);
     return compared === undefined ? [] : [compared];
   });
@@ -228,7 +250,12 @@ const aaPairs = (run: RunRecord, engine: string, base: string, aa: string): Pair
  * set every full-suite plan after it), marked. Never an older version's block run's: its rounds mix
  * treatments and a warm-up (its walls still count: the treatments run at the same speed).
  */
-export const sigmaOf = (runs: Loaded[], engine: string, cases: string): Sigma | undefined => {
+export const sigmaOf = (
+  runs: Loaded[],
+  engine: string,
+  cases: string,
+  kind: Target["kind"] = "geo",
+): Sigma | undefined => {
   const tiers = [true, false].flatMap((same) =>
     [engine, ...(ALIASES[engine] ?? [])].map((name) => ({ same, name })),
   );
@@ -245,8 +272,11 @@ export const sigmaOf = (runs: Loaded[], engine: string, cases: string): Sigma | 
         || aa === undefined
       )
         continue;
-      const noise = noiseOf(aaPairs(masked(run), name, base, aa));
-      if (noise !== undefined) {
+      const noise = noiseOf(
+        aaPairs(masked(run), name, base, aa),
+        aggregateCases(run, name, base, aa).length,
+      );
+      if (noise !== undefined && (kind === "case" || Number.isFinite(noise.geo))) {
         return {
           geo: noise.geo,
           caseMed: noise.caseMed,
@@ -290,7 +320,12 @@ export interface Target {
 }
 export const parseTarget = (text: string): Target => {
   const groups = /^(?<kind>geo|case):(?<effect>[\d.]+)%(?<p75>@p75)?$/u.exec(text)?.groups;
-  if (groups === undefined) throw new Error(`--target=${text}: geo:<d>% or case:<d>%[@p75]`);
+  if (
+    groups === undefined
+    || !(Number(groups["effect"]) > 0)
+    || !Number.isFinite(Number(groups["effect"]))
+  )
+    throw new Error(`--target=${text}: geo:<d>% or case:<d>%[@p75]`);
   return {
     kind: groups["kind"] as Target["kind"],
     effect: Number(groups["effect"]) / 100,
@@ -301,6 +336,7 @@ export const parseTarget = (text: string): Target => {
 export interface PlanInput {
   runs: Loaded[];
   columns: string[];
+  sources?: ColumnSources;
   engines: string[];
   cases: string;
   /** Groups that run (bundles = columns × groups) and page engines (browser launches). */
@@ -329,6 +365,7 @@ export const estimate = ({
   cases,
   groups,
   pageEngines,
+  sources,
 }: PlanInput): Estimate => {
   const lines: string[] = [];
   const missing: string[] = [];
@@ -337,7 +374,13 @@ export const estimate = ({
   for (const column of columns) {
     const cells: string[] = [];
     for (const engine of engines) {
-      const wall = wallOf(runs, engines, engine, variantOf(column), cases);
+      const wall = wallOf(
+        runs,
+        engines,
+        engine,
+        sources?.[column] ?? { variant: variantOf(column) },
+        cases,
+      );
       if (wall === undefined) missing.push(`${engine} ${column}`);
       else roundS += wall.seconds;
       rough ||= wall?.note !== undefined;
@@ -364,7 +407,7 @@ const sigmaValue = (sigma: Sigma, target: Target): number => {
 const sigmaText = (engine: string, sigma: Sigma | undefined): string =>
   sigma === undefined
     ? `${engine} ?`
-    : `${engine} geo ${(sigma.geo * 100).toFixed(1)}% case robust ${(sigma.caseMed * 100).toFixed(1)}/${(sigma.caseP75 * 100).toFixed(1)}% (${sigma.from})`;
+    : `${engine} geo ${Number.isFinite(sigma.geo) ? `${(sigma.geo * 100).toFixed(1)}%` : "?"} case robust ${(sigma.caseMed * 100).toFixed(1)}/${(sigma.caseP75 * 100).toFixed(1)}% (${sigma.from})`;
 
 /**
  * Smaller engine sets for a budget too short for every listed one: each proper subset of the judged
@@ -377,7 +420,9 @@ export const subsetLines = (input: PlanInput, target: Target, budgetS: number): 
   const judged = input.engines.filter((engine) => ENGINES[engine]?.role === "judged");
   const pool = judged.length > 0 ? judged : input.engines;
   const floor = target.kind === "geo" ? FLOOR_GEOMEAN : FLOOR_CASE;
-  const sigmas = new Map(pool.map((engine) => [engine, sigmaOf(input.runs, engine, input.cases)]));
+  const sigmas = new Map(
+    pool.map((engine) => [engine, sigmaOf(input.runs, engine, input.cases, target.kind)]),
+  );
   const subsets: string[][] = [[]];
   for (const engine of pool) subsets.push(...subsets.map((set) => [...set, engine]));
   const proper = subsets.filter((set) => set.length > 0 && set.length < input.engines.length);
@@ -467,8 +512,27 @@ const reachLines = ({ input, target, budgetS, sigmas, rounds, fit }: Reach): str
   ];
 };
 
-/** The `plan` command's text. */
-export const planText = (input: PlanInput, target: Target, budgetS: number): string => {
+/** Planned rounds, or the reason a confirmation command cannot be recommended. */
+const recommend = (
+  budgetS: number,
+  missing: string[],
+  unknown: string[],
+  rounds: number | undefined,
+  fit: number | undefined,
+): number | string => {
+  if (budgetS > MAX_BUDGET_S) return `the run budget exceeds the ${MAX_BUDGET_S / 60}-minute limit`;
+  if (fit === undefined) return `missing timings for ${missing.join(", ")}; run smoke first`;
+  if (unknown.length > 0) return `missing A/A noise estimates for ${unknown.join(", ")}`;
+  if (rounds === undefined) return `the target is unreachable within ${MAX_PLAN_ROUNDS} rounds`;
+  if (rounds > fit) return `the target needs ${rounds} rounds and the budget fits ${fit}`;
+  return rounds;
+};
+
+export const plan = (
+  input: PlanInput,
+  target: Target,
+  budgetS: number,
+): { text: string; recommendation: number | string } => {
   const { roundS, setupS, lines, missing } = estimate(input);
   const out = [`walls per round, s (${input.engines.join(" / ")}):`, ...lines];
   if (missing.length > 0)
@@ -477,7 +541,7 @@ export const planText = (input: PlanInput, target: Target, budgetS: number): str
     `per round ≈ ${roundS.toFixed(1)} s (with ${ROUND_OVERHEAD_S} s for the quiet check and record write), setup ≈ ${setupS.toFixed(0)} s`,
   );
   const listed = input.engines.map(
-    (engine) => [engine, sigmaOf(input.runs, engine, input.cases)] as const,
+    (engine) => [engine, sigmaOf(input.runs, engine, input.cases, target.kind)] as const,
   );
   out.push(`σ (A/A): ${listed.map(([engine, sigma]) => sigmaText(engine, sigma)).join("; ")}`);
   // The judged arms decide the rounds (every listed arm when none is judged)
@@ -529,5 +593,11 @@ export const planText = (input: PlanInput, target: Target, budgetS: number): str
     `rounds where * catches ${what} 80% of the time (stats.ts rulePower at the ${target.kind === "geo" ? "geomean's σ" : "robust case σ"}, as below and in the report's resolving power): ${per} -> ${total} ${time}`,
     ...reachLines({ input, target, budgetS, sigmas, rounds, fit }),
   );
-  return out.join("\n");
+  return {
+    text: out.join("\n"),
+    recommendation: recommend(budgetS, missing, unknown, rounds, fit),
+  };
 };
+
+export const planText = (input: PlanInput, target: Target, budgetS: number): string =>
+  plan(input, target, budgetS).text;

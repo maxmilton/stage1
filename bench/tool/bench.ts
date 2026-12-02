@@ -1,33 +1,13 @@
-// stage1's bench tool (bench/README.md): one CLI over suites/<name>/suite.ts.
-//   bun bench/tool/bench.ts run <suite> [column…] --mode=smoke|screen|confirm [--engines=…]
-//       [--cases=<regex>] [--rounds=N] [--budget=20m] [--minify=terser|swc|bun] [--timeout=300]
-//       [--no-aa] [--name=<run>] [--keep] [--root=<stage1 tree>] [--mem=6G] [--weight=N] [--pin=<cpus>]
-//       [--seed=N]   (the column shuffle's, from a record's `seed`: repeats its order)
-//       [--no-prelude]   (bundles without the suite's app-state prelude)
-//       [--perf]   (hosts' clock, energy per round)
-//       [--capped]   (a frequency cap or boost off, declared)
-//   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:2%|case:5%[@p75]]
-//       [--budget=20m] [--from=<record or dir>…] [--no-aa]   (plans the A/A twin `run` adds)
-//   bun bench/tool/bench.ts report <run.json> [--base=<column>] [--pick=create:create4,…] [--cases]
-//   bun bench/tool/bench.ts compare <new.json> <old.json> [--engines=chrome:chromium,bun,…]
-//       cells and ratios of two records (new:old engine pairs; default the engines both ran)
-//   bun bench/tool/bench.ts size <suite> [variant…] [--json=<file>] [--root=<stage1 tree>]
-//   bun bench/tool/bench.ts engines [engine…] [--recheck]   version gate (cached checks; --recheck
-//       runs them again), timed gates, scheduling; chrome-turbofan = chrome, node-turbofan = node
-//   bun bench/tool/bench.ts env [--json]
-//   bun bench/tool/bench.ts diag <suite> <column> --case=<name> --engine=<arm>
-//       [--what=tier,deopt,inline,ic,maps,optcode,jsc,profile,perf] [--fn=<regex>] [--cases=<regex>]
-//       [--minify=…] [--root=…] [--no-prelude] [--keep] [--name=…] [--timeout=300]
-//       JIT diagnostics in passes of their own: defaults V8 tier,deopt,inline,ic; bun jsc
-// run, size, engines and diag take the shared lock (lock.ts) and re-execute themselves under it.
+// Stage1 benchmark CLI. See bench/README.md for the measurement walkthrough.
 
 // A CLI: it exits with its command's code; engine checks run one at a time
 // oxlint-disable no-console node/no-top-level-await node/no-sync unicorn/no-process-exit no-await-in-loop
 // oxlint-disable oxclippy/similar-names
 
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { MINIFY, type Minify } from "./bundle.ts";
 import { verify } from "./checks.ts";
+import { commands } from "./commands.ts";
 import { compare } from "./compare.ts";
 import {
   ACCOUNTING,
@@ -35,9 +15,13 @@ import {
   BUSY_MAX,
   BY_TREE,
   IDLE_WAIT_S,
+  INFRA,
   KILL_AFTER_S,
   MAX_BUDGET_S,
   PROCESS_TIMEOUT_S,
+  RECORDS,
+  SCRATCH,
+  TREE,
 } from "./config.ts";
 import { DEFAULT_WHAT, diag, diagUnsupported, type What, WHATS } from "./diag.ts";
 import {
@@ -48,7 +32,7 @@ import {
   launchTimed,
   pageFamily,
 } from "./engines.ts";
-import { env, envLine } from "./env.ts";
+import { columnProvenance, env, envLine } from "./env.ts";
 import { stopPageServer, sweep } from "./hosts/browsers.ts";
 import {
   describeIdle,
@@ -60,98 +44,124 @@ import {
   underLock,
   waitQuiet,
 } from "./lock.ts";
-import { loadRecords, parseTarget, planText, suiteRecords } from "./plan.ts";
+import { outputName } from "./output.ts";
+import { loadRecords, parseTarget, plan, suiteRecords } from "./plan.ts";
 import type { Mode, RunRecord } from "./record.ts";
 import { analyse, checkLine, render } from "./report.ts";
 import { run } from "./run.ts";
 import { size } from "./size.ts";
 import { MIN_ROUNDS } from "./stats.ts";
-import { loadSuite, type Suite, variantOf } from "./suite.ts";
+import {
+  type ColumnSources,
+  loadSuite,
+  parseColumns,
+  selectedCases,
+  type Suite,
+  variantOf,
+} from "./suite.ts";
 import { subreaper } from "./tree.ts";
 
-const USAGE = readFileSync(import.meta.path, "utf8")
-  .split("\n")
-  .filter((line) => line.startsWith("//   "))
-  .map((line) => line.slice(3))
-  .join("\n");
+function selectionText(groups: Readonly<Record<string, readonly string[]>>): string {
+  return Object.entries(groups)
+    .map(([group, names]) => `${group}: ${names.join(" ")}`)
+    .join("\n");
+}
 
 const [command = "", ...args] = Bun.argv.slice(2);
-const KNOWN: Record<string, string[]> = {
-  run: [
-    "mode",
-    "engines",
-    "cases",
-    "rounds",
-    "budget",
-    "minify",
-    "timeout",
-    "no-aa",
-    "name",
-    "keep",
-    "root",
-    "mem",
-    "weight",
-    "pin",
-    "seed",
-    "no-prelude",
-    "perf",
-    "capped",
-  ],
-  plan: ["engines", "cases", "target", "budget", "from", "no-aa"],
-  report: ["base", "pick", "cases"],
-  compare: ["engines"],
-  size: ["json", "root"],
-  engines: ["recheck"],
-  env: ["json"],
-  diag: [
-    "case",
-    "engine",
-    "what",
-    "fn",
-    "cases",
-    "minify",
-    "root",
-    "no-prelude",
-    "keep",
-    "name",
-    "timeout",
-  ],
-};
 const fail = (message: string): never => {
-  console.error(`${message}\n\n${USAGE}`);
+  console.error(message);
   process.exit(2);
 };
-const known = Object.hasOwn(KNOWN, command)
-  ? KNOWN[command]
-  : fail(command === "" ? "No command" : `Unknown command ${command}`);
-for (const arg of args)
-  if (arg.startsWith("--") && !known.includes(arg.slice(2).split("=")[0]))
-    fail(`Unknown option ${arg} for ${command}`);
+if (command === "" || command === "--help") {
+  console.log("Usage: bun run bench <command> [arguments]\n");
+  for (const [name, { purpose }] of Object.entries(commands))
+    console.log(`  ${name.padEnd(8)} ${purpose}`);
+  console.log("\nUse <command> --help for options and an example.");
+  process.exit(0);
+}
+const spec = Object.hasOwn(commands, command)
+  ? commands[command]
+  : fail(`Unknown command ${command}`);
+const options = spec.options.split(" ");
+if (args.includes("--help")) {
+  console.log(
+    [
+      spec.purpose,
+      `Usage: bun run bench ${command} ${spec.args}`.trimEnd(),
+      ...options.map((opt) => `  --${opt}`),
+      `Example: bun run bench ${spec.example}`,
+    ].join("\n"),
+  );
+  process.exit(0);
+}
+for (const arg of args.filter((each) => each.startsWith("--"))) {
+  const [name] = arg.slice(2).split("=");
+  const hasEquals = arg.includes("=");
+  const form = options.find((opt) => opt === name || opt.startsWith(`${name}=`));
+  if (form === undefined) fail(`Unknown option ${arg} for ${command}`);
+  else if (form === name ? hasEquals : !hasEquals || arg === `--${name}=`)
+    fail(`${command}: use --${form}`);
+}
 const option = (name: string): string | undefined =>
   args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
 const flag = (name: string): boolean => args.includes(`--${name}`);
+const positional = args.filter((arg) => !arg.startsWith("--"));
+if (
+  (command === "plan" || command === "run")
+  && option("case") !== undefined
+  && option("cases") !== undefined
+)
+  fail(`${command}: choose --case=<name> or --cases=<regex>`);
+if (command === "list") {
+  if (positional.length > 1) fail("list: supply at most one suite");
+  const arg = positional.at(0);
+  if (arg === undefined) {
+    const dir = `${INFRA}/suites`;
+    const names = readdirSync(dir)
+      .filter((name) => /^[\w-]+$/u.test(name) && existsSync(`${dir}/${name}/suite.ts`))
+      .toSorted();
+    console.log(flag("json") ? JSON.stringify(names) : names.join("\n"));
+  } else {
+    const suite = await loadSuite(arg);
+    const variants = suite.variants();
+    const defaults = {
+      columns: suite.defaults.columns,
+      engines: suite.defaults.engines ?? DEFAULT_ENGINES,
+    };
+    console.log(
+      flag("json")
+        ? JSON.stringify({ name: suite.name, variants, defaults, groups: suite.groups })
+        : [
+            suite.name,
+            `Variants: ${variants.join(" ")}`,
+            `Default columns: ${defaults.columns.join(" ")}`,
+            `Default engines: ${defaults.engines.join(",")}`,
+            selectionText(suite.groups),
+          ].join("\n"),
+    );
+  }
+  process.exit(0);
+}
 if (ACCOUNTING !== "systemd" && ACCOUNTING !== "tree")
   fail(`BENCH_ACCOUNTING=${ACCOUNTING}: systemd (the default) or tree`);
 // Tree accounting has no scope to cap, pin or weigh
 const scoped = ["mem", "pin", "weight"].filter((name) => option(name) !== undefined);
 if (BY_TREE && scoped.length > 0)
   fail(
-    `${scoped.map((name) => `--${name}`).join(", ")}: BENCH_ACCOUNTING=tree has no systemd scope (README "Tree accounting")`,
+    `${scoped.map((name) => `--${name}`).join(", ")}: BENCH_ACCOUNTING=tree has no systemd scope (bench/METHODOLOGY.md "Tree accounting")`,
   );
 // Under the lock, first: tree accounting's run adopts its descendants' orphans (tree.ts)
 if (held() && BY_TREE)
   try {
     subreaper();
   } catch (error) {
-    console.error(`${(error as Error).message} (README "Tree accounting")`);
+    console.error(`${(error as Error).message} (bench/METHODOLOGY.md "Tree accounting")`);
     process.exit(1);
   }
 /** Under the lock: this process's scheduling reset (resetSched), "nice/policy before -> after". */
 const schedStart = held() ? resetSched() : "";
 // Under the lock, a killed command's leftovers go first (a run stops them itself, into its record)
 if (held() && command !== "run") for (const line of stopLeftovers()) console.error(line);
-const positional = args.filter((arg) => !arg.startsWith("--"));
-
 const seconds = (text: string): number => {
   const match = /^(?<value>\d+(?:\.\d+)?)(?<unit>[sm]?)$/u.exec(text);
   const groups = match?.groups ?? fail(`Not a duration: ${text} (e.g. 20m, 90s)`);
@@ -180,14 +190,6 @@ const scopeOptions = (): { mem?: string; pin?: string } => {
     if (value !== undefined) out[name] = value;
   }
   return out;
-};
-
-/** Timed runs add the base's A/A twin unless --no-aa or a twin is listed; `plan` plans the same. */
-const withTwin = (columns: string[]): string[] => {
-  const [base] = columns;
-  return flag("no-aa") || columns.some((column) => column.startsWith(`${base}~`))
-    ? columns
-    : [...columns, `${base}~aa`];
 };
 
 const report = (): void => {
@@ -266,27 +268,81 @@ const engines = async (): Promise<number> => {
   return failed === 0 ? 0 : 1;
 };
 
-const planCommand = (suite: Suite, columns: string[], cases: string): number => {
+const shellArg = (arg: string): string =>
+  /^[\w@%+=:,./-]+$/u.test(arg) ? arg : `'${arg.replaceAll("'", String.raw`'\''`)}'`;
+
+const planCommand = async (
+  suite: Suite,
+  specs: string[],
+  { columns, sources }: ReturnType<typeof parseColumns>,
+  cases: string,
+  groups: Record<string, string[]>,
+): Promise<number> => {
   const engineNames = engineList(suite.defaults.engines ?? DEFAULT_ENGINES);
-  const filter = new RegExp(cases, "u");
+  const target = parseTarget(option("target") ?? "geo:2%");
+  const eligible = Object.entries(groups)
+    .filter(([group]) => !suite.heapGroups?.includes(group))
+    .flatMap(([, names]) => names)
+    .filter((name) => target.kind === "case" || !suite.excludeFromAggregate?.includes(name));
+  if (columns.length < 2) {
+    console.log(
+      `${selectionText(groups)}\nNo confirmation command: the target requires two comparable columns.`,
+    );
+    return 0;
+  }
+  const baseline = await suite.load(sources[columns[0]].variant);
+  for (const column of columns) {
+    const { variant } = sources[column];
+    const loaded = variant === sources[columns[0]].variant ? baseline : await suite.load(variant);
+    if (!eligible.some((name) => !loaded.na.has(name) && !baseline.na.has(name))) {
+      console.log(
+        `${selectionText(groups)}\nNo confirmation command: ${column} has no comparable timing case for the ${target.kind} target.`,
+      );
+      return 0;
+    }
+  }
+
   const from = args.filter((arg) => arg.startsWith("--from=")).map((arg) => arg.slice(7));
   const input = {
     runs: from.length > 0 ? loadRecords(from) : suiteRecords(suite.name, suite.history),
-    columns: withTwin(columns.length > 0 ? columns : suite.defaults.columns),
+    columns,
+    sources,
     engines: engineNames,
     cases,
-    groups: Object.values(suite.groups).filter((list) => list.some((kase) => filter.test(kase)))
-      .length,
+    groups: Object.keys(groups).length,
     pageEngines: engineNames.filter((engine) => pageFamily(ENGINES[engine].family)).length,
   };
-  const text = planText(
-    input,
-    parseTarget(option("target") ?? "geo:2%"),
-    seconds(option("budget") ?? "20m"),
-  );
-  console.log(
-    `plan ${suite.name} ${input.columns.join(" ")} (${input.runs.length} records)\n${text}`,
-  );
+  const result = plan(input, target, seconds(option("budget") ?? "20m"));
+  console.log(`plan ${suite.name} ${columns.join(" ")} (${input.runs.length} records)`);
+  for (const [label, source] of Object.entries(columnProvenance(sources)))
+    console.log(
+      `  ${label}: ${source.variant} from ${source.root} (${source.git.sha ?? "no commit"})`,
+    );
+  console.log(`${selectionText(groups)}\n${result.text}`);
+  if (typeof result.recommendation === "number") {
+    const shared = args.filter(
+      (arg) =>
+        arg.startsWith("--")
+        && !["from", "budget", "engines", "target"].includes(arg.slice(2).split("=")[0]),
+    );
+    const prefix =
+      process.cwd() === TREE && INFRA === `${TREE}/bench`
+        ? ["bun", "run", "bench"]
+        : ["bun", import.meta.path];
+    const next = [
+      ...prefix,
+      "run",
+      positional[0],
+      ...specs,
+      ...shared,
+      `--engines=${engineNames.join(",")}`,
+      "--mode=confirm",
+      `--target=${option("target") ?? "geo:2%"}`,
+      `--rounds=${result.recommendation}`,
+      `--budget=${option("budget") ?? "20m"}`,
+    ];
+    console.log(next.map((arg) => shellArg(arg)).join(" "));
+  } else console.log(`No confirmation command: ${result.recommendation}.`);
   return 0;
 };
 
@@ -333,20 +389,19 @@ const runSettings = (): {
 
 const runCommand = (
   suite: Suite,
-  given: string[],
+  columns: string[],
   cases: string,
-  root: string,
+  sources: ColumnSources,
+  groups: Record<string, string[]>,
 ): Promise<number> => {
+  const target = option("target");
+  const measurementTarget = target === undefined ? undefined : parseTarget(target);
   const weight = option("weight");
   const { mode, budgetS, minify, rounds, seed } = runSettings();
-  const listed = given.length > 0 ? [...given] : [...suite.defaults.columns];
-  const [base] = listed;
-  if (variantOf(base) !== base) fail(`The base column ${base} has a ~tag`);
-  const columns = mode === "smoke" ? listed : withTwin(listed);
-  if (new Set(columns).size !== columns.length) fail("A column is listed twice");
   const engineNames = engineList(suite.defaults.engines ?? DEFAULT_ENGINES);
   if (!held())
     return underLock(["run", ...args], { limitS: budgetS + KILL_AFTER_S, ...scopeOptions() });
+  console.error(selectionText(groups));
   return run({
     suite,
     columns,
@@ -357,9 +412,17 @@ const runCommand = (
     mode,
     minify,
     timeoutS: Number(option("timeout") ?? PROCESS_TIMEOUT_S),
-    name: option("name") ?? `${mode}-${stamp()}`,
+    sources,
+    selected: groups,
+    ...(measurementTarget !== undefined && { target: measurementTarget }),
+    name: outputName(
+      `${RECORDS}/${suite.name}`,
+      option("name") ?? `${mode}-${stamp()}`,
+      option("name") !== undefined,
+      [".log", ".flags.txt", ".json", ".txt"],
+    ),
     keep: flag("keep"),
-    root,
+    root: sources[columns[0]].root,
     schedStart,
     seed,
     prelude: !flag("no-prelude"),
@@ -376,12 +439,11 @@ const runCommand = (
  */
 const diagCommand = async (
   suite: Suite,
-  given: string[],
+  variant: string,
+  column: string,
   cases: string,
   root: string,
 ): Promise<number> => {
-  if (given.length !== 1) fail("diag: one column");
-  const [column] = given;
   const kase = option("case") ?? fail("diag: --case=<name>");
   const [engine] = canonicalList([option("engine") ?? fail("diag: --engine=<arm>")]);
   const { family } = ENGINES[engine];
@@ -396,6 +458,7 @@ const diagCommand = async (
   const fn = option("fn");
   return diag({
     suite,
+    variant,
     column,
     kase,
     engine,
@@ -406,25 +469,68 @@ const diagCommand = async (
     prelude: !flag("no-prelude"),
     ...(fn !== undefined && { fn }),
     keep: flag("keep"),
-    name: option("name") ?? `${column.replace("~", "_")}-${kase}-${engine}-${stamp()}`,
+    name: outputName(
+      `${RECORDS}/${suite.name}/diag`,
+      option("name") ?? `${column.replace("~", "_")}-${kase}-${engine}-${stamp()}`,
+      option("name") !== undefined,
+      [".txt", ".json", ".optcode.txt"],
+      flag("keep") ? SCRATCH : undefined,
+    ),
     timeoutS: Number(option("timeout") ?? PROCESS_TIMEOUT_S),
   });
 };
 
+const addTwin = (columns: string[], sources: ColumnSources): void => {
+  const [base] = columns;
+  if (columns.length === 0) fail("No columns selected");
+  if (variantOf(base) !== base) fail(`The base column ${base} has a ~tag`);
+  if (
+    (command === "plan" || option("mode") !== "smoke")
+    && !flag("no-aa")
+    && !columns.some((label) => label.startsWith(`${base}~`))
+  ) {
+    const twin = `${base}~aa`;
+    columns.push(twin);
+    sources[twin] = sources[base];
+  }
+};
+
 const suiteCommand = async (): Promise<number> => {
   const suite = await loadSuite(positional[0] ?? fail(`${command}: which suite?`));
-  const variants = new Set(suite.variants());
-  const given = positional.slice(1);
-  for (const column of given)
-    if (!variants.has(variantOf(column)))
-      fail(`No variant ${variantOf(column)} in suite ${suite.name}`);
   const root = option("root") ?? suite.root;
-  const cases = option("cases") ?? ".";
-  if (command === "plan") return planCommand(suite, given, cases);
-  if (command === "run") return runCommand(suite, given, cases, root);
-  if (command === "diag") return diagCommand(suite, given, cases, root);
+  const exact = command === "run" || command === "plan" ? option("case") : undefined;
+  const cases =
+    exact === undefined
+      ? (option("cases") ?? ".")
+      : `^${exact.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`)}$`;
+  let specs = positional.slice(1);
+  if (specs.length === 0 && command !== "diag")
+    specs = command === "size" ? suite.variants() : suite.defaults.columns;
+  let parsed;
+  try {
+    parsed = parseColumns(suite, specs, root);
+  } catch (error) {
+    return fail((error as Error).message);
+  }
+  const { columns, sources } = parsed;
+  if (command === "run" || command === "plan") {
+    addTwin(columns, sources);
+    let groups;
+    try {
+      groups = selectedCases(suite, cases);
+    } catch (error) {
+      return fail((error as Error).message);
+    }
+    if (command === "plan") return planCommand(suite, specs, parsed, cases, groups);
+    return runCommand(suite, columns, cases, sources, groups);
+  }
+  if (command === "diag") {
+    if (columns.length !== 1) fail("diag: one column");
+    const source = sources[columns[0]];
+    return diagCommand(suite, source.variant, columns[0], cases, source.root);
+  }
   if (!held()) return underLock(["size", ...args], { limitS: 600, mem: "3G" });
-  return size(suite, given, root, option("json"));
+  return size(suite, columns, sources, option("json"));
 };
 
 if (command === "env") {

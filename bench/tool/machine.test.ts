@@ -292,7 +292,7 @@ describe("preflight", () => {
   test("warns that tree accounting runs without a memory cap", () => {
     expect.assertions(1);
     expect(warnings({ tree: true })).toEqual([
-      'tree accounting (BENCH_ACCOUNTING=tree): no memory cap, so a run that grows takes the machine\'s memory and swap (README "Tree accounting")',
+      'tree accounting (BENCH_ACCOUNTING=tree): no memory cap, so a run that grows takes the machine\'s memory and swap (bench/METHODOLOGY.md "Tree accounting")',
     ]);
   });
   test("warns about memory pressure above 0.1% avg10", () => {

@@ -91,7 +91,7 @@ import {
   recheckFlags,
   type Timed,
 } from "./engines.ts";
-import { codeHash, env, envEnd, git } from "./env.ts";
+import { codeHash, columnProvenance, env, envEnd, git } from "./env.ts";
 import { closePage, goneWithin, stopPageServer, sweep } from "./hosts/browsers.ts";
 import { launchText } from "./hosts/chromium.ts";
 import type { BenchGlobals, Row } from "./hosts/globals.ts";
@@ -147,7 +147,14 @@ import {
 import type { Cell, Mode, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, cleanMaxOf, isOver, noStarText, pageText, render } from "./report.ts";
 import { capOf, isGood, MIN_ROUNDS, nextGood, shuffled, uniform } from "./stats.ts";
-import { entryOf, type Loaded, type Suite, variantOf } from "./suite.ts";
+import {
+  type ColumnSources,
+  entryOf,
+  type Loaded,
+  rowProblem,
+  type Suite,
+  variantOf,
+} from "./suite.ts";
 import { treeStats } from "./tree.ts";
 
 export interface RunOptions {
@@ -165,6 +172,9 @@ export interface RunOptions {
   root: string;
   /** The orchestrator's scheduling reset at start (lock.ts resetSched), "before -> after". */
   schedStart: string;
+  sources: ColumnSources;
+  target?: RunRecord["target"];
+  selected: Record<string, string[]>;
   /** The column shuffle's seed. */
   seed: number;
   /** Whether bundles start with the suite's prelude (false: --no-prelude). */
@@ -753,11 +763,22 @@ export const starless = (
 ): { engine: string; text: string }[] => {
   if (record.rounds < MIN_ROUNDS) return [];
   truncateRounds(record.results, record.rounds);
-  const { noise } = analyse(record);
+  const { noise, geomeans } = analyse(record);
   return record.engines
     .filter((engine) => !dropped.has(engine) && isJudged(engine))
     .flatMap((engine) => {
-      const why = noStarText(noise[engine]);
+      const thin = Object.entries(geomeans[engine] ?? {}).find(
+        ([, stat]) => stat.rounds < MIN_ROUNDS,
+      );
+      let why: string | undefined;
+      if (record.target?.kind === "case") {
+        if (!Object.hasOwn(noise, engine) || noise[engine].caseRounds < MIN_ROUNDS)
+          why = "too few paired rounds for the case target";
+      } else {
+        why = noStarText(noise[engine]);
+        if (why === undefined && thin !== undefined)
+          why = `${thin[0]}: only ${thin[1].rounds} complete aggregate rounds`;
+      }
       return why === undefined ? [] : [{ engine, text: `${engine}: ${why}` }];
     });
 };
@@ -825,20 +846,24 @@ const buildBundles = async (
     for (const group of groups) {
       const na = naCases(column, group);
       if (na.length === groupCases(group).length) continue;
-      const stem = `${scratch}/${column.replace("~", "_")}-${group}`;
+      const stem = `${scratch}/${column}-${group}`;
       await Bun.write(
         `${stem}.entry.js`,
         entryOf(
           options.suite,
           options.prelude,
-          variantOf(column),
+          options.sources[column].variant,
           loaded.get(column)!,
           group,
           options.cases,
           na,
         ),
       );
-      const bun = await bunBundle({ entry: `${stem}.entry.js`, root: options.root, define });
+      const bun = await bunBundle({
+        entry: `${stem}.entry.js`,
+        root: options.sources[column].root,
+        define,
+      });
       const js = await secondPass(bun, options.minify);
       await Bun.write(`${stem}.mjs`, js);
       files.set(`${column}/${group}`, { file: `${stem}.mjs`, js });
@@ -1018,19 +1043,11 @@ const idleAtStart = async (
   return quiet.quiet;
 };
 
-/** The groups with a case `filter` selects. */
-const groupsOf = (suite: Suite, filter: RegExp): string[] =>
-  Object.keys(suite.groups).filter((group) =>
-    suite.groups[group].some((kase) => filter.test(kase)),
-  );
-
 /** The groups and cases `cases` selects, and what each column cannot run. */
-const selection = (suite: Suite, cases: string, loaded: Map<string, Loaded>) => {
+const selection = ({ suite, cases, selected }: RunOptions, loaded: Map<string, Loaded>) => {
   const filter = new RegExp(cases, "u");
-  const groups = groupsOf(suite, filter);
-  if (groups.length === 0) throw new Error(`No case matches --cases=${cases}`);
-  const groupCases = (group: string): string[] =>
-    suite.groups[group].filter((kase) => filter.test(kase));
+  const groups = Object.keys(selected);
+  const groupCases = (group: string) => selected[group];
   return {
     filter,
     groups,
@@ -1046,9 +1063,13 @@ const selection = (suite: Suite, cases: string, loaded: Map<string, Loaded>) => 
 /** The run's commits, code hashes, tools, machine and accounting (`newRecord`'s `host`). */
 const hostFacts = (
   options: RunOptions,
-): Pick<RunRecord, "git" | "code" | "tools" | "env" | "accounting"> => ({
+): Pick<RunRecord, "columnSources" | "git" | "code" | "tools" | "env" | "accounting"> => ({
+  columnSources: columnProvenance(options.sources),
   git: { root: git(options.root), tool: git(TREE) },
-  code: { tool: codeHash([TOOL]), suite: codeHash([`${INFRA}/suites/${options.suite.name}`]) },
+  code: {
+    tool: codeHash([TOOL]),
+    suite: codeHash([options.suite.directory ?? `${INFRA}/suites/${options.suite.name}`]),
+  },
   tools: {
     bun: Bun.version,
     node: Bun.spawnSync(["node", "--version"]).stdout.toString().trim(),
@@ -1069,10 +1090,14 @@ export const newRecord = (
   }: {
     started: number;
     busyMax: number;
-    host: Pick<RunRecord, "git" | "code" | "tools" | "env" | "accounting">;
+    host: Pick<RunRecord, "columnSources" | "git" | "code" | "tools" | "env" | "accounting">;
   },
 ): RunRecord => ({
   schema: 1,
+  selectedCases: Object.values(options.selected).flat(),
+  ...(options.target !== undefined && { target: options.target }),
+  heapCases: (options.suite.heapGroups ?? []).flatMap((group) => options.suite.groups[group]),
+  excludeFromAggregate: options.suite.excludeFromAggregate ?? [],
   suite: options.suite.name,
   name: options.name,
   mode: options.mode,
@@ -1483,6 +1508,7 @@ export const run = async (options: RunOptions): Promise<number> => {
   /** What plan.ts estimates this run from: the records (this run's own once it has rounds). */
   const planFor = (engines: string[], groups: number): PlanInput => ({
     runs: suiteRecords(suite.name, suite.history),
+    sources: options.sources,
     columns,
     engines,
     cases,
@@ -1560,7 +1586,7 @@ export const run = async (options: RunOptions): Promise<number> => {
   try {
     // Measured walls that fit no 6 rounds with setup: refused before the idle wait and the setup
     if (gated) {
-      const input = planFor(options.engines, groupsOf(suite, new RegExp(cases, "u")).length);
+      const input = planFor(options.engines, Object.keys(options.selected).length);
       const { roundS, setupS, rough } = estimate(input);
       const step = nextStep({
         done: 0,
@@ -1586,9 +1612,10 @@ export const run = async (options: RunOptions): Promise<number> => {
 
     // ── Columns, groups, bundles ──
     const loaded = new Map<string, Loaded>();
-    for (const column of columns) loaded.set(column, await suite.load(variantOf(column)));
+    for (const column of columns)
+      loaded.set(column, await suite.load(options.sources[column].variant));
     record.metas = Object.fromEntries(columns.map((column) => [column, loaded.get(column)!.meta]));
-    const { filter, groups, groupOf, groupCases, naCases } = selection(suite, cases, loaded);
+    const { filter, groups, groupOf, groupCases, naCases } = selection(options, loaded);
 
     const files = await buildBundles({ options, loaded, groups, groupCases, naCases, record, log });
 
@@ -1662,6 +1689,25 @@ export const run = async (options: RunOptions): Promise<number> => {
     const perfOutNext = (): string | undefined =>
       (perfed?.hosts ?? false) ? `${perfed?.dir}/${perfRuns++}.txt` : undefined;
     /** One (column, group) process or page; its rows go to `add` (a redo's wait for its end). */
+    const countsByEngine = new Map<string, Record<string, number>>();
+    const validateRows = (
+      engine: string,
+      group: string,
+      na: Row[],
+      rows: Row[],
+    ): string | undefined => {
+      const counts = countsByEngine.get(engine) ?? (Object.create(null) as Record<string, number>);
+      const expected = groupCases(group).filter(
+        (name) => !na.some(([excluded]) => excluded === name),
+      );
+      const heap = suite.heapGroups?.includes(group) ?? false;
+      const error = rowProblem(rows, expected, heap, counts);
+      if (error === undefined && !heap) {
+        countsByEngine.set(engine, counts);
+        for (const [name, ops] of rows) counts[name] = ops;
+      }
+      return error;
+    };
     const runOne = async (
       round: number,
       engine: string,
@@ -1685,14 +1731,18 @@ export const run = async (options: RunOptions): Promise<number> => {
       const perfOut = timed === undefined ? perfOutNext() : undefined;
       const counters = mark();
       const start = performance.now();
-      const { rows, error, diag } =
-        timed === undefined
-          ? await runProcess(
-              hostCommand(engine, bundle.file, perfed?.perf, perfOut),
-              options.timeoutS,
-              perfOut,
-            )
-          : await runPage(timed, bundle.js, options.timeoutS);
+      const {
+        rows,
+        error: hostError,
+        diag,
+      } = timed === undefined
+        ? await runProcess(
+            hostCommand(engine, bundle.file, perfed?.perf, perfOut),
+            options.timeoutS,
+            perfOut,
+          )
+        : await runPage(timed, bundle.js, options.timeoutS);
+      const error = hostError ?? validateRows(engine, group, na, rows);
       // A signal's finish closes the browsers: what failed since is no result
       if (interrupted()) return;
       // A failed page whose browser is gone, or goes within 2 s (its exit can trail the page's error)
@@ -1723,7 +1773,7 @@ export const run = async (options: RunOptions): Promise<number> => {
           `${key} (round ${round + 1}): ${diag.gcMissed} gc() call(s) missed (majorGCCount did not rise)`,
           engine,
         );
-      add([...rows, ...na]);
+      if (error === undefined) add([...rows, ...na]);
     };
 
     const order = columnOrder(options.seed, columns);
@@ -2074,7 +2124,13 @@ export const run = async (options: RunOptions): Promise<number> => {
      */
     const stepBefore = (round: number): { stop?: Stop; until: number } => {
       const { roundS, needS, extraS } = lengthOf(round);
-      const short = tally.short();
+      const complete = Object.entries(record.geomeans ?? {}).flatMap(([engine, stats]) =>
+        dropped.has(engine) ? [] : Object.values(stats).map((stat) => stat.rounds),
+      );
+      const short =
+        record.target?.kind === "case"
+          ? tally.short()
+          : Math.max(tally.short(), ...complete.map((count) => rounds - count));
       const step = nextStep({
         done: round,
         target: rounds,

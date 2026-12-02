@@ -1,4 +1,4 @@
-// Tree accounting (README "Tree accounting"): the run's CPU read from its process tree (tree.ts),
+// Tree accounting (bench/METHODOLOGY.md "Tree accounting"): the run's CPU read from its process tree (tree.ts),
 // the locked command line with and without a scope, the leftovers it kills, the container sweep it
 // skips, and the options it refuses (lock.ts, hosts/browsers.ts, bench.ts). The real-process tests
 // run in a fresh bun each: a subreaper stays one for the process's life, and BENCH_ACCOUNTING and
@@ -492,7 +492,7 @@ describe("bench.ts", () => {
     expect(cli(args, "tree")).toEqual({
       code: 2,
       first:
-        '--mem, --pin, --weight: BENCH_ACCOUNTING=tree has no systemd scope (README "Tree accounting")',
+        '--mem, --pin, --weight: BENCH_ACCOUNTING=tree has no systemd scope (bench/METHODOLOGY.md "Tree accounting")',
     });
   });
   test("refuses an unknown BENCH_ACCOUNTING (exit 2)", () => {

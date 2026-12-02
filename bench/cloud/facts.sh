@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What this machine offers bench/tool (bench/README.md "Small machines"), read without root in
+# What this machine offers bench/tool (bench/METHODOLOGY.md "Small machines"), read without root in
 # 1-2 min: OS, virtualization, CPUs, the clocksource, cgroups and the user manager's controllers,
 # whether the tool can take its scope (systemd-run --user --scope), else what its tree accounting
 # needs (a subreaper, another process's CPU clock), PSI, memory and /dev/shm, disk, what Chrome

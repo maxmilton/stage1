@@ -56,7 +56,7 @@ jobs:
         with:
           node-version-file: .github/.node-version
       # bench declares only its minifiers; its other tools are the root's install
-      # (bench/README.md, "Config and code")
+      # (bench/METHODOLOGY.md, "Config and code")
       - run: bun install --frozen-lockfile
         working-directory: .
       - run: bun install --frozen-lockfile
@@ -75,7 +75,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       # bench declares only its minifiers; its other tools are the root's install
-      # (bench/README.md, "Config and code")
+      # (bench/METHODOLOGY.md, "Config and code")
       - run: bun install --frozen-lockfile
         working-directory: .
       - run: bun install --frozen-lockfile

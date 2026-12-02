@@ -76,6 +76,17 @@ describe("agree", () => {
 });
 
 describe("compare", () => {
+  test("keeps an excluded timing individually comparable when the geomean is empty", () => {
+    expect.assertions(2);
+    const older = record({ startup: [cell(10), cell(15)] });
+    const newer = {
+      ...record({ startup: [cell(10), cell(20)] }),
+      excludeFromAggregate: ["startup"],
+    };
+    const text = compare(newer, older, [["bun", "bun"]]);
+    expect(text).toContain("no cases in the aggregate");
+    expect(text).toContain("misses: startup");
+  });
   test("names a case only one record ran, a differing n/a row and differing ops", () => {
     expect.assertions(1);
     const older = record({
@@ -100,7 +111,7 @@ describe("compare", () => {
     const older = record({ read4: [cell(10), cell(12)] });
     const newer = record({ read4: [cell(10), cell(15)] });
     expect(compare(newer, older, [["bun", "bun"]])).toContain(
-      "misses: read4 1.500 (per round 1.500) ±0.0% vs 1.200 (per round 1.200) ±0.0%",
+      "misses: read4 1.500 pooled (paired 1.500 ±0.0%) vs 1.200 pooled (paired 1.200 ±0.0%)",
     );
   });
   // The twin is calibrated across runs on the mean per-round test too (same-setup pairs and a
@@ -179,7 +190,7 @@ describe("compare (a record of the removed per-round min)", () => {
     const min = Object.assign(structuredClone(median), { perRound: "min" });
     // klass's fastest samples about 0.6 of the base's; its medians equal
     expect(compare(min, median, [["bun", "bun"]])).toMatch(
-      /^klass: geomean \(1 cases\) 1\.000 \(per round 1\.000\) ±0\.0% vs 1\.000 \(per round 1\.000\) ±0\.0% within;/mu,
+      /^klass: geomean \(1 cases\) 1\.000 pooled \(paired 1\.000 ±0\.0%\) vs 1\.000 pooled \(paired 1\.000 ±0\.0%\) within;/mu,
     );
   });
 });
@@ -245,7 +256,7 @@ describe("machineLine", () => {
     expect(
       machineLine(on("Xeon", "kvm", "balance_performance"), on("Ryzen", "none", "performance")),
     ).toEqual([
-      'machine differs (old -> new): cpu Ryzen -> Xeon, virt none -> kvm, epp performance -> balance_performance: margins measured on one machine need not hold here (README "Records")',
+      'machine differs (old -> new): cpu Ryzen -> Xeon, virt none -> kvm, epp performance -> balance_performance: margins measured on one machine need not hold here (bench/METHODOLOGY.md "Records")',
     ]);
   });
   test("says nothing when the CPU model and the virtualization match", () => {

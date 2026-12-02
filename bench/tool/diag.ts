@@ -80,10 +80,11 @@ import {
   type Where,
 } from "./diagparse.ts";
 import { type Check, type Engine, ENGINES, type Family, HOST_BUN, HOST_NODE } from "./engines.ts";
+import { git } from "./env.ts";
 import { launchChrome, open, PAGE_HEAD, PAGE_URL } from "./hosts/chromium.ts";
 import type { BenchGlobals, Row } from "./hosts/globals.ts";
 import { bins } from "./lock.ts";
-import { entryOf, type Suite, variantOf, withPrelude } from "./suite.ts";
+import { entryOf, type Suite, withPrelude } from "./suite.ts";
 
 export const WHATS = [
   "tier",
@@ -161,6 +162,7 @@ export interface DiagOptions {
   /** run's --cases: which of the group's cases the bundle runs. */
   cases: string;
   root: string;
+  variant: string;
   minify: Minify;
   prelude: boolean;
   /** optcode: a regex over the function's label (source line) or minified name. */
@@ -727,7 +729,7 @@ const prepare = async (options: DiagOptions, dir: string): Promise<Prepared | st
   if (group === undefined) return `No case ${kase} in suite ${suite.name}`;
   const filter = new RegExp(options.cases, "u");
   if (!filter.test(kase)) return `--cases=${options.cases} leaves out ${kase}`;
-  const loaded = await suite.load(variantOf(column));
+  const loaded = await suite.load(options.variant);
   if (loaded.na.has(kase)) return `${column} cannot run ${kase}`;
   const check = await verify(options.engine);
   if (!check.pass) return `${options.engine}: ${check.problems.join("; ")}`;
@@ -747,7 +749,7 @@ const prepare = async (options: DiagOptions, dir: string): Promise<Prepared | st
   const na = suite.groups[group].filter((name) => filter.test(name) && loaded.na.has(name));
   const js = await build(
     "case",
-    entryOf(suite, options.prelude, variantOf(column), loaded, group, options.cases, na),
+    entryOf(suite, options.prelude, options.variant, loaded, group, options.cases, na),
   );
   const file = `${dir}/case.mjs`;
   await Bun.write(file, js);
@@ -783,6 +785,7 @@ interface PassInfo {
 }
 
 interface Context {
+  sourceTree: ReturnType<typeof git>;
   options: DiagOptions;
   prepared: Prepared;
   dir: string;
@@ -958,13 +961,13 @@ const optcodePieces = async (
 };
 
 const mapsPieces = async ({ options, prepared }: Context, run: Run, out: Out): Promise<void> => {
-  const { suite, column } = options;
+  const { suite } = options;
   if (suite.objects === undefined) {
     out.lines.push([`maps: suite ${suite.name} has no objects hook`]);
     return;
   }
-  const loaded = await suite.load(variantOf(column));
-  const source = `${suite.objects(variantOf(column), loaded)}\n${MAPS_CHECK}`;
+  const loaded = await suite.load(options.variant);
+  const source = `${suite.objects(options.variant, loaded)}\n${MAPS_CHECK}`;
   const bundle = await prepared.build("maps", withPrelude(suite, options.prelude, source));
   const { rows } = await run("maps", ["--allow-natives-syntax"], {}, bundle);
   out.lines.push([
@@ -1027,7 +1030,7 @@ const PIECES: Readonly<Record<Exclude<Pass, "jsc-graph" | "inline-maglev">, type
   perf: perfPieces,
 };
 
-const header = ({ options, prepared, info }: Context, problems: string[]): string[] => {
+const header = ({ options, prepared, info, sourceTree }: Context, problems: string[]): string[] => {
   const { suite, column, kase } = options;
   const { js, span, group, check } = prepared;
   const prelude = options.prelude && suite.prelude !== undefined;
@@ -1037,6 +1040,7 @@ const header = ({ options, prepared, info }: Context, problems: string[]): strin
   );
   return [
     `diag ${suite.name} ${column} ${kase} on ${options.engine} [${ENGINES[options.engine].role}]: ${check.version}`,
+    `variant ${options.variant} from ${options.root} (${sourceTree.sha ?? "unknown commit"})`,
     `bundle ${column}/${group} (--cases=${options.cases}, prelude ${prelude ? "on" : "off"}, ${options.minify}): ${js.length} B, sha ${sha(js)}, the same as run's build`,
     span === undefined
       ? `case code: not found (no line names "${kase}" in quotes): nothing marked "case"`
@@ -1067,7 +1071,14 @@ export const diag = async (options: DiagOptions): Promise<number> => {
       console.error(prepared);
       return 1;
     }
-    const context: Context = { options, prepared, dir, out, info: {} };
+    const context: Context = {
+      options,
+      prepared,
+      dir,
+      out,
+      info: {},
+      sourceTree: git(options.root),
+    };
     const run: Run = (pass, flags, env, bundle) => runPass(context, pass, flags, env, bundle);
     const result: Out = { lines: [], json: {} };
     // jsc-graph and inline-maglev run inside their pieces
@@ -1089,6 +1100,8 @@ export const diag = async (options: DiagOptions): Promise<number> => {
         schema: 1,
         suite: suite.name,
         column: options.column,
+        variant: options.variant,
+        root: context.sourceTree,
         case: options.kase,
         engine: options.engine,
         version: check.version,
@@ -1113,7 +1126,6 @@ export const diag = async (options: DiagOptions): Promise<number> => {
     if (options.keep) {
       // Beside the run's bundles, not the records: config.ts SCRATCH (bench's tsc skips dot-directories)
       const raw = `${SCRATCH}/${options.name}.raw`;
-      rmSync(raw, { recursive: true, force: true });
       renameSync(dir, raw);
       console.log(`raw outputs (bundles, logs, traces, stdout/stderr per pass): ${raw}`);
     } else rmSync(dir, { recursive: true, force: true });

@@ -13,7 +13,7 @@
 # starts user@0.service (stopped at exit, with the runtime directory's unit when that was down).
 # Where `systemd-run --user --scope` still fails (a container without a user manager), the tool runs
 # with BENCH_ACCOUNTING=tree: the run's CPU read from its process tree, without a memory cap
-# (bench/README.md "Tree accounting").
+# (bench/METHODOLOGY.md "Tree accounting").
 #
 # Usage: bench/cloud/run.sh [--minutes=N] [--name=NAME] [--seed=N] [--suite=NAME] [--engines=LIST]
 #                           [--cases=RE] [--validate[=ab|ba|abba]] [--dry-run]
@@ -293,7 +293,7 @@ if scope_ok; then
   log "scope: systemd-run --user --scope works; BENCH_ACCOUNTING=${BENCH_ACCOUNTING:-systemd}"
 else
   export BENCH_ACCOUNTING=tree
-  log "no systemd user scope (facts.sh shows why): BENCH_ACCOUNTING=tree, the run's CPU read from its process tree, without a memory cap (bench/README.md \"Tree accounting\")"
+  log "no systemd user scope (facts.sh shows why): BENCH_ACCOUNTING=tree, the run's CPU read from its process tree, without a memory cap (bench/METHODOLOGY.md \"Tree accounting\")"
 fi
 
 # ── 3. runtimes at the repo's pins ──
@@ -461,7 +461,7 @@ if [ -z "$OWN_CHROMIUM" ] && [[ $ENGINES == *chrome* ]]; then
   chrome_pick "${CHROMIUM:-$EXE}" "$SHELL_EXE" "$ROOT/$OUT" "$LOCK" install_shell | while IFS= read -r line; do log "$line"; done
   if [ "${PIPESTATUS[0]}" = 0 ]; then
     export CHROMIUM=$SHELL_EXE
-    log "the chrome arms launch Chrome's headless shell through CHROMIUM: not Playwright's pinned build (Chromium $VER): compare only with records of this build (bench/README.md \"Chrome's headless shell\")"
+    log "the chrome arms launch Chrome's headless shell through CHROMIUM: not Playwright's pinned build (Chromium $VER): compare only with records of this build (bench/METHODOLOGY.md \"Chrome's headless shell\")"
   fi
 fi
 

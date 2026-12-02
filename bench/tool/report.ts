@@ -6,7 +6,6 @@
 // run's diagnostics (its gate waits and redos among them). Unclean cells (`masked`) are left out of
 // every statistic. `--cases` (and every run's .txt) adds the per-case tables.
 //   bun bench/tool/bench.ts report <run.json> [--base=<column>] [--pick=create:create4,…] [--cases]
-
 // Records come from JSON, so lookups the types call total can miss; maps are filled before reads
 // oxlint-disable typescript/no-unnecessary-condition typescript/no-non-null-assertion no-continue
 // oxlint-disable oxclippy/similar-names no-nested-ternary unicorn/no-nested-ternary
@@ -15,8 +14,18 @@ import { BENCH_SLICE, BUSY_MAX } from "./config.ts";
 import { type Check, ENGINES, NO_GC_NOTE } from "./engines.ts";
 import type { PageFacts } from "./hosts/browsers.ts";
 import { freqChanges } from "./machine.ts";
-import type { Cell, Git, ProcRecord, RedoMode, RunRecord } from "./record.ts";
 import {
+  aggregateCases,
+  type Cell,
+  type Git,
+  inAggregate,
+  isHeap,
+  type ProcRecord,
+  type RedoMode,
+  type RunRecord,
+} from "./record.ts";
+import {
+  aggregateOf,
   bimodal,
   BIMODAL_GAP,
   detectable,
@@ -24,7 +33,6 @@ import {
   FLOOR_CASE,
   FLOOR_GEOMEAN,
   geomean,
-  geomeanOf,
   isReal,
   kOf,
   mean,
@@ -58,10 +66,6 @@ const FALLBACK_PICKS: [string, string][][] = [
     ["app", "app_mixed"],
   ],
 ];
-
-export const isMem = (kase: string): boolean => kase.startsWith("mem");
-/** In geomeans and A/A lines: not cold (mem cases never get ratios: engineStats). */
-const isTimed = (kase: string): boolean => !kase.startsWith("cold");
 
 /** Items listed inline before "… +N" in the concise report. */
 const LIST_MAX = 8;
@@ -103,7 +107,7 @@ export const masked = (run: RunRecord): RunRecord => {
       engine,
       Object.fromEntries(
         Object.entries(byCase).map(([kase, entry]) => {
-          if (isMem(kase)) return [kase, entry];
+          if (isHeap(run, kase)) return [kase, entry];
           const columns = Object.fromEntries(
             Object.entries(entry.columns).map(([column, cell]) => [
               column,
@@ -128,6 +132,7 @@ export interface CaseStat {
   mean: number;
   samples: number;
   sampleMs: number;
+  opsMismatch?: number;
   ratioMedian?: number;
   ratioMean?: number;
   /** The per-round paired estimate (stats.ts `roundsRatio`). */
@@ -147,6 +152,8 @@ export interface CaseStat {
 }
 
 export interface GeoStat {
+  pooled?: number;
+  paired?: number;
   ratio: number;
   half: number;
   cases: number;
@@ -183,11 +190,11 @@ const firstSample = (cell: Cell): number =>
   median(cell.rounds.flatMap((samples) => (samples?.length ? [samples[0]] : [])));
 
 /** A column's own numbers in one case: per-op (ns, or bytes for mem) medians, and modes. */
-const ownStat = (kase: string, cell: Cell): CaseStat | undefined => {
+const ownStat = (run: RunRecord, kase: string, cell: Cell): CaseStat | undefined => {
   const samples = pooled(cell);
   if (samples.length === 0) return undefined;
-  const perOp = isMem(kase) ? samples : samples.map((ms) => (ms * 1e6) / cell.ops);
-  const modes = isMem(kase) ? undefined : bimodal(cell.rounds);
+  const perOp = isHeap(run, kase) ? samples : samples.map((ms) => (ms * 1e6) / cell.ops);
+  const modes = isHeap(run, kase) ? undefined : bimodal(cell.rounds);
   return {
     median: median(perOp),
     mean: mean(perOp),
@@ -211,18 +218,22 @@ const engineStats = (
     for (const column of run.columns) {
       const cell = columns[column];
       if (cell === null) byColumn[column] = null;
-      const own = cell ? ownStat(kase, cell) : undefined;
+      const own = cell ? ownStat(run, kase, cell) : undefined;
       if (own !== undefined) byColumn[column] = own;
     }
     const baseCell = columns[base];
     const baseStat = byColumn[base];
-    if (!baseCell || !baseStat || isMem(kase)) continue;
+    if (!baseCell || !baseStat || isHeap(run, kase)) continue;
     for (const column of run.columns) {
       const cell = columns[column];
       const stat = byColumn[column];
-      const compared =
-        column === base || !cell || !stat ? undefined : paired(baseCell.rounds, cell.rounds);
-      if (compared === undefined || !cell || !stat) continue;
+      if (column === base || !cell || !stat) continue;
+      if (cell.ops !== baseCell.ops) {
+        stat.opsMismatch = cell.ops;
+        continue;
+      }
+      const compared = paired(baseCell.rounds, cell.rounds);
+      if (compared === undefined) continue;
       if (!pairs.has(column)) pairs.set(column, new Map());
       pairs.get(column)!.set(kase, compared);
       Object.assign(stat, {
@@ -243,29 +254,45 @@ const engineStats = (
 
 /** A column's geomean over its timed cases, its A/A band over the same cases, and the verdict. */
 const geoStat = (
+  run: RunRecord,
   byCase: Map<string, Paired>,
   stats: EngineSummary,
-  column: string,
+  {
+    column,
+    base,
+    twin,
+    engine,
+  }: { column: string; base: string; twin: string | undefined; engine: string },
   aaPairs: Map<string, Paired> | undefined,
 ): GeoStat | undefined => {
-  const timed = [...byCase].filter(([kase]) => isTimed(kase));
+  const timed = [...byCase].filter(([kase]) => inAggregate(run, kase));
   if (timed.length === 0) return undefined;
-  const geo = geomeanOf(timed.map(([, compared]) => compared));
-  // Over the cases the twin has: a twin that lost a case (a failed process) still bands the geomean
-  const aaTimed = timed.map(([kase]) => aaPairs?.get(kase)).filter((value) => value !== undefined);
-  const band = aaTimed.length > 0 ? Math.abs(geomean(aaTimed.map((each) => each.ratio)) - 1) : 0;
+  const expected = aggregateCases(run, engine, base, column);
+  const controls = twin === undefined ? undefined : (aaPairs ?? new Map<string, Paired>());
+  const geo = aggregateOf(expected, byCase, controls);
+  const estimate = roundsRatio(geo);
+  const band =
+    controls === undefined
+      ? 0
+      : Math.abs((roundsRatio(aggregateOf(expected, controls, byCase)) ?? 1) - 1);
+  const side = geo.byRound.filter(
+    (value) =>
+      value !== undefined && estimate !== undefined && (estimate >= 1 ? value > 1 : value < 1),
+  ).length;
   const firsts = timed
     .map(([kase]) => stats[kase][column]!.ratioFirst!)
     .filter((value) => Number.isFinite(value));
   return {
-    ratio: geo.ratio,
+    ratio: estimate ?? geo.ratio,
+    pooled: geo.ratio,
+    ...(estimate !== undefined && { paired: estimate }),
     half: geo.half,
-    cases: timed.length,
+    cases: expected.length,
     ...(firsts.length > 0 && { first: geomean(firsts) }),
     rounds: geo.rounds,
-    side: geo.side,
+    side,
     band,
-    real: isReal(geo, band, FLOOR_GEOMEAN),
+    real: estimate !== undefined && isReal({ ...geo, ratio: estimate, side }, band, FLOOR_GEOMEAN),
   };
 };
 
@@ -275,13 +302,15 @@ const noiseIn = (
   engine: string,
   base: string,
   aaPairs: Map<string, Paired> | undefined,
+  twin?: string,
 ): EngineNoise => {
   const aa = noiseOf(
-    [...(aaPairs ?? [])].filter(([kase]) => isTimed(kase)).map(([, each]) => each),
+    [...(aaPairs ?? [])].filter(([kase]) => inAggregate(run, kase)).map(([, each]) => each),
+    twin === undefined ? undefined : aggregateCases(run, engine, base, twin).length,
   );
   const present = Object.entries(run.results[engine] ?? {}).flatMap(([kase, { columns }]) => {
     const cell = columns[base];
-    if (isMem(kase) || !cell) return [];
+    if (isHeap(run, kase) || !cell) return [];
     return [cell.rounds.flatMap((samples, round) => (samples?.length ? [round] : []))];
   });
   const clean = present.map((rounds) => rounds.length);
@@ -289,7 +318,8 @@ const noiseIn = (
     ...(aa !== undefined && { aa }),
     cases: clean.length,
     few: clean.filter((rounds) => rounds < MIN_ROUNDS).length,
-    rounds: new Set(present.flat()).size,
+    rounds:
+      present[0]?.filter((round) => present.every((other) => other.includes(round))).length ?? 0,
     caseRounds: clean.length === 0 ? 0 : Math.floor(median(clean)),
   };
 };
@@ -307,16 +337,17 @@ export const analyse = (record: RunRecord, baseOption?: string): Analysis => {
     summary[engine] = stats;
     geomeans[engine] = {};
     const aaPairs = aa === undefined ? undefined : pairs.get(aa);
-    noise[engine] = noiseIn(run, engine, base, aaPairs);
+    noise[engine] = noiseIn(run, engine, base, aaPairs, aa);
     for (const [column, byCase] of pairs) {
       // Per case against the A/A column's |ratio − 1| for that case (so the twin itself never passes)
       for (const [kase, compared] of byCase) {
         const stat = stats[kase][column]!;
         const aaCompared = aaPairs?.get(kase);
         stat.band = aaCompared === undefined ? 0 : Math.abs(aaCompared.ratio - 1);
-        stat.real = isReal(compared, stat.band, FLOOR_CASE);
+        stat.real =
+          (aa === undefined || aaCompared !== undefined) && isReal(compared, stat.band, FLOOR_CASE);
       }
-      const geo = geoStat(byCase, stats, column, aaPairs);
+      const geo = geoStat(run, byCase, stats, { column, base, twin: aa, engine }, aaPairs);
       if (geo !== undefined) geomeans[engine][column] = geo;
     }
   }
@@ -361,9 +392,11 @@ const cellText = (
   baseStat: CaseStat | null | undefined,
 ): string => {
   if (stat === null) return "n/a";
+  if (stat?.opsMismatch !== undefined)
+    return `${time(stat.median)}/op (${stat.opsMismatch} ops; workload differs)`;
   if (stat?.ratioMedian === undefined) return "-";
   const modes = stat.bimodal !== undefined || baseStat?.bimodal !== undefined ? "~" : "";
-  return `${ratioText(stat.ratioMedian)}${stat.real ? "*" : ""}${modes}${disagrees(stat) ? "!" : ""}${pm(stat.half)}`;
+  return `${ratioText(stat.ratioMedian)}${stat.real ? "*" : ""}${modes}${disagrees(stat) ? "!" : ""} (pooled); paired ${ratioText(stat.ratioRounds!)}${pm(stat.half)}`;
 };
 
 const table = (head: string[], rows: string[][]): string[] => [
@@ -473,7 +506,7 @@ const timedCells = (run: RunRecord): Map<string, Map<number, boolean>> => {
   const timed = new Set(
     Object.entries(run.results).flatMap(([engine, byCase]) =>
       Object.entries(byCase).flatMap(([kase, { suite }]) =>
-        isMem(kase) ? [] : [`${engine} ${suite}`],
+        isHeap(run, kase) ? [] : [`${engine} ${suite}`],
       ),
     ),
   );
@@ -844,6 +877,9 @@ const header = (run: RunRecord): string[] => {
       : [
           `${gitText("stage1 root", run.git.root)}; ${gitText("tool", run.git.tool)}${run.code === undefined ? "" : `; code tool ${run.code.tool}, suite ${run.code.suite}`}`,
         ]),
+    ...Object.entries(run.columnSources ?? {}).map(([label, source]) =>
+      gitText(`column ${label} (${source.variant})`, source.git),
+    ),
     ...(run.tools === undefined
       ? []
       : [
@@ -872,21 +908,48 @@ const header = (run: RunRecord): string[] => {
     ...(run.checks === undefined && run.gate ? [run.gate] : []),
     run.smoke
       ? "SMOKE: repeat counts ÷20, 1+2 samples, JIT still tiering: a harness check, never a verdict."
-      : `rule: pooled-median ratio ± 95% t of the per-round paired ratios; * = real: ≥ ${pct(FLOOR_CASE)} per case / ${pct(FLOOR_GEOMEAN)} geomean, outside the A/A band, ≥ K of R paired rounds on its side (the 5% sign test, e.g. 14 of 18; R ≥ ${MIN_ROUNDS}); ~ = bimodal across processes (a gap ≥ ${pct(BIMODAL_GAP)} between per-round medians and ≥ 4× the within-process SD: read per-round ratios); ! = the pooled median lies outside the per-round ratios' ± around their geometric mean (shown only: read per-round ratios)`,
+      : `rule: pooled-median ratio; paired estimate with its 95% interval; * = real: ≥ ${pct(FLOOR_CASE)} per case / ${pct(FLOOR_GEOMEAN)} geomean, outside the A/A band, ≥ K of R paired rounds on its side (the 5% sign test, e.g. 14 of 18; R ≥ ${MIN_ROUNDS}); ~ = bimodal across processes (a gap ≥ ${pct(BIMODAL_GAP)} between per-round medians and ≥ 4× the within-process SD: read per-round ratios); ! = the pooled median lies outside the per-round ratios' ± around their geometric mean (shown only: read per-round ratios)`,
   ];
 };
 
 const bytesText = (stat: CaseStat | null | undefined): string =>
   stat === null ? "n/a" : stat === undefined ? "-" : `${stat.median.toFixed(1)}B`;
 
+const shortestSample = (
+  stats: EngineSummary[string],
+  others: string[],
+  base: string,
+  tick: number | undefined,
+  effect: number,
+): string => {
+  const [fastest] = others
+    .filter((column) => stats[column] && !column.startsWith(`${base}~`))
+    .toSorted((left, right) => stats[left]!.sampleMs - stats[right]!.sampleMs);
+  const shortest = fastest === undefined ? undefined : stats[fastest]?.sampleMs;
+  const limited =
+    tick !== undefined
+    && shortest !== undefined
+    && tick >= 1000 * Math.min(shortest, stats[base]?.sampleMs ?? shortest) * effect;
+  return shortest === undefined
+    ? "-"
+    : `${fastest} ${shortest.toPrecision(3)}${tick === undefined ? " (timer step unknown)" : limited ? " (timer step ≥ target change)" : ""}`;
+};
+
+const timerStep = (check?: Check): number | undefined =>
+  check?.timed?.quantumUs
+  ?? check?.gate?.quantumUs
+  ?? check?.suite?.page?.quantumUs
+  ?? check?.suite?.tier?.quantumUs;
+
 /** Every case: ops, the base's ms per sample and time per op, each column's ratio (mem: bytes). */
 const caseTable = (run: RunRecord, engine: string, { base, summary }: Analysis): string[] => {
+  const tick = timerStep(run.checks?.[engine]);
   const others = run.columns.filter((column) => column !== base);
   const rows: string[][] = [];
   for (const [kase, stats] of Object.entries(summary[engine])) {
     const baseStat = stats[base];
     const ops = run.results[engine][kase].columns[base]?.ops;
-    const mem = isMem(kase);
+    const mem = isHeap(run, kase);
     const cells = others.map((column) =>
       mem ? bytesText(stats[column]) : cellText(stats[column], baseStat),
     );
@@ -897,7 +960,8 @@ const caseTable = (run: RunRecord, engine: string, { base, summary }: Analysis):
         ? "n/a"
         : baseStat === undefined || mem
           ? "-"
-          : baseStat.sampleMs.toFixed(1),
+          : baseStat.sampleMs.toPrecision(3),
+      mem ? "-" : shortestSample(stats, others, base, tick, run.target?.effect ?? FLOOR_CASE),
       mem
         ? bytesText(baseStat)
         : baseStat === null
@@ -908,7 +972,10 @@ const caseTable = (run: RunRecord, engine: string, { base, summary }: Analysis):
       ...cells,
     ]);
   }
-  return table(["case", "ops", "ms/sample", `${base} per op`, ...others], rows);
+  return table(
+    ["case", "ops", "base ms/sample", "shortest candidate ms/sample", `${base} per op`, ...others],
+    rows,
+  );
 };
 
 /** Wall per round of each column on `engine`, s. */
@@ -945,7 +1012,7 @@ const geoRoundsOf = (noise: EngineNoise): number => noise.aa?.geoRounds ?? noise
 
 /** No `*` at all on an engine with `rounds` rounds with a clean case (fewer than MIN_ROUNDS). */
 const noneText = (rounds: number): string =>
-  `no \`*\` possible: ${roundsText(rounds)} with a clean case`;
+  `geomean needs 6 complete rounds: ${roundsText(rounds)} available`;
 
 /**
  * What `*` can catch in this run: the smallest change it catches 80% of the time (stats.ts
@@ -961,7 +1028,7 @@ export const resolvingLine = (noise: EngineNoise, twin: boolean): string => {
   if (rounds < MIN_ROUNDS) return `${noneText(rounds)}; ${short}`;
   if (aa === undefined)
     return `resolving power unknown (${twin ? "the A/A twin has no case with 2 paired rounds" : "no A/A twin"}); ${short}`;
-  return `resolving power (A/A σ: geomean ${pct(aa.geo)} over ${aa.geoRounds} rounds with a clean case, case median ${pct(aa.caseMed)} robust σ over ${aa.caseRounds} clean rounds): \`*\` catches 80%: geomean ${catches(aa.geo, aa.geoRounds, FLOOR_GEOMEAN)}, case median ${catches(aa.caseMed, aa.caseRounds, FLOOR_CASE)}; ${short}`;
+  return `resolving power (A/A σ: geomean ${pct(aa.geo)} over ${aa.geoRounds} complete rounds, case median ${pct(aa.caseMed)} robust σ over ${aa.caseRounds} clean rounds): \`*\` catches 80%: geomean ${catches(aa.geo, aa.geoRounds, FLOOR_GEOMEAN)}, case median ${catches(aa.caseMed, aa.caseRounds, FLOOR_CASE)}; ${short}`;
 };
 
 /**
@@ -1013,7 +1080,7 @@ const caseLines = (stats: EngineSummary, all: boolean): string[] => {
         );
       if (stat?.real)
         real.push(
-          `${column} ${kase} ${ratioText(stat.ratioMedian!)}${pm(stat.half)} (${stat.side}/${stat.pairedRounds})`,
+          `${column} ${kase} ${ratioText(stat.ratioMedian!)} pooled; paired ${ratioText(stat.ratioRounds!)}${pm(stat.half)} (${stat.side}/${stat.pairedRounds})`,
         );
     }
   }
@@ -1042,7 +1109,8 @@ const engineSection = (
   const picks = picksOf(run, stats, options.pick);
   const geo = geomeans[engine] ?? {};
   const geoCases = Object.values(geo)[0]?.cases ?? 0;
-  const rounds = Math.max(0, ...Object.values(geo).map((each) => each.rounds));
+  const coverage = Object.values(geo).map((each) => each.rounds);
+  const rounds = coverage.length > 0 ? Math.min(...coverage) : 0;
   const out = [
     "",
     `## ${armText(run, engine)}: ratios to ${base}${aa === undefined ? " (no A/A column: bands 0)" : `, A/A ${aa}`}, ${rounds} paired round${rounds === 1 ? "" : "s"} in the geomean (${rounds < MIN_ROUNDS ? `no K below ${MIN_ROUNDS}` : `K = ${kOf(rounds)}`}; a case's own with unclean cells)`,
@@ -1063,7 +1131,9 @@ const engineSection = (
     return [
       column,
       ...picks.map(([, kase]) => cellText(stats[kase]?.[column], stats[kase]?.[base])),
-      own === undefined ? "-" : `${ratioText(own.ratio)}${own.real ? "*" : ""}${pm(own.half)}`,
+      own === undefined
+        ? "-"
+        : `${own.rounds ? ratioText(own.ratio) : "-"}${own.real ? "*" : ""}${pm(own.half)} (${own.rounds} complete, ${own.cases} cases; pooled ${ratioText(own.pooled ?? own.ratio)})`,
       own?.first === undefined ? "-" : ratioText(own.first),
     ];
   });
@@ -1080,7 +1150,7 @@ const engineSection = (
     aa === undefined
       ? []
       : Object.entries(stats)
-          .filter(([kase]) => isTimed(kase))
+          .filter(([kase]) => inAggregate(run, kase))
           .map(([, byColumn]) => byColumn[aa])
           .filter((stat) => stat?.ratioMedian !== undefined);
   if (aaStats.length > 0) {

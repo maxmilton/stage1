@@ -152,7 +152,6 @@ brotli): `lib` +9 / +10 B, an `app` +1 / +7 B (minified +22 B), since an app tha
 `ownerOf` then ships it. With `ownerOf` imported too: `lib` −13 / −20 B, `app` −9 / −7 B (minified
 −44 B); all of `stage1`: −10 / −3 B.
 
-Engines older than the tool runs (Chromium in 2016–2019 TVs) are not in it yet (bench/README.md "Not
-in the tool yet"). An earlier harness ran Node 6, 8 and 10 (V8 5.1, 6.2, 6.8): on V8 6.2 and 6.8 inject's
+Engines older than the tool runs (Chromium in 2016–2019 TVs) are not in it yet. An earlier harness ran Node 6, 8 and 10 (V8 5.1, 6.2, 6.8): on V8 6.2 and 6.8 inject's
 lookups cost about what they cost on Node 22; on V8 5.1 3.5–6× more, and a miss 8 owners deep 600 ns
 (its WeakMap) against 40–65 ns on V8 6.x.

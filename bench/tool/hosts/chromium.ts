@@ -119,7 +119,7 @@ export const isShell = (exe: string): boolean => basename(real(exe)) === "chrome
  * A chrome arm's notes when CHROMIUM=<exe> (`chosen`) is another build than Playwright's own
  * (`own`, by real path; `pinned`: its version): the version gate and `compare` key on the version
  * alone, so the records compare only with records of this build. The headless shell's says how it
- * differs (bench/README.md "Chrome's headless shell").
+ * differs (bench/METHODOLOGY.md "Chrome's headless shell").
  */
 export const overrideNotes = (chosen: string | undefined, own: string, pinned: string): string[] =>
   chosen === undefined || chosen === "" || real(chosen) === real(own)

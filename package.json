@@ -61,6 +61,7 @@
     "./package.json": "./package.json"
   },
   "scripts": {
+    "bench": "bun bench/tool/bench.ts",
     "build": "bun build.ts",
     "lint": "bun lint:fmt && bun lint:js && bun lint:ts",
     "lint:fmt": "oxfmt --check",

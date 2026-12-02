@@ -6,7 +6,7 @@
 // - build: the engine's version (with a Firefox or WebKit arm's path: host build or image) when it
 //   differs between the records: a ratio can move with the engine, not the code;
 // - setup: the CPU counts the engines saw (procs[].cpus) or the CPUs the runs may use (--pin) when
-//   they differ, with what that moved in measured runs on one machine (`setupLine`; README "Small
+//   they differ, with what that moved in measured runs on one machine (`setupLine`; bench/METHODOLOGY.md "Small
 //   machines"), and the CPU accounting when it differs (`accountingLine`);
 // - cells: the (case, column) cells only one record has, n/a rows that differ, and `ops` that
 //   differ (smoke against smoke: sizes ÷ 20);
@@ -19,16 +19,15 @@
 //   without ± (one round) get no verdict.
 // Both records' unclean cells are left out first (report.ts `masked`), as in their reports.
 //   bun bench/tool/bench.ts compare <new.json> <old.json> [--engines=chrome:chromium,bun,…]
-
 // Records come from JSON, so lookups the types call total can miss; maps are filled before reads
 // oxlint-disable typescript/no-unnecessary-condition typescript/no-non-null-assertion no-continue
 // oxlint-disable oxclippy/similar-names
 
 import type { Check } from "./engines.ts";
 import { freqChanges } from "./machine.ts";
-import type { RunRecord } from "./record.ts";
+import { aggregateCases, isHeap, type RunRecord } from "./record.ts";
 import { masked } from "./report.ts";
-import { bimodal, geomeanOf, type Paired, paired, roundsRatio } from "./stats.ts";
+import { aggregateOf, bimodal, type Paired, paired, roundsRatio } from "./stats.ts";
 
 /** A comparison's mean per-round log ratio (NaN with no rounds). */
 const meanLog = (compared: Paired): number => Math.log(roundsRatio(compared) ?? Number.NaN);
@@ -48,11 +47,11 @@ export const agree = (one: Paired, other: Paired): boolean | undefined => {
   return Math.abs(meanLog(one) - meanLog(other)) <= limit;
 };
 
-const isTimed = (kase: string): boolean => !kase.startsWith("mem") && !kase.startsWith("cold");
 /** A comparison as text: the pooled median, exp of the mean per-round log ratio, and its ±. */
 const ratio = (compared: Paired): string => {
   const rounds = roundsRatio(compared);
-  return `${compared.ratio.toFixed(3)}${rounds === undefined ? "" : ` (per round ${rounds.toFixed(3)})`}${Number.isFinite(compared.half) ? ` ±${(compared.half * 100).toFixed(1)}%` : ""}`;
+  const width = Number.isFinite(compared.half) ? ` ±${(compared.half * 100).toFixed(1)}%` : "";
+  return `${compared.ratio.toFixed(3)} pooled${rounds === undefined ? "" : ` (paired ${rounds.toFixed(3)}${width})`}`;
 };
 const verdict = (ok: boolean | undefined): string => {
   if (ok === undefined) return "no ±";
@@ -66,7 +65,7 @@ const pairsOf = (run: RunRecord, engine: string, column: string): Map<string, Pa
   for (const [kase, { columns }] of Object.entries(run.results[engine] ?? {})) {
     const baseCell = columns[base];
     const cell = columns[column];
-    if (!isTimed(kase) || !baseCell || !cell) continue;
+    if (isHeap(run, kase) || !baseCell || !cell || baseCell.ops !== cell.ops) continue;
     const compared = paired(baseCell.rounds, cell.rounds);
     if (compared !== undefined) out.set(kase, compared);
   }
@@ -102,7 +101,7 @@ const cpusUsed = (run: RunRecord): string | undefined =>
 /**
  * What a setup difference moved in measured runs: the store suite's signals against klass, three
  * runs at 16 CPUs and three pinned to 2 on one machine with one seed, up to 6 h apart
- * (2026-11-28); and at one count, which CPUs (README "Small machines").
+ * (2026-11-28); and at one count, which CPUs (bench/METHODOLOGY.md "Small machines").
  */
 const SETUP_MOVED =
   "on one machine, across 16 and 2 CPUs geomeans moved by at most ~1.2% per pair of runs, while single cases moved consistently by up to ~18% (bun write_effect and create4_after, node create16 and read4, chrome batch4, component and track4, chrome-maglev component): confirm a decision that rests on one case on the target setup";
@@ -153,7 +152,7 @@ export const accountingLine = (newer: RunRecord, older: RunRecord): string[] => 
   return now === then
     ? []
     : [
-        `setup differs: CPU accounting ${now} (new) vs ${then} (old): the unclean cells left out were read from the run's ${now === "tree" ? "process tree in the new record, its systemd scope in the old" : "systemd scope in the new record, its process tree in the old"}, which agreed within 0.11 cores per process where both were read (README "Tree accounting")`,
+        `setup differs: CPU accounting ${now} (new) vs ${then} (old): the unclean cells left out were read from the run's ${now === "tree" ? "process tree in the new record, its systemd scope in the old" : "systemd scope in the new record, its process tree in the old"}, which agreed within 0.11 cores per process where both were read (bench/METHODOLOGY.md "Tree accounting")`,
       ];
 };
 
@@ -176,7 +175,7 @@ export const machineLine = (newer: RunRecord, older: RunRecord): string[] => {
   return changed.length === 0
     ? []
     : [
-        `machine differs (old -> new): ${changed.join(", ")}${host.length === 0 ? "" : ': margins measured on one machine need not hold here (README "Records")'}`,
+        `machine differs (old -> new): ${changed.join(", ")}${host.length === 0 ? "" : ': margins measured on one machine need not hold here (bench/METHODOLOGY.md "Records")'}`,
       ];
 };
 
@@ -212,6 +211,24 @@ const cellLines = (
   return out;
 };
 
+const compareGeomeans = (
+  cases: string[],
+  left: Map<string, Paired>,
+  right: Map<string, Paired>,
+  controls: (Map<string, Paired> | undefined)[],
+) => {
+  if (cases.length === 0) return { text: "no cases in the aggregate", agrees: undefined };
+  const current = aggregateOf(cases, left, controls[0]);
+  const previous = aggregateOf(cases, right, controls[1]);
+  if (!current.rounds || !previous.rounds)
+    return { text: "no complete rounds for the shared aggregate", agrees: undefined };
+  const agrees = agree(current, previous);
+  return {
+    text: `geomean (${cases.length} cases) ${ratio(current)} vs ${ratio(previous)} ${verdict(agrees)}`,
+    agrees,
+  };
+};
+
 /** The `compare` command's text: `newer` against `older`, engines paired as `engines` (new, old). */
 export const compare = (
   newerRecord: RunRecord,
@@ -225,7 +242,7 @@ export const compare = (
   const picks = (newer.picks ?? older.picks ?? []).slice(0, 3);
   const out = [
     `base ${newer.columns[0]}; columns in both: ${columns.join(" ")}`,
-    `agreement: mean per-round log ratios within their combined 95% half-widths; each run's own noise only (README "Records")`,
+    `agreement: mean per-round log ratios within their combined 95% half-widths; each run's own noise only (bench/METHODOLOGY.md "Records")`,
     ...machineLine(newer, older),
     ...setupLine(newer, older, engines),
     ...accountingLine(newer, older),
@@ -271,9 +288,19 @@ export const compare = (
           );
         }
       }
-      const ga = geomeanOf(both.map((kase) => pa.get(kase)!));
-      const gb = geomeanOf(both.map((kase) => pb.get(kase)!));
-      if (judged === 0 && agree(ga, gb) === undefined) {
+      const workloads = [newer, older].map((record, index) => {
+        const arm = index === 0 ? engine : olderEngine;
+        return aggregateCases(record, arm, record.columns[0], column);
+      });
+      const aggregate = workloads[0].filter((name) => workloads[1].includes(name));
+      const controls = [newer, older].map((record, index) => {
+        const twin = record.columns.find((name) => name.startsWith(`${record.columns[0]}~`));
+        return twin === undefined
+          ? undefined
+          : pairsOf(record, index === 0 ? engine : olderEngine, twin);
+      });
+      const geo = compareGeomeans(aggregate, pa, pb, controls);
+      if (judged === 0 && geo.agrees === undefined) {
         out.push(`${column}: no ± (a one-round record): ratios not compared`);
         continue;
       }
@@ -285,7 +312,7 @@ export const compare = (
         );
       out.push(
         [
-          `${column}: geomean (${both.length} cases) ${ratio(ga)} vs ${ratio(gb)} ${verdict(agree(ga, gb))}`,
+          `${column}: ${geo.text}`,
           ...pickText,
           `cases within ${agreed} of ${judged}`,
           ...(misses.length > 0 ? [`misses: ${misses.join("; ")}`] : []),

@@ -3,7 +3,6 @@
 // (systemd-detect-virt, container markers: recorded only), and this process's nice/policy; plus git
 // provenance.
 //   bun bench/tool/bench.ts env [--json]
-
 // sysfs/procfs reads that may be missing on other machines (hence the fallbacks); `vars` records env
 // oxlint-disable node/no-sync node/no-process-env
 
@@ -11,7 +10,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { cpus, hostname, loadavg, release } from "node:os";
 import { sha } from "./bundle.ts";
-import type { Git } from "./record.ts";
+import type { Git, RunRecord } from "./record.ts";
+import type { ColumnSources } from "./suite.ts";
 
 const read = (path: string): string | undefined => {
   try {
@@ -64,6 +64,24 @@ export const git = (dir: string): Git => {
     ...(dirty !== undefined && { dirty }),
     ...(diff !== undefined && diff !== "" && { diff: sha(diff) }),
   };
+};
+
+/** Resolve git facts once per tree even if several columns and twins use it. */
+export const columnProvenance = (
+  sources: ColumnSources,
+): NonNullable<RunRecord["columnSources"]> => {
+  const trees = Object.fromEntries(
+    [...new Set(Object.values(sources).map((column) => column.root))].map((root) => [
+      root,
+      git(root),
+    ]),
+  );
+  return Object.fromEntries(
+    Object.entries(sources).map(([label, column]) => [
+      label,
+      { ...column, git: trees[column.root] },
+    ]),
+  );
 };
 
 /**

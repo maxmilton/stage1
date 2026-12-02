@@ -86,7 +86,7 @@ import {
   weightRun,
 } from "./run.ts";
 import { capOf } from "./stats.ts";
-import { entryOf } from "./suite.ts";
+import { entryOf, loadSuite, parseColumns, rowProblem, selectedCases } from "./suite.ts";
 
 const COLUMNS = ["a", "b", "c", "d"];
 /** `rounds` orders as a run draws them. */
@@ -1284,6 +1284,11 @@ describe("busyStop", () => {
 
 describe("newRecord", () => {
   const options: RunOptions = {
+    selected: selectedCases(store, "."),
+    sources: {
+      signals: { variant: "signals", root: TREE },
+      klass: { variant: "klass", root: TREE },
+    },
     suite: store,
     columns: ["signals", "klass"],
     engines: ["bun"],
@@ -2376,7 +2381,7 @@ describe("endProblems", () => {
     run.checks = { bun: { pass: false, problems: ["gate failed"] } as unknown as Check };
     expect(endProblems(run, { dropped: new Set(), gated: true })).toEqual([
       { engine: "bun", text: "bun: gate failed" },
-      { engine: "node", text: "node: no `*` possible: 4 rounds with a clean case" },
+      { engine: "node", text: "node: geomean needs 6 complete rounds: 4 rounds available" },
     ]);
     expect(endProblems(run, { dropped: new Set(), gated: false })).toEqual([
       { engine: "bun", text: "bun: gate failed" },
@@ -2389,7 +2394,7 @@ describe("starless", () => {
     expect.assertions(1);
     const run = ranCells({ bun: cellOf(6), node: cellOf(6, [2]) });
     expect(starless(run, new Set())).toEqual([
-      { engine: "node", text: "node: no `*` possible: 5 rounds with a clean case" },
+      { engine: "node", text: "node: geomean needs 6 complete rounds: 5 rounds available" },
     ]);
   });
   test("leaves out information arms and dropped arms", () => {
@@ -2402,13 +2407,13 @@ describe("starless", () => {
     // Rounds 2–7 have samples, the 7th cut: 5 clean of the 6 counted
     const run = ranCells({ bun: cellOf(7, [0]) });
     expect(starless(run, new Set())).toEqual([
-      { engine: "bun", text: "bun: no `*` possible: 5 rounds with a clean case" },
+      { engine: "bun", text: "bun: geomean needs 6 complete rounds: 5 rounds available" },
     ]);
   });
-  test("names a judged arm whose median case has fewer than 6 clean rounds, its geomean's * possible", () => {
+  test("requires six complete rounds even if another case has six", () => {
     expect.assertions(1);
     const run = ranCells({ bun: cellOf(6, [0]) });
-    // A second case with every round clean: the geomean has 6 rounds, the median case 5.5 → 5
+    // Only five rounds include both cases.
     run.results["bun"]["read16"] = {
       suite: "read",
       columns: { base: cellOf(6), "base~aa": cellOf(6) },
@@ -2416,7 +2421,7 @@ describe("starless", () => {
     expect(starless(run, new Set())).toEqual([
       {
         engine: "bun",
-        text: "bun: the median case has 5 clean rounds: no `*` on half the cases or more (the geomean's is possible)",
+        text: "bun: geomean needs 6 complete rounds: 5 rounds available",
       },
     ]);
   });
@@ -2599,4 +2604,65 @@ describe("gate line (report)", () => {
     const { gateWindowMs: _, ...older } = gated();
     expect(lineOf(older, "gate:")).toBeUndefined();
   });
+});
+
+test("regression: plan rejects an empty case selection", () => {
+  expect.assertions(2);
+  const result = Bun.spawnSync([
+    process.execPath,
+    `${import.meta.dir}/bench.ts`,
+    "plan",
+    "store",
+    "--cases=^absent$",
+  ]);
+  expect(result.exitCode).toBe(2);
+  expect(result.stderr.toString()).toContain("No case matches");
+});
+
+test("an external suite resolves its real directory for provenance", async () => {
+  expect.assertions(1);
+  const dir = mkdtempSync(`${tmpdir()}/bench-external-`);
+  try {
+    writeFileSync(`${dir}/suite.ts`, 'export const suite = {name:"external"};');
+    const suite = await loadSuite(`${dir}/suite.ts`);
+    expect(suite.directory).toBe(dir);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+test("a labeled twin inherits the variant and source tree of its baseline", () => {
+  expect.assertions(1);
+  const specs = ["before=signals@/old", "after=signals@/new", "before~aa"];
+  expect(parseColumns(store, specs, "/default").sources).toEqual({
+    before: { variant: "signals", root: "/old" },
+    after: { variant: "signals", root: "/new" },
+    "before~aa": { variant: "signals", root: "/old" },
+  });
+});
+
+test("duplicate column labels fail before bundling", () => {
+  expect.assertions(1);
+  expect(() => parseColumns(store, ["next=signals@/one", "next=klass@/two"], "/default")).toThrow(
+    "listed twice",
+  );
+});
+
+test("a pass must report every runnable row exactly once", () => {
+  expect.assertions(3);
+  expect(rowProblem([], ["read"], false, {})).toContain("missing cases: read");
+  expect(
+    rowProblem(
+      [
+        ["read", 1, [1]],
+        ["read", 1, [1]],
+      ],
+      ["read"],
+      false,
+      {},
+    ),
+  ).toContain("duplicate case read");
+  expect(rowProblem([["read", 2, [1]]], ["read"], false, { read: 1 })).toContain(
+    "2 ops, expected 1",
+  );
 });

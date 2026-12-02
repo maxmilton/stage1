@@ -22,7 +22,6 @@ import type { ProcRecord, RunRecord } from "./record.ts";
 import { analyse, masked, noStarText, render, resolvingLine, virtText } from "./report.ts";
 import {
   bimodal,
-  centredMeans,
   detectable,
   disagree,
   geomeanOf,
@@ -172,45 +171,13 @@ describe("geomeanOf", () => {
     expect.assertions(1);
     expect(geomeanOf([one, two]).ratio).toBeCloseTo(1.1, 6);
   });
-  test("fills a round a case lacks from the cases that have it (centred)", () => {
+  test("leaves incomplete aggregate rounds empty", () => {
     expect.assertions(1);
-    // Round 3: the cases' level √1.21 = 1.1, times `two`'s shift from its median, 1
-    expect(geomeanOf([one, two]).byRound[2]).toBeCloseTo(1.1, 9);
+    expect(geomeanOf([one, two]).byRound[2]).toBeUndefined();
   });
-  test("pairs every round some case has", () => {
+  test("counts complete rounds", () => {
     expect.assertions(1);
-    expect(geomeanOf([one, two]).rounds).toBe(3);
-  });
-});
-
-describe("centredMeans", () => {
-  test("is the plain mean of a round every case has", () => {
-    expect.assertions(1);
-    expect(
-      centredMeans([
-        [1, 4],
-        [3, 8],
-      ]),
-    ).toEqual([2, 6]);
-  });
-  test("adds a holed round's shift on the cases it has to the cases' level", () => {
-    expect.assertions(1);
-    // Medians 2 and 20, level 11; round 3 has only case 1, at 3: shift +1
-    expect(
-      centredMeans([
-        [1, 2, 3],
-        [20, 20, undefined],
-      ])[2],
-    ).toBe(12);
-  });
-  test("skips a round no case has", () => {
-    expect.assertions(1);
-    expect(
-      centredMeans([
-        [1, undefined, 3],
-        [2, undefined],
-      ])[1],
-    ).toBeUndefined();
+    expect(geomeanOf([one, two]).rounds).toBe(2);
   });
 });
 
@@ -424,18 +391,40 @@ const walled = (smoke: boolean, cases: string, seconds: number): Loaded => ({
 });
 
 describe("wallOf", () => {
+  test("prefers the requested source tree when two labels run one variant", () => {
+    expect.assertions(1);
+    const match = walled(false, ".", 4);
+    match.run.columns = ["before", "after"];
+    match.run.wall = { bun: { before: { read: 2000 }, after: { read: 4000 } } };
+    match.run.rounds = 1;
+    match.run.columnSources = {
+      before: { variant: "signals", root: "/first", git: { dir: "/first" } },
+      after: { variant: "signals", root: "/second", git: { dir: "/second" } },
+    };
+    expect(
+      wallOf([match], ["bun"], "bun", { variant: "signals", root: "/second" }, ".")?.seconds,
+    ).toBe(4);
+  });
+  test("identifies a wall borrowed from another root", () => {
+    expect.assertions(1);
+    const older = walled(false, ".", 2);
+    older.run.root = "/other";
+    expect(
+      wallOf([older], ["bun"], "bun", { variant: "signals", root: "/requested" }, ".")?.note,
+    ).toContain("/other");
+  });
   // Regression: a full-suite wall planned a two-case run 3.6–9× too long
   test("takes a smoke estimate of the same cases before a full-size wall of other cases", () => {
     expect.assertions(2);
     const runs = [walled(false, ".", 2.7), walled(true, "^read4$", 0.3)];
-    const wall = wallOf(runs, ["bun"], "bun", "signals", "^read4$");
+    const wall = wallOf(runs, ["bun"], "bun", { variant: "signals" }, "^read4$");
     expect(wall?.seconds).toBe(0.3);
     expect(wall?.note).toBe("est.");
   });
   test("takes a full-size wall before a smoke estimate of the same cases", () => {
     expect.assertions(1);
     const runs = [walled(true, ".", 3), walled(false, ".", 2.7)];
-    expect(wallOf(runs, ["bun"], "bun", "signals", ".")?.seconds).toBe(2.7);
+    expect(wallOf(runs, ["bun"], "bun", { variant: "signals" }, ".")?.seconds).toBe(2.7);
   });
 });
 
@@ -653,6 +642,10 @@ const SLOWER: Record<string, [number, number, number]> = {
 };
 
 describe("analyse", () => {
+  test("regression: includes cold-prefixed timings from legacy records in the geomean", () => {
+    expect.assertions(1);
+    expect(analyse(record({ cold_active: [10, 10, 11] })).geomeans["bun"]["next"]?.cases).toBe(1);
+  });
   test("marks a 5% case real", () => {
     expect.assertions(1);
     expect(analyse(record(SLOWER)).summary["bun"]["slower"]["next"]?.real).toBe(true);
@@ -820,7 +813,7 @@ describe("noStarText", () => {
     empty("slower", [0, 1, 2, 3, 4]);
     empty("same", [0, 1, 2, 3]);
     expect(noStarText(analyse(run).noise["bun"])).toBe(
-      "the median case has 5 clean rounds: no `*` on half the cases or more (the geomean's is possible)",
+      "geomean needs 6 complete rounds: 5 rounds available",
     );
   });
   const aa = { geo: 0.01, caseMed: 0.01, caseP75: 0.01, geoRounds: 9, caseRounds: 9 };
@@ -828,17 +821,19 @@ describe("noStarText", () => {
   test("names an engine with fewer than 6 rounds with a clean case", () => {
     expect.assertions(1);
     const { noise } = analyse(loud(record(SLOWER), [0, 1, 2, 3, 4]));
-    expect(noStarText(noise["bun"])).toBe("no `*` possible: 5 rounds with a clean case");
+    expect(noStarText(noise["bun"])).toBe("geomean needs 6 complete rounds: 5 rounds available");
   });
   test("reads the A/A twin's rounds with a clean case over the base's", () => {
     expect.assertions(1);
     expect(noStarText({ ...base, aa: { ...aa, geoRounds: 5 } })).toBe(
-      "no `*` possible: 5 rounds with a clean case",
+      "geomean needs 6 complete rounds: 5 rounds available",
     );
   });
   test("says 1 round, not 1 rounds", () => {
     expect.assertions(1);
-    expect(noStarText({ ...base, rounds: 1 })).toBe("no `*` possible: 1 round with a clean case");
+    expect(noStarText({ ...base, rounds: 1 })).toBe(
+      "geomean needs 6 complete rounds: 1 round available",
+    );
   });
   test("names an engine whose median case has fewer than 6 clean rounds, its geomean's * possible", () => {
     expect.assertions(1);
@@ -852,14 +847,16 @@ describe("noStarText", () => {
   });
   test("reads the base's rounds without an A/A twin", () => {
     expect.assertions(2);
-    expect(noStarText({ ...base, rounds: 4 })).toBe("no `*` possible: 4 rounds with a clean case");
+    expect(noStarText({ ...base, rounds: 4 })).toBe(
+      "geomean needs 6 complete rounds: 4 rounds available",
+    );
     expect(noStarText({ ...base, caseRounds: 5 })).toBe(
       "the median case has 5 clean rounds: no `*` on half the cases or more (the geomean's is possible)",
     );
   });
   test("names an engine that ran no round", () => {
     expect.assertions(1);
-    expect(noStarText()).toBe("no `*` possible: 0 rounds with a clean case");
+    expect(noStarText()).toBe("geomean needs 6 complete rounds: 0 rounds available");
   });
   test("passes an engine with no timed case (nothing to judge)", () => {
     expect.assertions(1);
@@ -904,7 +901,7 @@ describe("resolvingLine", () => {
         true,
       ),
     ).toBe(
-      "no `*` possible: 5 rounds with a clean case; 4 of 4 cases have fewer than 6 clean rounds",
+      "geomean needs 6 complete rounds: 5 rounds available; 4 of 4 cases have fewer than 6 clean rounds",
     );
   });
   test("says the resolving power is unknown without an A/A twin", () => {
@@ -918,7 +915,7 @@ describe("resolvingLine", () => {
     expect.assertions(2);
     const one = { cases: 4, few: 4, rounds: 1, caseRounds: 1 };
     const said =
-      "no `*` possible: 1 round with a clean case; 4 of 4 cases have fewer than 6 clean rounds";
+      "geomean needs 6 complete rounds: 1 round available; 4 of 4 cases have fewer than 6 clean rounds";
     expect(resolvingLine(one, true)).toBe(said);
     expect(resolvingLine(one, false)).toBe(said);
   });
@@ -1041,7 +1038,9 @@ describe("render", () => {
   test("marks that case's ratio cell with !", () => {
     expect.assertions(1);
     const run = apart();
-    expect(render(run, analyse(run), { cases: true })).toMatch(/^\| late \|.* 2\.00\*~! ±/mu);
+    expect(render(run, analyse(run), { cases: true })).toMatch(
+      /^\| late \|.* 2\.00\*~! \(pooled\); paired [\d.]+ ±/mu,
+    );
   });
   test("lists no case when the estimates agree", () => {
     expect.assertions(1);
@@ -1054,4 +1053,55 @@ describe("render", () => {
     run.results = { "chromium-old": run.results["bun"] };
     expect(render(run, analyse(run))).not.toContain("resolving power");
   });
+});
+
+test("explicit case metadata determines which cases contribute to the geomean", () => {
+  expect.assertions(2);
+  const run = record({ memory_copy: [10, 10, 20], retained: [10, 10, 40], startup: [10, 10, 80] });
+  run.heapCases = ["retained"];
+  run.excludeFromAggregate = ["startup"];
+  const result = analyse(run);
+  expect(result.geomeans["bun"]["next"].ratio).toBe(2);
+  expect(result.summary["bun"]["startup"]["next"]?.ratioMedian).toBe(8);
+});
+
+test("a single observed slowdown supplies one complete aggregate round", () => {
+  expect.assertions(1);
+  const stable = paired(rounds(1, 1, 1, 1, 1, 1), rounds(1, 1, 1, 1, 1, 1));
+  const slow = paired([[1]], [[2]]);
+  if (!stable || !slow) throw new Error("expected paired observations");
+  expect(geomeanOf([stable, slow]).rounds).toBe(1);
+});
+
+test("unequal work suppresses the speed ratio and retains each per-op duration", () => {
+  expect.assertions(2);
+  const run = record({ probe: [2, 2, 7] });
+  const cells = run.results["bun"]["probe"].columns;
+  cells["base"] = cell(2, 10);
+  cells["base"].ops = 2;
+  cells["next"] = cell(7, 10);
+  cells["next"].ops = 7;
+  const stat = analyse(run).summary["bun"]["probe"]["next"];
+  expect(stat?.ratioMedian).toBeUndefined();
+  expect(stat?.median).toBe(1e6);
+});
+
+test("a 5 µs clock flags a 35 µs candidate sample at the case floor", () => {
+  expect.assertions(1);
+  const run = record({ fast: [3, 3, 0.035] });
+  run.checks = {
+    bun: { gate: { quantumUs: 5 }, flags: {}, problems: [], notes: [] } as unknown as Check,
+  };
+  expect(render(run, analyse(run), { cases: true })).toContain(
+    "next 0.0350 (timer step ≥ target change)",
+  );
+});
+
+test("missing a configured control round removes the candidate round from inference", () => {
+  expect.assertions(1);
+  const run = record(SLOWER);
+  const twin = run.results["bun"]["slower"].columns["base~aa"];
+  if (!twin) throw new Error("expected twin");
+  twin.rounds[2] = [];
+  expect(analyse(run).geomeans["bun"]["next"].rounds).toBe(9);
 });

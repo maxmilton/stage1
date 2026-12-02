@@ -1,4 +1,4 @@
-// Tree accounting (config.ts BENCH_ACCOUNTING=tree; README "Tree accounting"): where no systemd user
+// Tree accounting (config.ts BENCH_ACCOUNTING=tree; bench/METHODOLOGY.md "Tree accounting"): where no systemd user
 // scope can be made, a locked command's own CPU is its process tree's, read from /proc and libc:
 // - `subreaper`: the command adopts its descendants' orphans (Chromium's zygotes at a browser's
 //   close, which carry its renderers' CPU, and its crash handler), so they stay in its tree; Bun

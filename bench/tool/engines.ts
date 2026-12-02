@@ -179,6 +179,7 @@ export const hostArgv = (name: string, bundle: string): string[] => {
 
 /** tier.js's result. */
 export interface Tier {
+  quantumUs?: number;
   loopMs: number;
   callsMs: number;
   /** The call-tiered overflowing `| 0` loop (best of 5): a compiler witness, never a gate. */

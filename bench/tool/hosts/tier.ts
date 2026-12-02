@@ -58,7 +58,14 @@ export const TIER_JS = String.raw`function tier() {
   try {
     efficiency = new Function("return %IsEfficiencyModeEnabled()")();
   } catch {}
+  let step = Infinity;
+  for (let last = performance.now(), end = last + 10; last < end;) {
+    const now = performance.now();
+    if (now > last) step = Math.min(step, now - last);
+    last = now;
+  }
   const out = {
+    quantumUs: step * 1000,
     loopMs: Math.round(loop * 100) / 100,
     callsMs: Math.round(calls * 100) / 100,
     wrapMs: Math.round(wrap * 100) / 100,

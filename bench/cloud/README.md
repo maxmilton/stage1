@@ -3,14 +3,14 @@
 For a timed run of the bench tool on a machine you do not sit at: a Claude Code cloud session, a CI
 runner, a small VM. Such a machine is small (a cloud session's VM is about 4 vCPUs, 16 GB, 30 GB of
 disk), its neighbours are invisible, and its time is limited, so a run there needs the checks of
-bench/README.md "Small machines" and one more step: getting the records back.
+bench/METHODOLOGY.md "Small machines" and one more step: getting the records back.
 
 - `facts.sh`: what the machine offers the tool, read without root in 1–2 min: OS, virtualization,
   CPUs and SMT (and whether `/sys/devices/system/cpu/online` is readable), the clocksource, the CPUs
   a process may use, cgroups and the controllers the user manager delegates, whether
   `systemd-run --user --scope` works, and else whether tree accounting can (a subreaper, another
   process's CPU clock, through python3 and through the tool's own tree.ts with the bun on PATH:
-  bench/README.md "Tree accounting"), PSI, memory, swap and `/dev/shm`, disk, what a browser needs
+  bench/METHODOLOGY.md "Tree accounting"), PSI, memory, swap and `/dev/shm`, disk, what a browser needs
   at launch (`ulimit -u` and the threads in use, the cgroup's `pids.max`, whether `$HOME/.config`
   takes a file, whether the sandbox allows `socket()` on AF_UNIX, `socketpair()` and `ptrace` of a
   child: "Chromium"), bun and node against the repo's pins, the hosts the install needs and node's
@@ -128,11 +128,11 @@ says, and `--disable-breakpad` or `--crash-dumps-dir` do not avoid it: SIGTRAP, 
 `chrome_crashpad_handler: --database is required`), and for a user other than root `ulimit -u` at
 64 (SIGABRT; 256 ran). Only a writable `$HOME/.config` fixes the first for the tool: an exported
 `XDG_CONFIG_HOME` lets Chrome start on its own, but never reaches the tool's browsers, which get the
-hosts' fixed environment (bench/README.md "Hosts"). And in a Codex task (Chrome 159, uid 1000 in a
+hosts' fixed environment (bench/METHODOLOGY.md "Hosts"). And in a Codex task (Chrome 159, uid 1000 in a
 Kata VM, `/sys` hidden), every full Chrome: `FATAL:chrome/browser/process_singleton_posix.cc:297]
 Check failed: . socket() failed: Operation not permitted (1)`, then crashpad's `ptrace: Operation
 not permitted (1)` and `Received signal 6`. Full Chrome opens an AF_UNIX socket for its
-ProcessSingleton before anything else, and no switch skips it (bench/README.md "Chrome's headless
+ProcessSingleton before anything else, and no switch skips it (bench/METHODOLOGY.md "Chrome's headless
 shell"). bun and node ran there, whose spawns need `socketpair()`, and so did the proxy's AF_INET
 sockets, so the sandbox likely denies `socket()` for AF_UNIX alone, and `ptrace` (a seccomp
 filter, likely: unverified). A container with podman's default seccomp profile, `socket()` on
@@ -540,17 +540,17 @@ git push origin --delete "bench-results/$N"
 Run the same A/B locally at the same commit, with the cloud run's seed, engines and cases (its
 record and report show them), so both runs use the same column orders:
 `bun bench/tool/bench.ts run store signals klass --mode=confirm --engines=<same> --cases=<same> --seed=<seed>`
-(add `--root=<tree>` for a fixed commit: bench/README.md "Commands"). Check that both headers show
+(add `--root=<tree>` for a fixed commit: bench/README.md "Compare source changes"). Check that both headers show
 the same `code` and `git.root` hashes, tools and prelude, then
 `bun bench/tool/bench.ts compare bench/records/cloud/store/<cloud>.json bench/records/store/<local>.json`.
 `compare` flags another machine (the CPU model or the virtualization: `machine differs`) and a setup
 that differs (CPU counts the engines saw, or the CPUs the runs used): across 16 and 2 CPUs on one
 machine geomeans moved by at most ~1.2% between runs, while single cases moved consistently by up to
-~18% (bench/README.md "Small machines"), so judge geomeans first and confirm a decision that rests
+~18% (bench/METHODOLOGY.md "Small machines"), so judge geomeans first and confirm a decision that rests
 on one case on the target setup. `compare`'s test is within each run only. Between runs on one
 machine with one seed, up to 6 h apart, its limits were about ±2.3% per case and ±0.7% per geomean
 at 16 CPUs (~27 rounds) and ±3.1% and ±0.9% at 2 CPUs (~20 rounds), and a klass column still missed
-6% of its cases (bench/README.md "Records"). A comparison between a cloud VM and a local run needs
+6% of its cases (bench/METHODOLOGY.md "Records"). A comparison between a cloud VM and a local run needs
 at least those margins, which no measurement covers there yet, and none covers single cases across
 setups. Expect the cloud run to mark fewer `*` (fewer rounds, more noise): weigh agreement on side
 and size, not equal marks.
@@ -583,7 +583,7 @@ Six runs of the kit (2026-11-28):
   `/sys/devices/system/cpu/online`, no `/sys/fs/cgroup`): the tool read 1 CPU there, so 0.0625
   cores clean, and stopped `busy` after 0 rounds. With 9 CPUs (clean 0.5) every cell of its first
   round, and of both smokes, would have been clean (at most 0.37 cores). The tool now reads
-  /proc/stat's per-CPU lines there (bench/README.md "Machine noise"). Its load readings already
+  /proc/stat's per-CPU lines there (bench/METHODOLOGY.md "Machine noise"). Its load readings already
   counted all 9 CPUs; only the thresholds, and the preflight's steal share (per 1 CPU), were off.
   Steal there was 0.03% at rest (at most 0.19 cores in a 100-ms window) but 0.25 cores on average
   during the run's processes, up to 0.59: the VM's host contends while the run computes. That is
@@ -615,7 +615,7 @@ it read 11.5/10.4 ms against its version gate's 6.7/6.8, TurboFan code slowed ×
 contention (every loop of the gate, the `| 0` witness too; the round that followed measured 0.79
 cores of steal), so `run.sh` left both chrome arms out and timed bun and node alone. A timed
 browser's bound is now relative to its version gate's reading, and a suite that fails on the gate's
-time alone runs again (bench/README.md "Version gate").
+time alone runs again (bench/METHODOLOGY.md "Version gate").
 
 Still open: whether a background command survives a session's pause (`run.sh`'s clock line flags a
 gap).

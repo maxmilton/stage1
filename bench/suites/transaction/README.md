@@ -146,4 +146,4 @@ Sizes (`size`, brotli, Bun + terser; Bun + swc within 10 B): `transaction` adds 
 
 Not in this suite: the earlier per-study harness this suite replaces also ran the designs on V8
 5.1 and 6.8 (Node 6 and 10, for TV-era Chromium), where `flat` and `map` stood about where they
-do here; the tool has no old-Chromium arm yet (bench/README.md, "Not in the tool yet").
+do here; the tool has no old-Chromium arm yet.

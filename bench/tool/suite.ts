@@ -4,7 +4,9 @@
 // sets `globalThis.benchLoaded`, and calls `globalThis.benchReport(rows, error)` once (rows:
 // hosts/globals.ts `Row`); cases size their work with hosts/common.ts (`n`, `measure`, SMOKE).
 
-import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { INFRA } from "./config.ts";
 
 export interface Loaded {
@@ -24,6 +26,8 @@ export interface SizeSet {
 }
 
 export interface Suite {
+  /** Set by the loader for the suite source hash. */
+  directory?: string;
   name: string;
   /** Group -> its cases in run order; one process or page per (column, group) per round. */
   groups: Readonly<Record<string, readonly string[]>>;
@@ -61,6 +65,7 @@ export interface Suite {
    * Groups whose rows read the heap (`benchHeap`): an engine with none (engines.ts `heap: false`,
    * WebKit) runs them as n/a rows.
    */
+  excludeFromAggregate?: readonly string[];
   heapGroups?: readonly string[];
   size?: {
     entries: (variant: string) => Promise<SizeSet>;
@@ -69,11 +74,54 @@ export interface Suite {
   };
 }
 
-export const loadSuite = async (name: string): Promise<Suite> => {
-  const file = `${INFRA}/suites/${name}/suite.ts`;
-  // oxlint-disable-next-line node/no-sync -- one check per command
-  if (!/^[\w-]+$/u.test(name) || !existsSync(file)) throw new Error(`No suite ${name} (${file})`);
-  return ((await import(file)) as { suite: Suite }).suite;
+export const loadSuite = async (arg: string): Promise<Suite & { directory: string }> => {
+  const file = /^[\w-]+$/u.test(arg) ? `${INFRA}/suites/${arg}/suite.ts` : resolve(arg);
+  if (basename(file) !== "suite.ts") throw new Error(`No suite ${arg} (${file})`);
+  const { suite } = (await import(pathToFileURL(file).href)) as { suite: Suite };
+  if (typeof suite.name !== "string" || !/^[\w-]+$/u.test(suite.name))
+    throw new Error(`Invalid suite name in ${file}`);
+  return { ...suite, directory: dirname(await realpath(file)) };
+};
+
+/** Groups and case names in the order they run. */
+export const selectedCases = (suite: Suite, pattern: string): Record<string, string[]> => {
+  const filter = new RegExp(pattern, "u");
+  const selected = Object.create(null) as Record<string, string[]>;
+  for (const [group, names] of Object.entries(suite.groups)) {
+    const matches = names.filter((name) => filter.test(name));
+    if (matches.length > 0) selected[group] = matches;
+  }
+  if (Object.keys(selected).length === 0) throw new Error(`No case matches --cases=${pattern}`);
+  return selected;
+};
+
+/** The variant a column runs: `variant~tag` (the same code bundled separately: an A/A twin). */
+export const variantOf = (column: string): string => column.split("~")[0];
+
+export type ColumnSources = Record<string, { variant: string; root: string }>;
+
+export const parseColumns = (
+  suite: Suite,
+  specs: string[],
+  root: string,
+): { columns: string[]; sources: ColumnSources } => {
+  const columns: string[] = [];
+  const available = new Set(suite.variants());
+  const sources = Object.create(null) as ColumnSources;
+  for (const arg of specs) {
+    const match = /^(?<label>[\w.-]+)=(?<variant>[\w.-]+)@(?<root>.+)$/u.exec(arg)?.groups;
+    const label = match?.["label"] ?? arg;
+    const base = variantOf(label);
+    const inherited = Object.hasOwn(sources, base) ? sources[base] : undefined;
+    const variant = match?.["variant"] ?? inherited?.variant ?? base;
+    if (!/^[\w.-]+(?:~[\w.-]+)?$/u.test(label) || !available.has(variant))
+      throw new Error(`No variant ${variant} in suite ${suite.name} (${arg})`);
+    if (Object.hasOwn(Object.prototype, label)) throw new Error(`Reserved column label: ${label}`);
+    if (Object.hasOwn(sources, label)) throw new Error(`A column is listed twice: ${label}`);
+    columns.push(label);
+    sources[label] = { variant, root: resolve(match?.["root"] ?? inherited?.root ?? root) };
+  }
+  return { columns, sources };
 };
 
 /** `source` calling the suite's prelude first when `prelude` (every entry the tool bundles). */
@@ -82,12 +130,64 @@ export const withPrelude = (suite: Suite, prelude: boolean, source: string): str
     ? `import { prelude as benchPrelude } from ${JSON.stringify(suite.prelude)};\nbenchPrelude();\n${source}`
     : source;
 
-/** The variant a column runs: `variant~tag` (the same code bundled separately: an A/A twin). */
-export const variantOf = (column: string): string => column.split("~")[0];
-
 /** The entry the runner bundles: the suite's, calling its prelude first when `prelude`. */
 export const entryOf = (
   suite: Suite,
   prelude: boolean,
   ...args: Parameters<Suite["entry"]>
 ): string => withPrelude(suite, prelude, suite.entry(...args));
+
+/** Source for suites that call a group synchronously with an adapter and a case predicate. */
+export const adapterEntry =
+  (
+    adapter: readonly string[],
+    variantFile: (variant: string) => string,
+    casesFile: string,
+  ): Suite["entry"] =>
+  (variant, _loaded, group, cases, na) => {
+    const fn = `${group}Suite`;
+    const quote = JSON.stringify;
+    return [
+      `import { ${adapter.join(", ")} } from ${quote(variantFile(variant))};`,
+      `import { ${fn} } from ${quote(casesFile)};`,
+      "globalThis.benchLoaded = performance.now();",
+      `const api = { ${adapter.join(", ")} };`,
+      `const cases = new RegExp(${quote(cases)}, "u");`,
+      `const skip = new Set(${quote(na)});`,
+      "const log = [];",
+      "let rows = [];",
+      `try { rows = ${fn}(api, (name) => cases.test(name) && !skip.has(name)); }`,
+      "catch (error) { log.push(String(error?.stack ?? error)); }",
+      `globalThis.benchReport(rows, log.length > 0 ? log.join("\\n") : undefined);`,
+    ].join("\n");
+  };
+
+/** Check the complete host response before any of its samples enter a round. */
+export const rowProblem = (
+  rows: unknown,
+  expected: readonly string[],
+  heap: boolean,
+  counts: Readonly<Record<string, number>>,
+): string | undefined => {
+  if (!Array.isArray(rows)) return "expected a list of rows";
+  const missing = new Set(expected);
+  for (const entry of rows) {
+    if (!Array.isArray(entry) || entry.length !== 3) return "malformed result row";
+    const [name, ops, samples] = entry as [string, number, unknown];
+    if (!missing.delete(name)) return `unexpected or duplicate case ${name}`;
+    if (
+      !Number.isSafeInteger(ops)
+      || ops <= 0
+      || !Array.isArray(samples)
+      || samples.length === 0
+      || !samples.every(
+        (value: unknown) =>
+          typeof value === "number" && Number.isFinite(value) && (heap || value > 0),
+      )
+    )
+      return `invalid operation count or samples for ${name}`;
+    if (!heap && Object.hasOwn(counts, name) && counts[name] !== ops)
+      return `${name}: ${ops} ops, expected ${counts[name]}`;
+  }
+  return missing.size > 0 ? `missing cases: ${[...missing].join(", ")}` : undefined;
+};

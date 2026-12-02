@@ -135,6 +135,11 @@ export interface Git {
 export interface RunRecord {
   // new
   schema?: 1;
+  selectedCases?: string[];
+  target?: { kind: "case" | "geo"; effect: number; p75: boolean };
+  heapCases?: readonly string[];
+  excludeFromAggregate?: readonly string[];
+  columnSources?: Record<string, { variant: string; root: string; git: Git }>;
   suite?: string;
   name?: string;
   mode?: Mode;
@@ -239,7 +244,7 @@ export interface RunRecord {
   };
   /** --perf: what it measured, or why not ("unavailable: …"). */
   perf?: { hosts: string; energy: string };
-  geomeans?: Record<string, Record<string, unknown>>;
+  geomeans?: Record<string, Record<string, { rounds: number }>>;
   // as the older harnesses' records
   date: string;
   seconds: number;
@@ -261,3 +266,26 @@ export interface RunRecord {
   summary?: Record<string, Record<string, Record<string, unknown>>>;
   errors: string[];
 }
+
+/** Older records identify heap samples by convention. New records declare all heap cases. */
+export const isHeap = (run: RunRecord, name: string): boolean =>
+  run.heapCases?.includes(name) ?? name.startsWith("mem");
+
+export const inAggregate = (run: RunRecord, name: string): boolean =>
+  !isHeap(run, name) && !run.excludeFromAggregate?.includes(name);
+
+/** Cases selected for this comparison, including missing rows but excluding declared n/a rows. */
+export const aggregateCases = (
+  run: RunRecord,
+  engine: string,
+  base: string,
+  column: string,
+): string[] => {
+  const rows = run.results[engine] ?? {};
+  return (run.selectedCases ?? Object.keys(rows)).filter(
+    (name) =>
+      inAggregate(run, name)
+      && rows[name]?.columns[base] !== null
+      && rows[name]?.columns[column] !== null,
+  );
+};

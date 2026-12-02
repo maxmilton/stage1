@@ -517,7 +517,7 @@ export const preflight = (input: PreflightInput): Preflight[] => {
   if (input.tree)
     add(
       true,
-      'tree accounting (BENCH_ACCOUNTING=tree): no memory cap, so a run that grows takes the machine\'s memory and swap (README "Tree accounting")',
+      'tree accounting (BENCH_ACCOUNTING=tree): no memory cap, so a run that grows takes the machine\'s memory and swap (bench/METHODOLOGY.md "Tree accounting")',
     );
   for (const text of input.stopped ?? []) add(true, text);
   return lines.toSorted(

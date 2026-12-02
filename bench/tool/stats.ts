@@ -1,11 +1,10 @@
-// Statistics (README "Reading a report"; A/A-checked on recorded runs). The unit of replication is
+// Statistics (bench/METHODOLOGY.md "Reading a report"; A/A-checked on recorded runs). The unit of replication is
 // one process or page: a round's value per column (its samples' median), never a sample. Point
 // estimate = the ratio of pooled medians (as every record so far). Around it: per-round paired
 // ratios (column ÷ base, same round), their 95% t half-width, Mann-Whitney on per-round medians,
 // and the decision rule: a ratio is real when it is past its floor (3% per case, 1% on geomeans),
 // outside the same run's A/A band, and at least K of R ≥ 6 paired rounds lie on its side of 1, K by
-// the 5% sign test (14 of 18). A geomean's per-round value over cases with holes is centred
-// (`centredMeans`). Bimodality is flagged, not corrected. Also the rule's power (what `*` catches
+// the 5% sign test (14 of 18). A geomean uses only rounds covering all eligible cases. Bimodality is flagged, not corrected. Also the rule's power (what `*` catches
 // at a σ and R, the round counts where it peaks), the A/A noise it reads (a robust σ per case), and
 // the seeded generator and shuffle that give the runner a new column order every round.
 
@@ -201,8 +200,12 @@ export const paired = (base: Rounds, column: Rounds): Paired | undefined => {
     value === undefined || mb[round] === undefined ? undefined : value / mb[round],
   );
   const ratios = byRound.filter((value) => value !== undefined);
-  const pooledBase = base.flatMap((samples) => samples ?? []);
-  const pooledColumn = column.flatMap((samples) => samples ?? []);
+  const pooledBase = base.flatMap((samples, i) =>
+    byRound[i] === undefined ? [] : (samples ?? []),
+  );
+  const pooledColumn = column.flatMap((samples, i) =>
+    byRound[i] === undefined ? [] : (samples ?? []),
+  );
   if (ratios.length === 0 || pooledBase.length === 0 || pooledColumn.length === 0) return undefined;
   const ratio = median(pooledColumn) / median(pooledBase);
   return {
@@ -235,44 +238,13 @@ export const roundsRatio = ({ byRound }: Pick<Paired, "byRound">): number | unde
 export const disagree = (ratio: number, rounds: number, half: number): boolean =>
   Number.isFinite(half) && Math.abs(Math.log(ratio / rounds)) > Math.log1p(half);
 
-/**
- * Per round, the mean over cases of values (logs) with holes (a loud or failed round): with every
- * case present, their plain mean; else the centred estimate g_r = mean_C(m_c) + mean_{P_r}(x_{c,r}
- * − m_c), m_c a case's median over its present rounds, C the cases with any, P_r those with round r
- * (the round's shift on the cases it has, over the cases' common level: unbiased when holes do not
- * depend on the values, where dropping the round loses it and filling with m_c pulls it toward 0);
- * undefined for a round no case has.
- */
-export const centredMeans = (
-  cases: readonly (readonly (number | undefined)[])[],
-): (number | undefined)[] => {
-  const rows = cases.flatMap((xs) => {
-    const have = xs.filter((x) => defined(x));
-    return have.length === 0 ? [] : [{ xs, centre: median(have) }];
-  });
-  const level = rows.length === 0 ? 0 : mean(rows.map(({ centre }) => centre));
-  const length = Math.max(0, ...rows.map(({ xs }) => xs.length));
-  return Array.from({ length }, (_, round) => {
-    const have = rows.flatMap(({ xs, centre }) => {
-      const x = xs[round];
-      return x === undefined ? [] : [{ x, centre }];
-    });
-    if (have.length === rows.length) return mean(have.map(({ x }) => x));
-    return have.length === 0 ? undefined : level + mean(have.map(({ x, centre }) => x - centre));
-  });
-};
-
-/**
- * The geomean of several cases' comparisons; per round centred over the cases that have it
- * (`centredMeans`).
- */
-export const geomeanOf = (cases: readonly Paired[]): Paired => {
+/** Descriptive pooled geomean and paired log interval over complete rounds. */
+export const geomeanOf = (cases: readonly Pick<Paired, "ratio" | "byRound">[]): Paired => {
   const ratio = geomean(cases.map((each) => each.ratio));
-  const byRound = centredMeans(
-    cases.map((each) =>
-      each.byRound.map((value) => (value === undefined ? value : Math.log(value))),
-    ),
-  ).map((value) => (value === undefined ? value : Math.exp(value)));
+  const byRound = (cases[0]?.byRound ?? []).map((_, round) => {
+    const values = cases.map((each) => each.byRound[round]);
+    return values.every((value) => defined(value)) ? geomean(values) : undefined;
+  });
   const ratios = byRound.filter((value) => value !== undefined);
   return {
     ratio,
@@ -282,6 +254,31 @@ export const geomeanOf = (cases: readonly Paired[]): Paired => {
     rounds: ratios.length,
     side: onSide(ratio, ratios),
   };
+};
+
+/** Summarize a fixed workload, requiring the control's observations in the same rounds. */
+export const aggregateOf = (
+  names: readonly string[],
+  pairs: Map<string, Paired>,
+  control?: Map<string, Paired>,
+): Paired => {
+  const complete = names.every((name) => pairs.has(name));
+  return geomeanOf(
+    names.flatMap((name) => {
+      const each = pairs.get(name);
+      if (!each) return [];
+      return [
+        {
+          ratio: each.ratio,
+          byRound: each.byRound.map((value, round) =>
+            complete && (control === undefined || control.get(name)?.byRound[round] !== undefined)
+              ? value
+              : undefined,
+          ),
+        },
+      ];
+    }),
+  );
 };
 
 /** The decision rule: past `floor`, outside `band`, K of R ≥ 6 paired rounds on its side. */
@@ -376,7 +373,12 @@ export const detectable = (
   power = 0.8,
   max = 2,
 ): number | undefined => {
-  if (rounds < MIN_ROUNDS || rulePower(sigma, max, rounds, floor) < power) return undefined;
+  if (
+    !Number.isFinite(sigma)
+    || rounds < MIN_ROUNDS
+    || rulePower(sigma, max, rounds, floor) < power
+  )
+    return undefined;
   let low = floor;
   let high = max;
   while (high - low > 0.0005) {
@@ -412,7 +414,10 @@ export interface Noise {
   caseRounds: number;
 }
 
-export const noiseOf = (pairs: readonly Paired[]): Noise | undefined => {
+export const noiseOf = (
+  pairs: readonly Paired[],
+  expectedCases = pairs.length,
+): Noise | undefined => {
   const logs = (compared: Paired): number[] =>
     compared.byRound.filter((value) => defined(value)).map((value) => Math.log(value));
   const sigmas = pairs
@@ -420,9 +425,9 @@ export const noiseOf = (pairs: readonly Paired[]): Noise | undefined => {
     .filter((values) => values.length > 1)
     .map((values) => robustSd(values));
   if (sigmas.length === 0) return undefined;
-  const geo = logs(geomeanOf(pairs));
+  const geo = pairs.length === expectedCases ? logs(geomeanOf(pairs)) : [];
   return {
-    geo: sd(geo),
+    geo: geo.length >= 2 ? sd(geo) : Number.NaN,
     geoRounds: geo.length,
     caseMed: median(sigmas),
     caseP75: quantile(sigmas, 0.75),
