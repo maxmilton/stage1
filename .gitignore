@@ -3,6 +3,7 @@
 *.bak
 *.lock
 *.tgz
+*.tsbuildinfo
 !/bun.lock
 /.claude/worktrees
 /coverage/

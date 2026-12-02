@@ -1,5 +1,5 @@
 // What examples/disposable/disposable.ts promises: once it has run, `using` disposes an effect,
-// scope or computed when its block ends. Type-checked by `bun test --check` (the test scripts) in
+// scope or computed when its block ends. Type-checked by `bun lint:ts` in
 // this directory's program (tsconfig.json), where the example's augmentation applies. Run in both
 // modes: `bun test` and `NODE_ENV=production bun test`.
 
