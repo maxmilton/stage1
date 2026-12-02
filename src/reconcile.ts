@@ -39,26 +39,26 @@ import { noop } from "./utils.ts";
  */
 const markLIS = /*@__NOINLINE__*/ (positions: Int32Array): void => {
   const length = positions.length;
-  const predecessors = new Int32Array(length);
+  const prev = new Int32Array(length);
   const tails = new Int32Array(length);
   let top = -1;
   for (let i = 0; i < length; i++) {
-    const position = positions[i];
-    if (!position) continue;
+    const v = positions[i];
+    if (!v) continue;
     // Values are distinct, so the search lands on a tail above position unless all are below
     let lo = 0;
     let hi = top;
-    if (top < 0 || positions[tails[top]] < position) lo = top + 1;
+    if (top < 0 || positions[tails[top]] < v) lo = top + 1;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (positions[tails[mid]] < position) lo = mid + 1;
+      if (positions[tails[mid]] < v) lo = mid + 1;
       else hi = mid;
     }
-    if (lo) predecessors[i] = tails[lo - 1];
+    if (lo) prev[i] = tails[lo - 1];
     tails[lo] = i;
     if (lo > top) top = lo;
   }
-  for (let j = tails[top]; top-- >= 0; j = predecessors[j]) positions[j] = -1;
+  for (let j = tails[top]; top-- >= 0; j = prev[j]) positions[j] = -1;
 };
 
 /**

@@ -18,6 +18,25 @@ describe("stage1/lite", () => {
   describe("signal", () => {
     test("types", () => {
       expect.assertions(0);
+      expectTypeOf(signal).not.toBeAny();
+      expectTypeOf(signal).toBeFunction();
+      // Erased: `T` -> `unknown`.
+      expectTypeOf(signal).parameters.toEqualTypeOf<[value: unknown]>();
+      expectTypeOf(signal).returns.toEqualTypeOf<Signal<unknown>>();
+      expectTypeOf(signal<number>).parameters.toEqualTypeOf<[value: number]>();
+      expectTypeOf(signal<number>).returns.toEqualTypeOf<Signal<number>>();
+      expectTypeOf(() => signal(1)).returns.toEqualTypeOf<Signal<number>>();
+      // `v` is the value as a plain field
+      expectTypeOf<Pick<Signal<number>, "v">>().toEqualTypeOf<{ readonly v: number }>();
+      expectTypeOf<Signal<number>>().not.toExtend<Signal<string>>();
+      expectTypeOf<Signal<number>>().not.toExtend<Effect>();
+      expectTypeOf<Signal<number>>().not.toExtend<full.Signal<number>>();
+      expectTypeOf<full.Signal<number>>().not.toExtend<Signal<number>>();
+      expectTypeOf<Signal<number>>().not.toExtend<ultralite.Signal<number>>();
+      expectTypeOf((s: Signal<number>) => {
+        // @ts-expect-error - v is read-only; writes go through set
+        s.v = 2;
+      }).toBeFunction();
       expectTypeOf<Signal<"a">>().toExtend<ReadonlySignal<"a" | "b">>();
       expectTypeOf<ReadonlySignal<"a">>().not.toExtend<Signal<"a">>();
       expectTypeOf<ReadonlySignal<number>>().not.toExtend<full.ReadonlySignal<number>>();
@@ -38,25 +57,6 @@ describe("stage1/lite", () => {
         set(view, "b");
         // @ts-expect-error - cannot write a union of differently typed writable signals
         set(source, "a");
-      }).toBeFunction();
-      expectTypeOf(signal).not.toBeAny();
-      expectTypeOf(signal).toBeFunction();
-      // Erased: `T` -> `unknown`.
-      expectTypeOf(signal).parameters.toEqualTypeOf<[value: unknown]>();
-      expectTypeOf(signal).returns.toEqualTypeOf<Signal<unknown>>();
-      expectTypeOf(signal<number>).parameters.toEqualTypeOf<[value: number]>();
-      expectTypeOf(signal<number>).returns.toEqualTypeOf<Signal<number>>();
-      expectTypeOf(() => signal(1)).returns.toEqualTypeOf<Signal<number>>();
-      // `v` is the value as a plain field
-      expectTypeOf<Pick<Signal<number>, "v">>().toEqualTypeOf<{ readonly v: number }>();
-      expectTypeOf<Signal<number>>().not.toExtend<Signal<string>>();
-      expectTypeOf<Signal<number>>().not.toExtend<Effect>();
-      expectTypeOf<Signal<number>>().not.toExtend<full.Signal<number>>();
-      expectTypeOf<full.Signal<number>>().not.toExtend<Signal<number>>();
-      expectTypeOf<Signal<number>>().not.toExtend<ultralite.Signal<number>>();
-      expectTypeOf((s: Signal<number>) => {
-        // @ts-expect-error - v is read-only; writes go through set
-        s.v = 2;
       }).toBeFunction();
     });
   });
@@ -82,16 +82,6 @@ describe("stage1/lite", () => {
   describe("set", () => {
     test("types", () => {
       expect.assertions(0);
-      expectTypeOf((narrow: Signal<"a">) => {
-        // @ts-expect-error - a writable alias cannot widen the value type
-        const wide: Signal<"a" | "b"> = narrow;
-        set(wide, "b");
-        // @ts-expect-error - an explicit generic cannot widen the signal
-        set<"a" | "b">(narrow, "b");
-        // @ts-expect-error - a mapped type cannot bypass writable invariance
-        const structural: Pick<Signal<"a" | "b">, keyof Signal<"a" | "b">> = narrow;
-        set(structural, "b");
-      }).toBeFunction();
       expectTypeOf(set).not.toBeAny();
       expectTypeOf(set).toBeFunction();
       // Erased: `T` -> `unknown`.
@@ -114,6 +104,16 @@ describe("stage1/lite", () => {
           set(union, "z");
         },
       ).toBeFunction();
+      expectTypeOf((narrow: Signal<"a">) => {
+        // @ts-expect-error - a writable alias cannot widen the value type
+        const wide: Signal<"a" | "b"> = narrow;
+        set(wide, "b");
+        // @ts-expect-error - an explicit generic cannot widen the signal
+        set<"a" | "b">(narrow, "b");
+        // @ts-expect-error - a mapped type cannot bypass writable invariance
+        const structural: Pick<Signal<"a" | "b">, keyof Signal<"a" | "b">> = narrow;
+        set(structural, "b");
+      }).toBeFunction();
     });
   });
 
@@ -130,6 +130,10 @@ describe("stage1/lite", () => {
       expectTypeOf<ReadonlySignal<number[]>>().not.toExtend<
         Parameters<typeof trigger<number[]>>[0]
       >();
+      expectTypeOf((s: full.Signal<number[]>) => {
+        // @ts-expect-error - a full-tier signal is not a lite one
+        trigger(s);
+      }).toBeFunction();
       expectTypeOf((source: Signal<"a"> | Signal<"b">, view: ReadonlySignal<"a" | "b">) => {
         trigger(source);
         trigger<"a" | "b">(source);
@@ -137,10 +141,6 @@ describe("stage1/lite", () => {
         trigger(view);
         // @ts-expect-error - explicit trigger type must match the source value type
         trigger<number>(source);
-      }).toBeFunction();
-      expectTypeOf((s: full.Signal<number[]>) => {
-        // @ts-expect-error - a full-tier signal is not a lite one
-        trigger(s);
       }).toBeFunction();
     });
   });
@@ -268,6 +268,24 @@ describe("stage1/ultralite", () => {
   describe("signal", () => {
     test("types", () => {
       expect.assertions(0);
+      expectTypeOf(signal).not.toBeAny();
+      expectTypeOf(signal).toBeFunction();
+      // Erased: `T` -> `unknown`.
+      expectTypeOf(signal).parameters.toEqualTypeOf<[value: unknown]>();
+      expectTypeOf(signal).returns.toEqualTypeOf<Signal<unknown>>();
+      expectTypeOf(signal<number>).parameters.toEqualTypeOf<[value: number]>();
+      expectTypeOf(signal<number>).returns.toEqualTypeOf<Signal<number>>();
+      expectTypeOf(() => signal(1)).returns.toEqualTypeOf<Signal<number>>();
+      // `v` is the value as a plain field
+      expectTypeOf<Pick<Signal<number>, "v">>().toEqualTypeOf<{ readonly v: number }>();
+      expectTypeOf<Signal<number>>().not.toExtend<Signal<string>>();
+      expectTypeOf<Signal<number>>().not.toExtend<Effect>();
+      expectTypeOf<Signal<number>>().not.toExtend<full.Signal<number>>();
+      expectTypeOf<Signal<number>>().not.toExtend<lite.Signal<number>>();
+      expectTypeOf((s: Signal<number>) => {
+        // @ts-expect-error - v is read-only; writes go through set
+        s.v = 2;
+      }).toBeFunction();
       expectTypeOf<Signal<"a">>().toExtend<ReadonlySignal<"a" | "b">>();
       expectTypeOf<ReadonlySignal<"a">>().not.toExtend<Signal<"a">>();
       expectTypeOf<ReadonlySignal<number>>().not.toExtend<full.ReadonlySignal<number>>();
@@ -289,24 +307,6 @@ describe("stage1/ultralite", () => {
         // @ts-expect-error - cannot write a union of differently typed writable signals
         set(source, "a");
       }).toBeFunction();
-      expectTypeOf(signal).not.toBeAny();
-      expectTypeOf(signal).toBeFunction();
-      // Erased: `T` -> `unknown`.
-      expectTypeOf(signal).parameters.toEqualTypeOf<[value: unknown]>();
-      expectTypeOf(signal).returns.toEqualTypeOf<Signal<unknown>>();
-      expectTypeOf(signal<number>).parameters.toEqualTypeOf<[value: number]>();
-      expectTypeOf(signal<number>).returns.toEqualTypeOf<Signal<number>>();
-      expectTypeOf(() => signal(1)).returns.toEqualTypeOf<Signal<number>>();
-      // `v` is the value as a plain field
-      expectTypeOf<Pick<Signal<number>, "v">>().toEqualTypeOf<{ readonly v: number }>();
-      expectTypeOf<Signal<number>>().not.toExtend<Signal<string>>();
-      expectTypeOf<Signal<number>>().not.toExtend<Effect>();
-      expectTypeOf<Signal<number>>().not.toExtend<full.Signal<number>>();
-      expectTypeOf<Signal<number>>().not.toExtend<lite.Signal<number>>();
-      expectTypeOf((s: Signal<number>) => {
-        // @ts-expect-error - v is read-only; writes go through set
-        s.v = 2;
-      }).toBeFunction();
     });
   });
 
@@ -327,16 +327,6 @@ describe("stage1/ultralite", () => {
   describe("set", () => {
     test("types", () => {
       expect.assertions(0);
-      expectTypeOf((narrow: Signal<"a">) => {
-        // @ts-expect-error - a writable alias cannot widen the value type
-        const wide: Signal<"a" | "b"> = narrow;
-        set(wide, "b");
-        // @ts-expect-error - an explicit generic cannot widen the signal
-        set<"a" | "b">(narrow, "b");
-        // @ts-expect-error - a mapped type cannot bypass writable invariance
-        const structural: Pick<Signal<"a" | "b">, keyof Signal<"a" | "b">> = narrow;
-        set(structural, "b");
-      }).toBeFunction();
       expectTypeOf(set).not.toBeAny();
       expectTypeOf(set).toBeFunction();
       // Erased: `T` -> `unknown`.
@@ -359,6 +349,16 @@ describe("stage1/ultralite", () => {
           set(union, "z");
         },
       ).toBeFunction();
+      expectTypeOf((narrow: Signal<"a">) => {
+        // @ts-expect-error - a writable alias cannot widen the value type
+        const wide: Signal<"a" | "b"> = narrow;
+        set(wide, "b");
+        // @ts-expect-error - an explicit generic cannot widen the signal
+        set<"a" | "b">(narrow, "b");
+        // @ts-expect-error - a mapped type cannot bypass writable invariance
+        const structural: Pick<Signal<"a" | "b">, keyof Signal<"a" | "b">> = narrow;
+        set(structural, "b");
+      }).toBeFunction();
     });
   });
 
