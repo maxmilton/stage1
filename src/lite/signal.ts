@@ -1,118 +1,146 @@
-// The lite tier's signals: subs only (no graph, no owners). A write made while a callback runs is
-// queued and delivered after that callback returns, as the full tier's subs do: no write calls a
-// sub back inside a callback (I1), and a finite, converging cascade uses no recursive delivery.
+// The lite tier's signals: subscriptions without dependency tracking or ownership. A differing
+// write updates its value immediately. At rest it delivers synchronous work before returning;
+// inside a callback or batch it queues notification. Explicit sub creation still calls now.
+// Write-driven delivery never re-enters a callback, and finite cascades drain iteratively.
 //
 // Public contract and tier profiles: ../../docs/signal-semantics.md.
-// Design rationale, testing policy and known limitations: ../../docs/signal-design.md.
-// The I-numbers below describe this implementation; they do not constrain other representations.
+// Design rationale, testing policy and runtime limits: ../../docs/signal-design.md.
+// The I-numbers below describe this implementation, not requirements on other representations.
+// Scheduled force survives coalesced trigger/set/restores (SCHED-01).
 //
-// Every sub records the value it was last called with, and a delivery is one compare of that record
-// with its signal's current value. A signal holds its first sub itself (callback `g`, record `c`),
-// so a one-sub signal allocates nothing more and is that sub's handle. Later subs are nodes, doubly
-// linked after the signal, newest first.
+// A source stores its current value v, newest subscriber s and pending-membership boolean q.
+// Every sub, including the first, owns a node and returns that independent node as its handle.
+// Nodes store the last delivered value v, older neighbour s, callback g and newer neighbour p;
+// the newest node's p is its source. There is no embedded callback or record and no promotion.
+// Sources can become empty and accept new subscriptions without reviving any disposed handle.
 //
-// A write at rest starts a pass (`flush`): it walks the signal, calling the first sub, then the
-// nodes, each when its record differs, storing the value before the call; then it pops the queue,
-// newest entry first, and walks each popped signal the same way, until the queue is empty. While
-// `held` is set (a pass is calling back, a batch is open, or a first call is held), a write only
-// pushes its signal, once per write. A batch only holds the pass: its outermost end starts one on
-// its newest entry. `sub` holds its first call like a batch: the writes it makes, to its own signal
-// too, are delivered after it returns (at rest, before `sub` returns; inside a callback or batch,
-// by the pass or batch end that holds it).
+// A generic pass walks nodes newest first, compares each record with the current source value,
+// records before calling, then pops pending sources until the queue is empty. One entry per
+// distinct pending source coalesces held writes. A source's q is cleared before its turn so a
+// callback can enqueue it again. The current source finishes before another source is popped.
+// Initial calls and batch bodies save held and restore it through leave; restoring false drains.
 //
-// Errors: each callback runs in its own `try`; a pass keeps the last error caught and rethrows it
-// once the queue is empty. `sub` disposes its sub whenever it throws: when the first call threw
-// (before the pass that delivers that call's writes, so it is never called again), and when that
-// pass threw (the caller gets no handle).
+// Every notified write uses the same flush walk, including a singleton at rest. The walk
+// holds delivery for its complete source traversal and pending-source drain. Development
+// uses that same path for scheduled commits so the pass bound counts their first attempt.
 //
-// Dev checks sit behind `process.env.NODE_ENV !== "production"`: a production build (which must
-// define it, e.g. `define: { "process.env.NODE_ENV": '"production"' }` in Bun.build) drops them
-// whole, so they cost no bytes there after terser or swc (Bun's minifier alone leaves 4 B in a
-// bundle with `batch`: a declaration split in two).
+// Disposal unlinks and clears callback, last value and both graph links immediately. One cursor
+// walk.n carries the continuation across user code; disposal repairs it before clearing a node
+// it names. Equal-record iterations also advance the cursor, so a skipped suffix cannot retain
+// a source graph. No retired-node list or deferred disposal drain is needed.
+//
+// Generic delivery catches each callback independently, drains, then rethrows an encountered
+// error. A failed initial call is disposed before its writes drain. A failing at-rest drain
+// also disposes that new subscription because the caller receives no handle. A sub successfully
+// returned inside a held frame remains live if only that enclosing frame's later drain throws.
+//
+// Development checks sit behind process.env.NODE_ENV comparisons: define it as production at
+// build time to eliminate diagnostics and their dependencies. Bun, terser and swc production
+// builds are checked separately; optional exports should remain removable where practical.
 //
 // Implementation invariants, at the phases described (native stack exhaustion excluded):
-// - I1 Held: at a completed delivery boundary `held` and `dirty` are false and the queue is empty
-//   (after native stack exhaustion, see I6). A pass sets `held` for each call, clears it afterwards,
-//   and runs no user code between calls; every callback runs with `held` set (in a pass, or a first
-//   call `sub` holds). So
-//   no write starts a pass inside a callback: no callback is re-entered by a write, and no pass
-//   runs inside another.
-// - I2 Dirty: `dirty` is false only if the queue is empty and the running pass has caught nothing:
-//   every push and every caught error sets it, and only a pass that found the queue empty clears
-//   it. So a non-empty queue implies `dirty` (the ends of a batch and of a failed first call test
-//   the length alone).
-// - I3 Records: a walk re-reads the value per sub, so it never delivers a stale one, and a signal
-//   pushed again or restored before its turn reaches only the subs whose record differs from its
-//   value: none, but a sub created after an earlier write, which recorded the intermediate value.
-//   So a sub whose call writes its own signal is called again after it returns, once the pass
-//   reaches that entry. A `trigger` sets every record of its signal to `queue`: no signal holds it
-//   (unless a RangeError cut a trigger short), so each of its subs differs.
-// - I4 Slot: `g` is undefined until the first sub, then that sub's callback, `noop` once it is
-//   disposed; it never returns to undefined (a disposed slot is never reused, so disposing the
-//   signal handle again stays a no-op). So `g === undefined` implies no nodes, `h.g === fn` tells
-//   whether the sub `sub(s, fn)` returned as `h` is live (for `fn` other than `noop`), and a
-//   queued signal has a `g`.
-// - I5 Nodes are prepended, so a walk never reaches one created after the walk started its nodes. A
-//   disposed node has callback `noop` and keeps its next pointer, so a walk standing on it, or
-//   reaching it through another disposed node, goes on to the nodes that followed it. Its `p` is
-//   cleared: nothing reads it again, and a held handle then reaches no disposed sub made after it
-//   (live ones stay reachable through the older node it keeps, as from the signal). Signals have
-//   no `p` (reading it gives undefined) and disposed nodes have it undefined, so `p` tells a linked
-//   node, which dispose unlinks, from everything else.
-// - I6 Stack overflow: a pass sets `held` only around each call (set before its `try`, cleared
-//   after it, with no call or loop in between but the callback's), because V8 can throw RangeError
-//   at a loop's back-edge or OSR entry, outside every `try` (a `finally` in that loop's frame does
-//   not run either): `held` is false at those points, so such a throw only ends the pass early,
-//   and later writes still start passes. A batch and a held first call clear or restore `held` in
-//   a `finally` of their own loop-free frame before any other call.
-// - I7 Scheduled subs: initial and scheduled-callback passes are live (state 2), so their writes
-//   can call fn again after it returns. Otherwise the sub's callback asks the scheduler (idle 0)
-//   once (pending 1). A head of its own, p, delivers this sub alone in O(1); p.c stores fn's
-//   last live value, before the call. The ordinary handle's t points at p until disposed. trigger
-//   voids p.c independently of the scheduling record, so replacement/restoration cannot erase
-//   force. The marker is installed before the initial call, and cleared on disposal.
+// - I1 Held: at ordinary rest held is false, the queue is empty and walk.n is undefined. Flush
+//   holds its complete walk and queue drain. Sub and batch save held, set it, then restore their
+//   saved boolean with leave. Only restoration to false starts a drain. Nested initial calls
+//   and batch bodies remain synchronous, but their writes stay queued under the outer hold.
+//   No user code runs between restoration and flush, so there is only one notification walk.
+// - I2 Pending: q is true from insertion until the popped source's turn begins. A held differing
+//   write pushes an observed source only when q is false. Further writes change its value but
+//   neither add entries nor move its pending position. Flush clears q before callbacks, allowing
+//   self-writes to request a later turn. An empty queued source still clears q; removing or adding
+//   nodes does not change membership. Queue storage is O(distinct pending sources), not O(writes).
+//   At ordinary rest every q is false. No dirty flag, retired list or disposal entry is required.
+// - I3 Records: each candidate node reads the current source value, and every delivery records
+//   that value before user code, including when the callback throws. A restored non-NaN value
+//   skips the subs that last received it but reaches a sub created at an intermediate value.
+//   More generally all non-NaN values compare under ===. Self-writes queue another source turn
+//   for already visited nodes. New nodes record their synchronous initial call and prepend ahead
+//   of an existing walk's suffix. A completed ordinary pass leaves each live non-NaN record current.
+//   Trigger invalidates every existing node record with private queue, temporarily does the same
+//   to source v, then restores through set. A new node does not inherit an earlier invalidation.
+// - I4 Handles: p names a newer node or source exactly while the node is live; undefined p means
+//   disposed. Dispose reads p once, repairs previous.s and the older node's p, repairs walk.n,
+//   then clears v, s, g and p. Both neighbour kinds have s. A retained disposed handle reaches no
+//   source, neighbour, callback closure or historical value through its fields. Repeated disposal
+//   cannot affect a replacement; every later subscription gets its own node. Source s may be
+//   undefined before any sub, after disposal, or while the now-empty source is still pending.
+// - I5 Cursor: before testing each node's record, assign walk.n = x.s. After its callback, resume
+//   at that shared cursor because user code may have disposed x or a later node. Disposing the
+//   node named by walk.n advances it before clearing that node's links; repeated removals keep
+//   advancing it. Other removals repair only the ordinary links. Prepending nodes cannot move
+//   the continuation ahead of its suffix. Equal-record iterations make the same cursor update,
+//   so normal termination implies walk.n is undefined even after an all-equal suffix. An empty
+//   source inherits that state. Immediate clearing therefore cannot interrupt a valid traversal.
+// - I6 Errors: private queue is also the no-error sentinel, so any ordinary thrown payload,
+//   including undefined or a user-created RangeError, is representable. Generic delivery keeps
+//   draining after callback errors, restores held, then throws the last caught payload. Sub's
+//   catch disposes before leave, and includes both its initial call and its at-rest drain. A
+//   second leave after a failed drain safely restores a saved boolean rather than decrementing
+//   depth. Batch uses leave in finally, so exceptional bodies also drain. Native stack exhaustion
+//   may interrupt a call, loop or finally and leave records, held, q or the cursor unfinished;
+//   delivery and automatic recovery after that resource failure are not promised.
+// - I7 Scheduled: state is 0 idle, 1 pending, 2 live. State 2 calls fn during initial execution,
+//   that call's at-rest drain, and a scheduled commit including its drain. States 0/1 only submit
+//   or coalesce later work. The variable last records fn's last value, or private queue after
+//   a forced scheduling check.
+//   Before each core notification overwrites its node record, forced captures record === queue.
+//   Both true and false are assigned, including for ordinary subs. A scheduled wrapper consumes
+//   the flag while idle/pending before submitting to schedule, preserving trigger force even
+//   when a coalesced set changes the value and a later set restores the last live value.
+//   State 2 ignores the flag and records its fresh live value before fn. Nested initial calls
+//   have state 2, so they cannot consume a surrounding notification's flag. A live commit also
+//   enters state 2 before batch(call). Thus no save/restore is needed: every consumer needing the
+//   flag has a preceding publication with no intervening user code. This is a same-module
+//   protocol under DOMAIN-01, not an interoperability guarantee between runtime copies.
+//   The zero-argument wrapper reads source v just before fn; the core's record assignment and
+//   this read have no intervening user code. Production commit compares last with s.v and uses
+//   batch(call), without a per-commit closure or synthetic source. State remains live through
+//   that entire drain, so self-writes may call fn again. Development uses one private source
+//   with a permanent private node so the first attempt shares the generic pass bound. Neither
+//   object escapes, making its nonempty-list assertion independent of ordinary source emptiness.
+//   Undefined h.p cancels the accepted job independently of source reuse. Commit setup and its
+//   first delivery are O(1) in source fan-out, excluding cascading writes. Trigger needs no token,
+//   generation counter, scheduled-only source property or per-trigger identity allocation.
 //
-// Execution choices (FREEDOM-01; what this core does, not promises):
-// - Sibling order: the first sub, then the nodes newest first; across signals, the newest queue
-//   entry first. Several errors in one pass: the last one caught reaches the caller (a batch end's
-//   replaces its body's; a pass's after a failed first call replaces that call's).
-// - A source walk finishes its pending siblings before newly queued sources. Applications must
-//   not depend on that interleaving, exact NaN notification counts, or callbacks' `this`.
+// Execution choices (FREEDOM-01; implementation choices rather than promises):
+// - Nodes run newest first. Pending sources run newest first by their first queued write. A
+//   source finishes its suffix before another is popped. Order-sensitive imperative callbacks
+//   may observe different intermediate values or settle differently under another valid order.
+// - The last caught generic error wins. A drain error may replace an initial-call or batch-body
+//   error. Callback receivers are unspecified; this source uses detached function calls.
+// - NaN compares changed under ===. Pending writes still coalesce, but a later source walk may
+//   notify a node that already received NaN. No exact NaN duplicate count is promised.
 //
-// Unsupported use and runtime limits:
-// - Endless write loops hang in production, a sub writing NaN to its own signal included
-//   (`set(s, Number(v))`: NaN never equals its record). Dev builds throw from each callback after a
-//   pass's millionth call, so the pass drains and rethrows; the subs it skipped keep their old
-//   records (a later write of the same value does not reach them), and a legitimate pass of more
-//   than a million calls throws too.
-// - After native stack exhaustion a write may go undelivered: its pass or batch end could not
-//   start, its walk was cut short, or an overflow at the pass's entry lost the entry popped for it
-//   (those subs lag until their signal's next write). Entries left queued ride with the next pass
-//   (they left `dirty` set), which also clears a `dirty` left set on an empty queue. A trigger it
-//   cuts short can leave `queue` as the signal's value, its own lost: `set` one before using the
-//   signal again. An application-thrown RangeError is an ordinary callback exception.
-// - A scheduler that calls back inside a callback or batch (before returning, say) starts a pass
-//   inside another, against I1: dev builds throw. A request's callback must not be called twice,
-//   even after another request has been made; callback identity may be reused.
+// Supported boundaries and runtime limits:
+// - A scheduler accepts at most one later invocation per request, outside callbacks and batches;
+//   submission performs no reactive operations. Its return value is ignored. It can abandon a
+//   disposed job. Submission must not throw; synchronous, duplicate or stale invocation is
+//   outside SCHED-01. Development diagnoses submission exceptions with their original cause.
+// - Trigger followed by restoration can still notify because it invalidates existing records,
+//   not an event count. Repeated held triggers coalesce. Triggering one's own source on every
+//   callback is an endless loop. Prefer the documented tick recipe on performance-sensitive paths.
+// - Development warns once per source on NaN-over-NaN sets and bounds a pass at a million callback
+//   attempts. Attempts beyond that bound throw before changing records and the pass drains;
+//   a later equal set does not retry the skipped attempts. Larger legitimate passes also throw.
+//   Production endless cascades do not terminate. Native stack-exhaustion recovery is outside I6.
+// - Queue length is bounded by simultaneously pending distinct sources. An engine may retain
+//   the array's peak backing capacity after pop, but no popped element remains a queue entry.
+//   Disposal releases node-owned references before returning; an externally retained scheduler
+//   callback can still retain its closure and source. Collection timing is not promised.
 //
-// Delivery details and implementation limitations:
-// - A trigger, then a set back to the value a sub was last called with, before it is called (in a
-//   batch or a callback) still calls it: an extra call, never a missed one.
-//   A sub that triggers its own signal on every call is an endless write loop.
-// - Queue growth: one entry per write made while `held` that changes a signal with a sub (a
-//   batch's writes, a callback's), so a batch of n such writes holds n entries until its end; the
-//   queue keeps its peak capacity. This storage policy is not an API requirement.
-//
-// Values compare with === (NaN counts as changed; dev builds warn once per signal of NaN set over
-// NaN). Property names are short because minifiers keep them; `v, s, g` sit at the same offsets in
-// signals and nodes.
-//
-// `=== undefined` and `=== false` / `=== true` tests are deliberate: V8 compiles a strict compare
-// with undefined or a boolean to one pointer compare, where a truthiness test on a module `var`
-// (bundlers turn module `let`/`const` into `var`) is a full ToBoolean, off the write path too
-// (measured: truthy tests in `sub` cost V8 sub_dispose_churn 4–11%, in batch's end batch_s1 8%).
-// A length tests truthy at no measured cost (batch's end). Chained assignments are deliberate
-// (bytes); callbacks are typed Function.
+// Layout and code shape:
+// - Sources initialize three fields; each independent node initializes four. Generic delivery
+//   visits one node shape. Previous links may name either a node or source, both exposing s.
+//   Short property names survive ordinary minification without relying on property mangling.
+// - Strict undefined and boolean comparisons describe fixed internal domains. One constant box
+//   holds the repaired cursor. The forced flag is a boolean only and cannot retain a user graph.
+// - Leave shares outer-boundary draining without coupling batch to disposal. Test queue length
+//   before pop so the common empty boundary performs no queue removal. Scheduled invalidation
+//   reuses the existing record sentinel; each delivered notification publishes one boolean.
+// - The uniform node and distinct-source queue avoid retained dead slots and duplicate pending
+//   walks, at the cost of an allocation per subscription and slower isolated V8 dispatch.
+//   The trade-off is measured in production consumer bundles and mixed UI workloads.
+
 // oxlint-disable id-length no-use-before-define no-multi-assign no-param-reassign max-depth
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
 // oxlint-disable typescript/no-unnecessary-boolean-literal-compare oxclippy/bool-comparison
@@ -120,70 +148,57 @@
 // oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
-// A disposed sub's callback: list apps ship it already
-import { noop } from "../utils.ts";
 
 declare const brand: unique symbol;
 export interface Signal<T> {
-  /** The current value. Write with `set`. */
+  /** The current value. Write through set. */
   readonly v: T;
   readonly [brand]: "signal";
 }
-/** A sub's handle: what `sub` returns, for `dispose`. */
+
+/** Independent subscription handle, returned by sub and scheduledSub. */
 export interface Effect {
   readonly [brand]: "effect";
 }
 
-/** A signal, and the slot of its first sub. */
+/** Source only; every callback has an independent linked node. */
 interface Head {
-  /** The current value. */
+  /** Current value. */
   v: unknown;
-  /** The newest node. */
+  /** Newest live subscriber, or undefined even after a previously populated source empties. */
   s: Node | undefined;
-  /** The first sub's callback: undefined until it exists, `noop` once disposed (I4). */
-  g: Function | undefined;
-  /** The value of the first sub's last call (stored before the call). */
-  c: unknown;
-  /** Scheduled sub's live delivery record, only present for a scheduled sub. */
-  t?: Head | undefined;
+  /** Distinct-source pending membership; also the development source discriminator. */
+  q: boolean;
   /** Never set. */
   p?: undefined;
 }
 
-/** A sub after the first. */
+/** Uniform subscription node and its independent handle. */
 interface Node {
-  /** The value of its last call (stored before the call). */
+  /** Last delivered value, invalidation sentinel, or undefined after disposal. */
   v: unknown;
-  /** The next (older) node. A disposed node keeps it. */
+  /** Older subscriber, cleared on disposal. */
   s: Node | undefined;
-  /** The callback; `noop` once disposed. */
-  g: Function;
-  /** Scheduled sub's live delivery record. */
-  t?: Head | undefined;
-  /** The previous (newer) node, or the signal; undefined once disposed. */
+  /** Live callback, cleared on disposal. */
+  g: Function | undefined;
+  /** Newer subscriber/source while live; undefined after disposal. */
   p: Head | Node | undefined;
 }
 
-/** True while a pass calls back, a batch is open or a first call is held: writes then queue (I1). */
+/** True throughout a notification pass, initial sub call or batch. */
 let held = false;
-/**
- * Signals with subs written while `held`, once per write; the pass pops them. Also the pass's
- * "nothing thrown" value (private, so no user code can throw it) and a trigger's record (I3).
- */
+/** Pending sources (LIFO, distinct); also the private trigger and error sentinel. */
 const queue: Head[] = [];
-/**
- * Set by every queued write and every error a pass catches; cleared when a pass ends (I2). False:
- * the queue is empty and the running pass has caught nothing.
- */
-let dirty = false;
-// 0: no scheduled sub made; 1: scheduled.
-// Without scheduledSub, a second-pass minifier can fold the mode and drop optional work.
-let scheduling = 0;
+/** Continuation for every node iteration; disposal repairs it before clearing links (I5). */
+const walk = { n: undefined as Node | undefined };
+/** Invalidated record of the notification about to begin; consumed before user code (I7). */
+let forced = false;
 
-// The exports are typed by annotation, so their bodies take signals and nodes with no local alias
+// Exports are typed by annotation: internal shapes need no per-call alias.
 
+/** Creates an unobserved writable value. Read .v or get; write through set. */
 export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
-  ({ v: value, s: undefined, g: undefined, c: undefined }) as never;
+  ({ v: value, s: undefined, q: false }) as never;
 
 /** Reads a signal; same as `.v`. */
 export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
@@ -192,10 +207,9 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
 }) as never;
 
 /**
- * Stores `value` when it differs (===) from the signal's value. At rest it then calls the signal's
- * subs, and those of the signals their calls write, before returning, and rethrows one of their
- * errors; inside a callback or batch it queues the signal until that callback returns or the
- * outermost batch ends.
+ * Stores a changed value (===). At rest delivers notifications and cascading writes before
+ * returning, then rethrows one of their errors if any. Inside a callback or batch queues the
+ * source until that holder ends. Multiple writes to a pending source coalesce.
  */
 export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
   s: Head,
@@ -207,116 +221,92 @@ export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
   }
   if (s.v !== value) {
     s.v = value;
-    if (s.g !== undefined) {
+    if (s.s !== undefined) {
       if (held === false) flush(s);
-      else {
+      else if (s.q === false) {
         queue.push(s);
-        dirty = true;
+        s.q = true;
       }
     }
   }
 }) as never;
 
-// Install the optional scheduled marker before the first user call (I7).
-const subscribe = (s: Head, fn: Function, t?: Head): Head | Node => {
-  if (process.env.NODE_ENV !== "production") checkSignal(s, "sub");
-  // A free slot means no nodes, so `next` is undefined then
-  const next = s.s;
-  const x: Head | Node =
-    s.g === undefined ? ((s.g = fn), (s.c = s.v), s) : (s.s = { v: s.v, s: next, g: fn, p: s });
-  if (next !== undefined) next.p = x as Node;
-  if (scheduling !== 0 && t !== undefined) x.t = t;
-  // Inside a callback or batch (`held` set: callbacks restore it in their own frames) the holder
-  // delivers the first call's writes, and the catch only disposes and rethrows. At rest the call is
-  // held like a batch; the finally clears `held` before any other call (I6: an overflow at `fn`'s
-  // entry is inside the inner `try`, and the calls the catch makes run with `held` clear), the sub
-  // is disposed before the pass that delivers the first call's writes, and a throw from that pass
-  // disposes it too (the catch then finds the queue drained, unless an overflow cut that pass
-  // short: it drains the rest). One catch and no saved flag: no value lives across the call (V8:
-  // sub_first). The catch is cold, so it tests the length alone (I2)
-  try {
-    if (held === true) fn(s.v);
-    else {
-      held = true;
-      try {
-        fn(s.v);
-      } finally {
-        held = false;
-      }
-      if (dirty === true && queue.length !== 0) flush(queue.pop()!);
-    }
-  } catch (error) {
-    dispose(x as never);
-    if (held === false && queue.length) flush(queue.pop()!);
-    throw error;
-  }
-  return x;
-};
-
 /**
- * Calls `fn` with the signal's value now and after each change, until disposed. Writes the first
- * call makes are delivered after it returns (a write to the signal calls `fn` again): at rest
- * before `sub` returns; inside a callback or batch when that callback returns or the outermost
- * batch ends. If the first call throws, the sub is disposed before those writes are delivered and
- * the error rethrown; at rest, if their delivery throws, the sub is disposed too (inside a
- * callback or batch, the write or batch end delivering them rethrows it, and the sub stays).
+ * Calls fn now and after changes, until its handle is disposed. Writes made by the initial
+ * call are delivered after it returns: at rest before sub returns; inside a held frame at that
+ * frame's end. If the initial call or its at-rest drain throws, dispose the sub before rethrowing
+ * (no handle is returned). A throw in a later enclosing drain does not dispose the sub.
  */
 export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: Function,
-) => subscribe(s, fn)) as never;
+): Node => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "sub");
+  // Every sub owns a fresh node; retaining an old handle cannot affect this insertion.
+  const next = s.s;
+  const x = (s.s = { v: s.v, s: next, g: fn, p: s });
+  if (next !== undefined) next.p = x;
+  // A successful initial call can still lose its handle if its drain throws: keep both
+  // inside this try. On failure dispose before leave, so queued writes cannot call it again.
+  const was = held;
+  held = true;
+  try {
+    fn(s.v);
+    leave(was);
+  } catch (error) {
+    dispose(x as never);
+    leave(was);
+    throw error;
+  }
+  return x;
+}) as never;
 
-/** Stops a sub. Idempotent: a disposed node has no `p` or scheduled marker. */
+/** Stops a sub and clears every reference it owns. The handle stays independent. */
 export const dispose: (handle: Effect) => void = ((x: Node): void => {
   if (process.env.NODE_ENV !== "production") checkHandle(x);
-  x.g = noop;
-  if (scheduling !== 0 && x.t !== undefined) x.t = undefined;
-  if (x.p !== undefined) {
-    const next = (x.p.s = x.s);
-    if (next !== undefined) next.p = x.p;
-    x.p = undefined;
+  const previous = x.p;
+  if (previous !== undefined) {
+    // Repair the list and active continuation before releasing this node's references.
+    const next = (previous.s = x.s);
+    if (next !== undefined) next.p = previous;
+    if (walk.n === x) walk.n = next;
+    x.g = x.v = x.s = x.p = undefined;
   }
 }) as never;
 
-/**
- * Defers notifications to the end of the outermost batch (inside a callback, until that callback
- * returns).
- */
+// Outer-end drain shared without making batch depend on disposal. A failed sub disposes first.
+const leave = (was: boolean): void => {
+  held = was;
+  if (was === false && queue.length !== 0) flush(queue.pop()!);
+};
+/** Defers notifications to the end of the outermost batch (or enclosing callback). */
 export const batch = <T>(fn: () => T): T => {
   const was = held;
   held = true;
   try {
     return fn();
   } finally {
-    held = was;
-    // The end's error replaces the body's (unspecified which wins)
-    // Tests the length alone: a batch has nearly always queued (a non-empty queue is dirty: I2)
-    if (was === false && queue.length) flush(queue.pop()!);
+    leave(was);
   }
 };
 
 /**
- * Dev builds only: throws unless `s` is a signal of this tier, told by its shape: `signal` makes
- * every signal with a `c` field, and nothing else has one (a later sub's node, a stage1 node). A
- * signal of another copy of this module passes (a shape check cannot tell copies apart).
+ * Dev only: every source has q, even when empty; nodes do not. Full and ultralite shapes lack
+ * q. This is a kind diagnostic, not validation of cross-copy runtime interoperability.
  */
 const checkSignal = (s: unknown, op: string): void => {
-  if (typeof s !== "object" || s === null || !("c" in s)) {
+  if (typeof s !== "object" || s === null || !("q" in s)) {
     report(
       "critical",
-      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a later sub's handle)`,
+      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a sub's handle)`,
     );
   }
 };
 
-/**
- * Dev builds only, `dispose`: throws unless `x` is a sub's handle: a signal that holds a sub (or
- * held one: idempotent), or a later sub's node (a `p` field, which a stage1 node, with its `f`,
- * also has).
- */
+/** Dev only: a node has p; a full-tier handle additionally has f. */
 const checkHandle = (x: unknown): void => {
-  if (typeof x === "object" && x !== null && "c" in x) {
-    if ((x as Head).g === undefined) report("critical", "dispose of a signal that has no sub");
+  if (typeof x === "object" && x !== null && "q" in x) {
+    report("critical", "dispose of a signal, not a stage1/lite sub's handle");
   } else if (typeof x !== "object" || x === null || !("p" in x) || "f" in x) {
     report(
       "critical",
@@ -325,138 +315,127 @@ const checkHandle = (x: unknown): void => {
   }
 };
 
-/** Dev builds only: calls the running pass made (an endless write loop throws: `checkPass`). */
+/** Dev only: callback attempts in the current pass, to bound endless write loops. */
 let calls = 0;
-/** Dev builds only: inside a callback's `try`, so the pass drains (each call left throws too). */
+
+/** Dev only: inside the delivery try so an over-limit pass drains before throwing. */
 const checkPass = (): void => {
   checkCycle(++calls, "cycle: a pass called subs a million times");
 };
 
-// A pass: walks `s`, then, while `dirty` (anything queued or caught), pops and walks until the
-// queue is empty (newest first); rethrows the last error after. A walk calls the first sub, then
-// every node, each when its record differs from the signal's value; two steps, so each sees one
-// shape. `held` is set only around each call (I6). One walk serves the write and the drain (one
-// loop: smaller, and what JSC inlines); one `dirty` test sits on the at-rest path.
+// One pass handles every notified write and held drain, plus development's private
+// scheduled source. Holding the entire pass avoids per-callback flag changes.
 const flush = (s: Head): void => {
   let error: unknown = queue;
   if (process.env.NODE_ENV !== "production") calls = 0;
+  held = true;
   for (;;) {
-    if (s.c !== s.v) {
-      held = true;
-      try {
-        if (process.env.NODE_ENV !== "production") checkPass();
-        s.g!((s.c = s.v));
-      } catch (error_) {
-        error = error_;
-        dirty = true;
-      }
-      held = false;
-    }
-    for (let x = s.s; x !== undefined; x = x.s) {
+    s.q = false;
+    // Set the continuation even for equal records. Using it as the update step makes
+    // normal termination imply walk.n === undefined, without a separate end-of-walk clear.
+    for (let x = s.s; x !== undefined; x = walk.n) {
+      walk.n = x.s;
       if (x.v !== s.v) {
-        held = true;
         try {
           if (process.env.NODE_ENV !== "production") checkPass();
-          x.g((x.v = s.v));
+          forced = x.v === queue;
+          (void 0, x.g!)((x.v = s.v));
         } catch (error_) {
           error = error_;
-          dirty = true;
         }
-        held = false;
       }
     }
-    if (dirty === false) return;
-    // Test the length first: a never-pushed array pops slowly on JSC (exit churn)
     if (queue.length === 0) break;
     s = queue.pop()!;
   }
-  dirty = false;
+  held = false;
   if (error !== queue) throw error;
 };
 
-// After the core and before scheduledSub: Bun's minifier merges adjacent top-level consts into one
-// `var`, which a dead one between live ones splits (+4 B after Bun alone). So an app that uses
-// neither, or trigger alone, pays nothing; one that uses scheduledSub but not trigger pays the 4 B
-
 /**
- * Calls the subs of a signal whose value was changed in place (`s.v.push(1); trigger(s)`), as a
- * `set` of a value no sub was called with would. A list needs a new array instead.
- *
- * NOTE: It is recommended to use the documented "tick" recipe, as it is both faster and smaller
- * than this function. This is provided for convenience and simplicity.
+ * Notifies subs of a signal whose value was mutated in place (`s.v.push(1); trigger(s)`).
+ * Lists need a new array. Prefer the documented tick recipe for speed and size.
  */
 export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
-  // Before any write: the records must keep the values their subs were called with
   if (process.env.NODE_ENV !== "production") checkSignal(s, "trigger");
   const value = s.v;
-  // No signal holds `queue`: every record now differs from the value, and `v` from it for `set`. A
-  // signal's `v` sits where a node's record does, so one walk from the signal voids both
-  s.c = queue;
-  for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) {
-    x.v = queue;
-    if (scheduling !== 0 && x.t !== undefined) x.t.c = queue;
-  }
+  // Void every historical record and the source value, then restore it through set.
+  for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) x.v = queue;
   set(s as never, value);
 }) as never;
 
 /**
- * For each accepted request, calls `run` at most once, later, outside every callback and batch:
- * `queueMicrotask`, `requestAnimationFrame`, `setTimeout`, or a queue drained from one of those.
- * Calling back before returning or repeating an old request is unsupported (dev checks catch calls
- * during reactive execution). Callback identity may be reused across requests. Submission must not
- * throw or perform reactive work. Return values and callback arguments are ignored. See
- * ../../docs/signal-semantics.md.
+ * Accepts at most one later invocation of run per request, outside callbacks and batches.
+ * Submission must not throw or perform reactive operations; the return value is ignored. A
+ * disposed job may be abandoned. Duplicate/stale invocation is outside SCHED-01.
  */
 export type Scheduler = (run: () => void) => unknown;
 
 /**
- * Calls `fn(value)` now, as `sub` does. After that, a change asks `schedule` (default
- * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
- * the latest value, and none if the value is back to the one `fn` last got without an outstanding
- * trigger. Its callback runs in a pass, as a sub's: writes `fn` makes are delivered after
- * it returns, and one to the signal calls `fn` again then. Disposing it drops a pending call.
- * Coalescing pending changes does not promise at most one live call per scheduler callback or
- * animation frame.
+ * Calls fn now as sub does; later changes request schedule (queueMicrotask by default). Coalesces
+ * to the latest value, skipping a restored value unless a trigger invalidated its retained
+ * observation. That force survives coalesced sets. The scheduled callback runs held, so self-writes
+ * can call fn again after it returns, during the same drain. Disposal makes a pending job inert
+ * without cancelling its host request.
  */
 export const scheduledSub: <T>(
   signal: Signal<T>,
   fn: (value: T) => void,
   schedule?: Scheduler,
-) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Head | Node => {
+) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "scheduledSub");
-  // The synthetic head is both the retained live observation and the one-sub delivery pass.
-  // trigger can void its record directly, independently of the ordinary scheduling sub's record.
-  // Making it with signal keeps the pass on the same head shape as ordinary delivery.
-  const p: Head = signal(queue) as never;
-  if (scheduling === 0) scheduling = 1;
-  // 0: idle, 1: pending, 2: live (I7)
+
+  // Last live delivery, invalidated by a forced core notification (I7).
+  let last: unknown;
+  // 0 idle, 1 pending, 2 live.
   let state = 2;
-  const call = (value: unknown): void => {
-    if (state === 2) fn((p.c = value));
-    else if (state === 0) {
-      if (process.env.NODE_ENV === "production") schedule(commit);
-      else checkedSchedule(schedule, commit);
-      state = 1;
+  // No user code runs between the core recording its value and this read. Ignoring the
+  // argument also lets production commit reuse batch directly, with no wrapper allocation.
+  const call = (): void => {
+    if (state === 2) {
+      fn((last = s.v));
+    } else {
+      // Consume before scheduler submission can invoke any user code.
+      if (forced) last = queue;
+      if (state === 0) {
+        if (process.env.NODE_ENV === "production") schedule(commit);
+        else checkedSchedule(schedule, commit);
+        state = 1;
+      }
     }
   };
-  p.g = call;
-  // No pending test: an extra call finds the record equal to the value, or calls fn early
+
+  // Production reuses batch(call), with no per-commit closure or synthetic head.
+  // Dev keeps a private source with one permanent node to count the first attempt too.
+  let p: Head;
+  if (process.env.NODE_ENV !== "production") {
+    p = signal(queue) as never;
+    // Neither private object escapes, so this node cannot be disposed or removed by user code.
+    p.s = { v: undefined, s: undefined, g: call, p };
+  }
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production" && held === true) {
       report("critical", "a scheduler called back inside a callback or batch");
     }
-    // Read only here, after `sub` returned. Disposed (`noop`): the pending call is dropped
-    if (h.g === call) {
-      p.v = s.v;
+
+    // Read after sub returned. Clearing this handle's p cancels its job independently
+    // of any later subscription. Keep state live through batch/flush, including its queued writes.
+    if (h.p !== undefined) {
       state = 2;
       try {
-        flush(p);
+        if (process.env.NODE_ENV === "production") {
+          if (last !== s.v) batch(call);
+        } else {
+          p!.s!.v = last;
+          p!.v = s.v;
+          flush(p!);
+        }
       } finally {
         state = 0;
       }
     }
   };
-  const h = subscribe(s, call, p);
+  const h: Node = sub(s as never, call as never) as never;
   state = 0;
   return h;
 }) as never;

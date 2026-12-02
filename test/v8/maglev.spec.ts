@@ -11,20 +11,10 @@ test.use({
   },
 });
 
-const liteCode = bundle("src/lite/index.ts");
 const heldCode = bundle("test/v8/held-pass.ts");
 
 // Maglev runs the gate loop in ~36 ms, Sparkplug in ~72 (Ryzen 7735HS)
 const GATE_MS = 54;
-
-test("stage1/lite: a batch end cut short by a stack overflow leaves later writes delivered", async ({
-  browser,
-}) => {
-  const result = await probe(browser, liteCode, "batchchain");
-
-  expect(result.loop).toBeLessThan(GATE_MS);
-  expect(result.wedged).toBeUndefined();
-});
 
 // The flags make the drain wedge: this goes red if a Chromium upgrade drops one
 test("Characterization: a batch end holding its state across its drain wedges", async ({

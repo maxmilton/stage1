@@ -65,7 +65,7 @@ set(items, [
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
 - A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
 - The lite tiers have no owners: a sub lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1` or `stage1/lite` sub runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
-- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` a signal with no sub to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
+- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` any signal to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
 
 ### Selecting a row
 
@@ -371,7 +371,7 @@ sub(items, (value) => {
 
 On both lite tiers:
 
-- On `stage1/lite`, each write that changes a signal with a sub while a batch is open or a callback or held first call runs takes a queue entry until it is delivered, so a batch of n such writes holds n entries until its end; the queue keeps its peak capacity. `stage1/ultralite` queues nothing.
+- On `stage1/lite`, each subscription has an independent lifetime. Dispose the handle returned by `sub` or `scheduledSub`, not the signal.
 - An endless write loop (a sub writing NaN to its own signal included: NaN never equals the value it was last called with) hangs a `stage1/lite` production build, and a development build throws once one pass made a million calls (so a legitimate pass that large throws too). On `stage1/ultralite` it overflows the stack.
 - Values compare with `===` (NaN counts as changed, and a development build warns once per signal when NaN is written over NaN); sibling order is unspecified.
 

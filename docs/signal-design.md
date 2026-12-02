@@ -251,7 +251,7 @@ choices are not additional guarantees. Keep this table current when an implement
 | LIMIT-02  | In production, a `within` target disposed during its callback can acquire children that live until another disposal. Existing dev checks reject this case. Active-run self-disposal has separate completion cleanup and does not fix arbitrary `within` callbacks. | Decide whether to retain the lifetime precondition or guarantee disposal of late work at an explicit boundary. Exercise reconciliation and reentrant teardown before changing it.                                 |
 | LIMIT-03  | **Resolved.** Lite preserves forced invalidation through replacement and restoration for supported schedulers.                                                                                                                                                     | [SCHED-01](signal-semantics.md#sched-01) retains force semantics; rejection recovery is no longer promised.                                                                                                       |
 | LIMIT-04  | Full run identifiers wrap after `2^30` runs. A surviving source stamp can collide with a later run and suppress a needed dependency. A reduced-mask copy reproduces the mechanism; it is not a native billion-run endurance test.                                  | Establish a valid stamp lifetime or rollover strategy. A reduced-width regression should distinguish a new consumer from an old stamp. Measure hot-path and size costs before adopting a representation.          |
-| LIMIT-05  | Full's shared walk stack retains popped links, and disposed handles retain some structural fields. Disposed computeds deliberately retain getters and cached outcomes.                                                                                             | Define concrete retained-root budgets and remove obsolete strong paths where worthwhile. Test retained dead handles and externally retained scheduled callbacks; audit reentrant teardown before clearing fields. |
+| LIMIT-05  | Full's shared walk stack retains popped links, and disposed handles retain some structural fields. Disposed computeds deliberately retain getters and cached outcomes. Lite: dead-handle/walk retention resolved; retained scheduler callbacks may retain graphs.  | Define concrete retained-root budgets and remove obsolete strong paths where worthwhile. Test retained dead handles and externally retained scheduled callbacks; audit reentrant teardown before clearing fields. |
 | LIMIT-06  | **Resolved.** Full's one-link notification shortcut could suppress a runner after restoring its triggering source, despite an unsatisfied retained observation of another dependency.                                                                              | OBS-02/RUN-01 already require delivery. See [restoring one source](#restoring-one-source) for the shortcut's proof obligation and regression witnesses.                                                           |
 | CHOICE-01 | Scheduler callbacks are reused. A stale invocation can consume a later request; an immediate duplicate doing nothing does not establish general stale-call immunity.                                                                                               | SCHED-01 requires at most one invocation per request. Generation-specific callbacks are an optional adapter or future feature, not a required core allocation.                                                    |
 | CHOICE-02 | Cleanup inherits the disposing execution's ambient owner, which can differ from the owner being disposed.                                                                                                                                                          | Keep the current rule; recommend capturing dependencies/context before teardown. Rejecting implicit creation during cleanup would be a separate compatibility decision.                                           |
@@ -264,11 +264,15 @@ continued delivery after a scheduler violates the submission protocol.
 
 LIMIT-02 remains an unsupported-lifetime characterization with development diagnostics.
 A disposed scheduled effect's externally retained callback no longer retains its last live
-observation through a saved dependency cursor; a memory-quality test covers this path. The
-remaining LIMIT-05 paths still need explicit retention budgets and corresponding tests.
+observation through a saved dependency cursor; a memory-quality test covers this path.
+Lite's [memory tests](../test/unit/lite-signal.test.ts) cover its resolved LIMIT-05 paths;
+remaining paths still need retention budgets and corresponding tests.
 
-Native stack-exhaustion recovery remains a best-effort quality goal; an ordinary
-application-thrown `RangeError` remains covered by ERR-01.
+Native stack-exhaustion recovery remains a best-effort quality goal, not a semantic requirement.
+Lite does not guarantee recovery. Its optional recovery probes can be run separately with Bun,
+`bun test --path-ignore-patterns="**/*.bak/**" ./test/v8/lite-stack-bun.spec.ts`,
+or Chromium, `bun -b playwright test -c test/v8/quality.config.js`.
+An ordinary application-thrown `RangeError` remains covered by ERR-01.
 
 Cleanup-error reporting, alternative dependency records, source-level marking, and a different
 ownership representation remain design experiments. Record a concrete motivating workload and

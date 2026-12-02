@@ -1315,6 +1315,44 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     }).toThrow("fn");
   });
 
+  test.each([undefined, new RangeError("live callback")])(
+    "[ERR-01] a throwing scheduled callback drains its queued writes (%p)",
+    (cause) => {
+      expect.assertions(3);
+      const m = manual();
+      const source = t.signal(0);
+      const other = t.signal(0);
+      const seen: number[] = [];
+      const otherSeen: number[] = [];
+      let inside: number[][] = [];
+      t.sub(other, (value) => {
+        otherSeen.push(value);
+      });
+      t.scheduledSub(
+        source,
+        (value) => {
+          seen.push(value);
+          if (value === 1) {
+            t.set(source, 2);
+            t.set(other, 1);
+            inside = [[...seen], [...otherSeen]];
+            // oxlint-disable-next-line typescript/only-throw-error -- ERR-01 permits undefined
+            throw cause;
+          }
+        },
+        m.schedule,
+      );
+      t.set(source, 1);
+      try {
+        m.flush();
+      } catch (error) {
+        expect(error).toBe(cause);
+      }
+      expect(inside).toEqual([[0, 1], [0]]);
+      expect([seen, otherSeen, m.pending]).toEqual([[0, 1, 2], [0, 1], 0]);
+    },
+  );
+
   test("after an error in fn, the next change calls it", () => {
     expect.assertions(1);
     const m = manual();
@@ -1452,6 +1490,44 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
 });
 
 describe("scheduledSub on stage1/lite only", () => {
+  test("a nested scheduled sub does not inherit an ordinary callback's force", () => {
+    expect.assertions(2);
+    const a = lite.signal({ n: 0 });
+    const b = lite.signal(0);
+    const older = manual();
+    const nested = manual();
+    let aCalls = 0;
+    let bCalls = 0;
+    let handle: lite.Effect | undefined;
+    lite.scheduledSub(
+      a,
+      () => {
+        aCalls++;
+      },
+      older.schedule,
+    );
+    lite.sub(a, (value) => {
+      if (value.n !== 0 && handle === undefined) {
+        handle = lite.scheduledSub(
+          b,
+          () => {
+            bCalls++;
+          },
+          nested.schedule,
+        );
+        lite.set(b, 1);
+      }
+    });
+    a.v.n = 1;
+    lite.trigger(a);
+    lite.set(b, 0);
+    expect([older.pending, nested.pending]).toEqual([1, 1]);
+    older.flush();
+    nested.flush();
+    expect([aCalls, bCalls]).toEqual([2, 1]);
+    if (handle !== undefined) lite.dispose(handle);
+  });
+
   test("a disposed first scheduled sub's callback is collectable while the source lives", async () => {
     expect.assertions(1);
     const sources: lite.Signal<number>[] = [];

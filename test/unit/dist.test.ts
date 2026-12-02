@@ -78,7 +78,7 @@ describe("dist files", () => {
 describe.each([
   // Measured 8435 B (Bun 1.4.5)
   ["src/index.ts", 7000, 9000],
-  // Lite keyed list: measured 3250 B (Bun 1.4.5)
+  // Lite keyed list + uniform signal nodes: measured 3115 B (Bun 1.4.5)
   ["src/lite/index.ts", 3000, 3500],
   // Lite keyed list: measured 1763 B (Bun 1.4.5)
   ["src/ultralite/index.ts", 1550, 1950],

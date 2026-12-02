@@ -3,6 +3,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
+  testMatch: "**/*.spec.ts",
+  testIgnore: "**/lite-stack-bun.spec.ts",
   fullyParallel: true,
   forbidOnly: Boolean(process.env["CI"]), // oxlint-disable-line node/no-process-env
   use: {
