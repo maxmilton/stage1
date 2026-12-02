@@ -614,8 +614,7 @@ describe("task", () => {
       expect(n).toBeLessThan(20);
     });
 
-    // Guards the two above, and the reason for that rule
-    test("trap: tasks disposed while they wait on one shared promise stay reachable", async () => {
+    test("tasks disposed while they wait on one shared promise can be collected", async () => {
       expect.assertions(1);
       const shared = never();
       const n = await kept(() => {
@@ -624,7 +623,51 @@ describe("task", () => {
         return t.r;
       });
       shared.then(noop, noop);
-      expect(n).toBe(200);
+      expect(n).toBeLessThan(20);
+    });
+
+    test("a disposed task's fallback can be collected while its promise stays held", async () => {
+      expect.assertions(1);
+      const shared = never();
+      const n = await kept(() => {
+        const value = {};
+        const t = own(() => task(() => shared, value));
+        t.end();
+        return value;
+      });
+      shared.then(noop, noop);
+      expect(n).toBeLessThan(20);
+    });
+
+    test("a disposed task's loader captures can be collected while its promise stays held", async () => {
+      expect.assertions(1);
+      const shared = never();
+      const n = await kept(() => {
+        const value = {};
+        const source = signal(value);
+        const t = own(() =>
+          task(() => {
+            get(source);
+            return shared;
+          }),
+        );
+        t.end();
+        return value;
+      });
+      shared.then(noop, noop);
+      expect(n).toBeLessThan(20);
+    });
+
+    // Guards the collection independently of task's retention strategy.
+    test("objects still held directly stay reachable", async () => {
+      expect.assertions(1);
+      const held: object[] = [];
+      const n = await kept(() => {
+        const value = {};
+        held.push(value);
+        return value;
+      });
+      expect(n).toBe(held.length);
     });
   });
 
@@ -1244,7 +1287,9 @@ describe("in an app's build", () => {
     ["task", 600],
     ["abortable", 540],
     ["reloadable", 110],
-    ["task, IDLE, abortable, reloadable", 1060],
+    // Reviewed +10 B composed budget for releasing ended task, controller, and reload captures.
+    // The combined increment is 1068 B; the individual ceilings are unchanged.
+    ["task, IDLE, abortable, reloadable", 1070],
   ] as const)("%s: at most %i B", async (names, limit) => {
     expect.assertions(1);
     const size = async (more: string): Promise<number> => {

@@ -146,15 +146,16 @@
 //   as `await` does not: the promise's own outcome lands (one that is no function makes the promise
 //   a plain value). A thenable's is, and a Promise subclass's (a lazy promise starts its work
 //   there), whose getter, if it has one, has to give it each time (./_internal.ts).
-// - A promise that never settles keeps the task, `fn`, and what `fn` holds while something holds
-//   it, after their disposal too: wait with `IDLE`, not with one shared promise.
+// - A shared promise that never settles keeps the ended runs' inert reaction closures, but they
+//   no longer keep the task, fallback, or `fn`. Wait with `IDLE`, not with a shared promise that
+//   collects reactions.
 //
 // Why it is written so. The other ways were tried; those that change what it does fail a test
 // (test/unit/task.test.ts and async-*.test.ts, test/e2e/retention.spec.ts):
-// - Each async run's cleanup marks it inactive on rerun or disposal. Invalidating only at the
-//   next run would miss disposal; a record as the token makes a local `set` drop the load, or, put
-//   back, gives a superseded run its right again; a key as the token lets a key's first load land
-//   for its second.
+// - Each async run's cleanup detaches its landing references on rerun or disposal. Invalidating
+//   only at the next run would miss disposal; a record as the token makes a local `set` drop the
+//   load, or, put back, gives a superseded run its right again; a key as the token lets a key's
+//   first load land for its second.
 // - `then(ok, fail)`: with `.catch`, or an `await` in the `try`, what a reader throws becomes the
 //   task's error; with any wrapper (`new Promise`, an async function, one more `then`) a native
 //   promise lands a turn late, after those who await it. The intrinsic `then`: one that was set on
@@ -263,63 +264,79 @@ export const task: {
   );
   let watch: Watch;
   if (process.env.NODE_ENV !== "production") watch = checkCreate();
-  effect(() => {
-    if (process.env.NODE_ENV !== "production") checkRun(watch);
-    let active = true;
-    if (process.env.NODE_ENV !== "production") taskRuns.add(owner() as object);
-    // Every outcome is told to one of the two: a plain value or a throw now, a promise's in a job
-    const ok = (value: T | Idle): void => {
-      if (active) {
-        const next = {
-          status: value === IDLE ? TaskStatus.Idle : TaskStatus.Ready,
-          value: value === IDLE ? fallback : value,
-        } as TaskState<T, Fallback>;
-        if (process.env.NODE_ENV !== "production") land(watch, state, next);
-        else set(state, next);
-      }
-    };
-    const fail = (error: unknown): void => {
-      if (active) {
-        // Written out twice, not held in a const: Bun would keep that const (it reads `state`)
-        if (process.env.NODE_ENV !== "production") {
-          checkError(error);
-          land(watch, state, { status: TaskStatus.Error, value: state.v.value, error });
-        } else set(state, { status: TaskStatus.Error, value: state.v.value, error });
-      }
-    };
-    try {
-      const out = fn();
-      if (process.env.NODE_ENV !== "production") checkOwn(watch);
-      const promise = loadPromise<T | Idle>(out);
-      if (promise) {
-        // Already pending (the first run, or a load it supersedes): no write, no reader runs. `.v`,
-        // not get: a tracked read of its own state would re-run it on every landing. Read after fn:
-        // what fn wrote to it stays. Pending is zero; falsy.
-        if (state.v.status) {
-          set(state, { status: TaskStatus.Pending, value: state.v.value });
-        }
-        if (process.env.NODE_ENV !== "production") watch.loading = true;
-        // A thenable settles once, in a job, after any teardown that marked its run inactive.
-        // An ordinary promise passes through without an extra tick or object (./_internal.ts).
-        // then(ok, fail), not .catch: a reader's throw during a landing's `set` stays reported (it
-        // rejects the promise `then` returns); .catch would make it the task's error. The intrinsic
-        // one: a `then` set on the promise may throw, or call back at once, twice, in a teardown,
-        // or never
-        // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
-        void Promise.prototype.then.call(promise, ok, fail);
-        return () => {
-          active = false;
-        };
-      }
-      ok(out as T | Idle);
-    } catch (error) {
-      fail(error);
-    }
-    // oxlint-disable-next-line unicorn/no-useless-undefined -- synchronous runs need no cleanup
-    return undefined;
-  });
+  effect(() =>
+    process.env.NODE_ENV !== "production"
+      ? runTask(fn, state, fallback, watch)
+      : runTask(fn, state, fallback),
+  );
   return state;
 };
+
+// One call context per effect run: the reactions share only the landing slots that cleanup clears.
+// No reaction or cleanup captures `fn` itself.
+/* oxlint-disable typescript/non-nullable-type-assertion-style -- a live dev run has its watch */
+const runTask = <T, Fallback>(
+  fn: () => T | Idle | PromiseLike<T | Idle>,
+  state: Task<T, Fallback> | undefined,
+  fallback: Fallback | undefined,
+  watch?: Watch,
+): (() => void) | undefined => {
+  if (process.env.NODE_ENV !== "production") {
+    checkRun(watch as Watch);
+    taskRuns.add(owner() as object);
+  }
+  // Every outcome is told to one of the two: a plain value or a throw now, a promise's in a job
+  const ok = (value: T | Idle): void => {
+    if (state) {
+      const next = {
+        status: value === IDLE ? TaskStatus.Idle : TaskStatus.Ready,
+        value: value === IDLE ? fallback : value,
+      } as TaskState<T, Fallback>;
+      if (process.env.NODE_ENV !== "production") land(watch as Watch, state, next);
+      else set(state, next);
+    }
+  };
+  const fail = (error: unknown): void => {
+    if (state) {
+      // Written out twice, not held in a const: Bun would keep that const (it reads `state`)
+      if (process.env.NODE_ENV !== "production") {
+        checkError(error);
+        land(watch as Watch, state, { status: TaskStatus.Error, value: state.v.value, error });
+      } else set(state, { status: TaskStatus.Error, value: state.v.value, error });
+    }
+  };
+  try {
+    const out = fn();
+    if (process.env.NODE_ENV !== "production") checkOwn(watch as Watch);
+    const promise = loadPromise<T | Idle>(out);
+    if (promise) {
+      // Already pending (the first run, or a load it supersedes): no write, no reader runs. `.v`,
+      // not get: a tracked read of its own state would re-run it on every landing. Read after fn:
+      // what fn wrote to it stays. Pending is zero; falsy. Cleanup is not registered yet.
+      // oxlint-disable-next-line typescript/no-non-null-assertion -- this run is still active
+      if (state!.v.status) set(state!, { status: TaskStatus.Pending, value: state!.v.value });
+      if (process.env.NODE_ENV !== "production") (watch as Watch).loading = true;
+      // A thenable settles once, in a job, after any teardown cleared its run's slots. An ordinary
+      // promise passes through without an extra tick or object (./_internal.ts). Reactions use the
+      // intrinsic then(ok, fail), not .catch: a reader's throw stays reported; an overwritten
+      // `then` on the promise cannot call back at once, twice, in a teardown, or never.
+      // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
+      void Promise.prototype.then.call(promise, ok, fail);
+      return () => {
+        // oxlint-disable-next-line no-multi-assign no-param-reassign -- detach both retained slots
+        state = fallback = undefined;
+        // oxlint-disable-next-line no-param-reassign -- the dev watch is a retained slot too
+        if (process.env.NODE_ENV !== "production") watch = undefined;
+      };
+    }
+    ok(out as T | Idle);
+  } catch (error) {
+    fail(error);
+  }
+  // Synchronous runs need no cleanup.
+  return undefined;
+};
+/* oxlint-enable typescript/non-nullable-type-assertion-style */
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 

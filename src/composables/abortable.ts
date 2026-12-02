@@ -52,6 +52,7 @@
 // - All that a closure here may name is `to`, `after`, and the controller: the closures of one call
 //   share what they keep (V8), so one that named `load`, a handler, or the promise would keep it
 //   for as long as a load that never settles, or the aborted signal, is held.
+//   Drop the controller too: otherwise a held promise or a live owner keeps its signal's listeners.
 // - A landing gives up the right before it tells: a handler that ends the run then finds nothing to
 //   abort.
 // - The intrinsic `then`: one that was set on the promise may throw, call back at once (a handler
@@ -87,26 +88,28 @@ export const abortable: {
 } = (load: (abort: AbortSignal) => unknown, ...handlers: [] | [Settle, Settle]): unknown => {
   const ok = handlers[0];
   if (process.env.NODE_ENV !== "production") checkOwner(ok);
-  // Whom to tell; undefined once the load has landed or the owner has ended. All that the load's
-  // promise holds: a load that never settles then keeps nobody (so no closure may use the others)
+  // Whom to tell; undefined once the load has landed or the owner has ended. Clear this and the
+  // controller slots when their rights end: a held promise then keeps nobody from the ended run.
   let to: (Settle | undefined)[] | undefined = handlers;
-  let after: typeof to | undefined;
+  // Only a synchronous throw keeps the controller past delivery, until its owner ends.
+  let after: AbortController | undefined;
   const land =
     (which: 0 | 1) =>
     (outcome: unknown): void => {
       const settle = to?.[which];
-      // First: a handler that ends the run does not abort a load that has landed
-      to = after;
+      // Release delivery and the ordinary controller before a handler can end the run.
+      to = undefined;
+      ac = after;
       settle?.(outcome as never);
     };
   let ac: AbortController | undefined;
   if (process.env.NODE_ENV === "production" || owner() !== undefined) {
     defer(() => {
-      if (to) {
-        // First: what the abort leads to finds that the call has ended
-        to = undefined;
-        ac?.abort();
-      }
+      // First detach the slots: what the abort leads to finds that the call has ended.
+      const controller = ac;
+      // oxlint-disable-next-line no-multi-assign -- release all three slots before aborting
+      to = ac = after = undefined;
+      controller?.abort();
     });
   }
   let out: unknown;
@@ -118,12 +121,13 @@ export const abortable: {
   } catch (error) {
     if (!ok) throw error;
     // Even after delivery, cleanup must abort work started before the throw
-    after = [];
+    after = ac;
     // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the loader's reason
     promise = Promise.reject(error);
   }
   if (!promise) {
-    to = undefined;
+    // oxlint-disable-next-line no-multi-assign -- no delivery or abort right survives a plain value
+    to = ac = undefined;
     return out;
   }
   // Intrinsic reactions run in a job, so after the settlers below are there

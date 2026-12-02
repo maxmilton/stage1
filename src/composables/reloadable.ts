@@ -9,6 +9,7 @@
 // - Every reader of it runs again: make one per task to reload one task.
 // - It owns nothing and needs no owner: make it where `reload` is needed, outside the task's scope
 //   too. With no reader, or once they are disposed, `reload` does nothing; in a batch, two are one.
+//   Holding only `reload` keeps its tick, not the discarded loader and its captures.
 // - `reload` is a write: one made while `fn` runs does not run it again, and in a computed it
 //   throws in development builds. A `transaction` does not stage it: called in one, it loads at
 //   once, by the values there were. It returns nothing: what a reload gave is in the task.
@@ -43,12 +44,18 @@ export const reloadable = <T>(fn: () => T): Reloadable<T> => {
     if (process.env.NODE_ENV !== "production") checkCall(tick);
     return fn();
   };
-  run.reload = (): void => {
+  run.reload = reload(tick);
+  return run;
+};
+
+// A separate call context: V8's closures of one call share what they keep, and a detached reload
+// handler must not keep the loader or an ended reader alive (test/e2e/retention.spec.ts).
+const reload =
+  (tick: Signal<number>): (() => void) =>
+  (): void => {
     if (process.env.NODE_ENV !== "production") checkReload(tick);
     set(tick, tick.v + 1);
   };
-  return run;
-};
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 

@@ -524,6 +524,32 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
       expect(abort.aborted).toBe(true);
     });
 
+    test("a load that disposes its owner then throws never tells a handler", async () => {
+      expect.assertions(2);
+      let abort!: AbortSignal;
+      const end = signal(false);
+      const told: unknown[] = [];
+      const sc = scope(() => {
+        effect(() => {
+          if (get(end)) {
+            abortable(
+              (s) => {
+                abort = s;
+                dispose(sc);
+                throw new Error("after disposal");
+              },
+              (value) => told.push(value),
+              (error) => told.push(error),
+            );
+          }
+        });
+      });
+      set(end, true);
+      await turn();
+      expect(abort.aborted).toBe(true);
+      expect(told).toEqual([]);
+    });
+
     test("what an abort listener reads is not followed", () => {
       expect.assertions(1);
       const key = signal(1);
