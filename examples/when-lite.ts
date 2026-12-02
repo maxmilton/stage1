@@ -11,14 +11,14 @@
 //   from that call, which disposes the sub).
 // - Only `source` is followed: another signal `predicate` reads (with `get` or `.v`) does not run
 //   it again when written.
-// - On `stage1/lite` a signal's first sub costs no allocation, and a disposed one leaves that slot
-//   spent: a sub made on `source` later allocates a node.
+// - On `stage1/lite` each sub allocates an independent node and handle. Disposal unlinks it;
+//   later subscriptions get fresh handles.
 // - The same code runs on `stage1/ultralite` (import from it): there `source` must have no other
 //   sub, and disposing this one frees the signal's one slot.
-import { dispose, type Effect, type Signal, sub } from "stage1/lite";
+import { dispose, type Effect, type ReadonlySignal, sub } from "stage1/lite";
 
 export const whenSource = <T>(
-  source: Signal<T>,
+  source: ReadonlySignal<T>,
   predicate: (value: T) => boolean,
   fn: (value: T) => void,
 ): Effect | undefined => {

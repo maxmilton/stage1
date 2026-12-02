@@ -57,7 +57,7 @@ describe("selftest suite", () => {
       rows[column] = lists.slice(index * groups, (index + 1) * groups).flat();
   }, 120_000);
   const opsOf = (column: string): [string, number][] =>
-    rows[column].map(([kase, ops]) => [kase, ops]);
+    rows[column].map(([caseName, ops]) => [caseName, ops]);
 
   test("lists its five columns as defaults, base first", () => {
     expect.assertions(1);

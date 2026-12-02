@@ -38,7 +38,7 @@ const mutations: readonly Mutation[] = [
   {
     name: "run every invalidation candidate without checking observations",
     witness: "OBS-history",
-    transform: (source) => replaceOnce(source, "if (changed(e)) run(e);", "run(e);"),
+    transform: (source) => replaceOnce(source, "if (depsChanged(r)) run(r);", "run(r);"),
   },
   {
     name: "suppress a sole reader using only the restored source observation",
@@ -46,7 +46,7 @@ const mutations: readonly Mutation[] = [
     transform: (source) =>
       replaceOnce(
         source,
-        "if (l.v !== value || changed(l.S)) flush(l.S);",
+        "if (l.v !== value || depsChanged(l.S)) flush(l.S);",
         "if (l.v !== value) flush(l.S);",
       ),
   },
@@ -56,12 +56,12 @@ const mutations: readonly Mutation[] = [
     transform: (source) =>
       replaceOnce(
         source,
-        "  const c = sub.v as Link | undefined;",
-        `  const c = sub.v as Link | undefined;
-  if (c !== undefined) {
-    for (let previous = sub.d; previous !== undefined; previous = previous.d) {
-      if (previous.D === n) previous.v = n.v;
-      if (previous === c) break;
+        "  const cursor = n.v as Link | undefined;",
+        `  const cursor = n.v as Link | undefined;
+  if (cursor !== undefined) {
+    for (let previous = n.d; previous !== undefined; previous = previous.d) {
+      if (previous.D === s) previous.v = s.v;
+      if (previous === cursor) break;
     }
   }`,
       ),
@@ -73,23 +73,23 @@ const mutations: readonly Mutation[] = [
       replaceOnce(
         replaceOnce(
           source,
-          `  let fn: unknown = e.v;
+          `  let cleanup: unknown = r.v;
   try {
-    fn = (e.g as () => unknown)();
+    cleanup = (r.g as () => unknown)();
   } finally {`,
-          `  let fn: unknown = e.v;
-  const previousObservation = e.d?.v;
+          `  let cleanup: unknown = r.v;
+  const previousObservation = r.d?.v;
   let succeeded = false;
   try {
-    fn = (e.g as () => unknown)();
+    cleanup = (r.g as () => unknown)();
     succeeded = true;
   } finally {`,
         ),
-        `      if (!(e.f & F.S)) trim(e, last);
-      if (e.f & F.M) repair(e);`,
-        `      if (!(e.f & F.S)) trim(e, last);
-      if (!succeeded && (e.f & F.S) && e.d !== undefined) e.d.v = previousObservation;
-      if (e.f & F.M) repair(e);`,
+        `      if (!(r.f & Flags.Persistent)) trimDeps(r, last);
+      if (r.f & Flags.Marked) repair(r);`,
+        `      if (!(r.f & Flags.Persistent)) trimDeps(r, last);
+      if (!succeeded && (r.f & Flags.Persistent) && r.d !== undefined) r.d.v = previousObservation;
+      if (r.f & Flags.Marked) repair(r);`,
       ),
   },
   {
@@ -98,11 +98,11 @@ const mutations: readonly Mutation[] = [
     transform: (source) =>
       replaceOnce(
         source,
-        `export const get = <T>(node: Signal<T> | Computed<T>): T => {
-  const n = node as unknown as Node;`,
-        `export const get = <T>(node: Signal<T> | Computed<T>): T => {
-  const n = node as unknown as Node;
-  if (n.f & F.C) n.f |= F.M;`,
+        `export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
+  const s = source as unknown as Node;`,
+        `export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
+  const s = source as unknown as Node;
+  if (s.f & Flags.Computed) s.f |= Flags.Marked;`,
       ),
   },
   {
@@ -121,9 +121,9 @@ const mutations: readonly Mutation[] = [
     transform: (source) =>
       replaceOnce(
         source,
-        `      e = undefined;
+        `      r = undefined;
       error = thrown;`,
-        `      e = undefined;
+        `      r = undefined;
       error = thrown;
       tail = queue.length = 0;
       break;`,
@@ -133,12 +133,12 @@ const mutations: readonly Mutation[] = [
     name: "track scope reads in the enclosing effect",
     witness: "OWN-scope",
     transform: (source) =>
-      replaceOnce(source, "  } else tracker = undefined;", "  } else tracker = pt;"),
+      replaceOnce(source, "  } else tracker = undefined;", "  } else tracker = prevTracker;"),
   },
   {
     name: "skip reactive ancestor validation",
     witness: "OWN-parent",
-    transform: (source) => replaceOnce(source, "  if (e.o !== undefined) e = climb(e);", ""),
+    transform: (source) => replaceOnce(source, "  if (r.o !== undefined) r = climb(r);", ""),
   },
 ];
 
@@ -174,10 +174,10 @@ const firstError = await loadFullVariant((source) =>
 const validateOldDependencies = await loadFullVariant((source) =>
   replaceOnce(
     source,
-    "const changed = (n: Node): boolean => {",
-    `const changed = (n: Node): boolean => {
+    "const depsChanged = (n: Node): boolean => {",
+    `const depsChanged = (n: Node): boolean => {
   for (let edge = n.d; edge !== undefined; edge = edge.d) {
-    if (edge.D.f & F.M) refresh(edge.D);
+    if (edge.D.f & Flags.Marked) refresh(edge.D);
   }`,
   ),
 );
@@ -185,7 +185,7 @@ const validateOldDependencies = await loadFullVariant((source) =>
 // Extra records may change traversal work, but cannot conceal another unsatisfied observation.
 // This is a bounded representation control, not a recommendation for its allocation costs.
 const recordEveryRead = await loadFullVariant((source) =>
-  replaceOnce(source, "  } else if (n.o !== runs) {", "  } else {"),
+  replaceOnce(source, "  } else if (s.o !== runId) {", "  } else {"),
 );
 
 describe.each([

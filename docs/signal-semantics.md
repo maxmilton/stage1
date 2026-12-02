@@ -25,8 +25,11 @@ assert blanket Stage2 conformance.
 
 Use public operations with their documented kinds and handles from the same tier and module
 instance. `defer` and `provide` require a current owner. Write signals through `set`; `.v` is
-readonly. Callback receivers (`this`), private fields, object layouts and handle allocation
-strategies are not contracts.
+readonly. Writable signal types are invariant in their value type; a covariant `ReadonlySignal<T>`
+view permits reads and subscriptions but not writes or forced invalidation. Computed outcome
+types are covariant; context value types are invariant. These are type-only capabilities, not
+runtime access controls. Callback receivers (`this`), private fields, object layouts and handle
+allocation strategies are not contracts.
 
 Effect, scheduled-effect and scope bodies return nothing or a cleanup function; an async body
 returning a promise is unsupported. Subscription callbacks' return values are ignored. Values
@@ -330,7 +333,7 @@ replacement and restoration. It is consumed by live execution or disposal.
 
 **Owner inspection and context — full.**
 
-`ownerOf(node)` returns its immediate owner, including scopes, or `undefined` for a root. The
+`ownerOf(handle)` returns its immediate owner, including scopes, or `undefined` for a root. The
 owner remains inspectable until teardown detaches the node; after detachment it is `undefined`.
 Reentrant disposal can finish that detachment before an outer cleanup invocation returns.
 

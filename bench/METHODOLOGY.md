@@ -1,5 +1,12 @@
 # Benchmark methodology
 
+A result cell stores measurements for one engine, case, and column. A group cell is scheduled
+work for one engine and group across columns; a pass attempts that group cell within a round.
+Unless stated otherwise, “cell” in scheduling and noise-control discussions means group cell.
+See the [glossary](../docs/GLOSSARY.md#benchmarks). Use engine for a current runtime configuration;
+arm remains in historical treatment records and compatible report text. The historical per-case
+record field `suite` identifies its group, not the benchmark suite.
+
 Use the [walkthrough](README.md) to run an experiment and the [suite guide](SUITES.md) to write one. This reference describes how to audit a result and diagnose a noisy or unsupported host.
 
 ## Engines
@@ -13,7 +20,7 @@ build used by a saved run. The version-specific observations below describe the 
 | `node` (alias `node-turbofan`)     | V8 TurboFan                                                                                        | judged                                              |
 | `chrome` (alias `chrome-turbofan`) | Chromium, Playwright defaults (field trials off) + `--no-turbolev`: TurboFan, poly 4               | judged                                              |
 | `chrome-maglev`                    | the same + `--max-opt=2`: Maglev is the top tier (many real apps' code never gets past it)         | judged                                              |
-| `chrome-turbolev`                  | field trials off + `--turbolev`: the Turbolev arm                                                  | information                                         |
+| `chrome-turbolev`                  | field trials off + `--turbolev`: the Turbolev engine                                               | information                                         |
 | `chrome-sparkplug`                 | `chrome` + `--max-opt=1`: Sparkplug is the top tier                                                | information                                         |
 | `chrome-fieldtrial`                | the field-trial testing config (Turbolev + poly 10, no real population)                            | information: continuity with old `chromium` records |
 | `node-turbolev`                    | `node --turbolev`                                                                                  | information                                         |
@@ -21,37 +28,37 @@ build used by a saved run. The version-specific observations below describe the 
 | `webkit`                           | JSC in WPE: Playwright's WebKit at the client's pinned revision, 20 µs timers, no forced GC        | information ("Firefox and WebKit")                  |
 
 The default is `bun,node,chrome,chrome-maglev`. The report marks every engine section and check line
-`[judged]` or `[information]`; decide on judged arms. Problems of information arms are reported,
-but `run` exits 1 only for its own problems and judged arms'. Records store the canonical name
+`[judged]` or `[information]`; decide on judged engines. Problems of information engines are reported,
+but `run` exits 1 only for its own problems and judged engines'. Records store the canonical name
 (`chrome-turbofan` → `chrome`, `node-turbofan` → `node`).
 
 **Version gate.** Before any timing, `run` and `engines` look up each engine's check in
-`~/.cache/stage1-bench/checks/<engine>-<version>-<hash>.json`. The hash covers the arm's flags,
+`~/.cache/stage1-bench/checks/<engine>-<version>-<hash>.json`. The hash covers the engine's flags,
 field trials, tier and gate limit, the full version (bun revision, V8, Playwright), the executable,
 the hosts' fixed environment and cwd (which the check launches get too), and the check code itself
 (tool/checks.ts, engines.ts, lock.ts, hosts/tier.ts, hosts/chromium.ts, hosts/browsers.ts,
 hosts/pw-server.mjs). When it is missing (an unseen version, flag set, environment or path), the
-check suite runs (cold, all 10 arms with their timed browsers: 33 s) and is cached if it passes:
+check suite runs (cold, all 10 engines with their timed browsers: 33 s) and is cached if it passes:
 
 - **Flag availability.** An unknown probe flag, passed last, must be reported. That proves the
   engine reports unknown flags (Chrome 158's V8 prints `Error: unrecognized flag` on stderr and
-  parses on; node exits with `bad option`). Then no arm flag may be reported unknown.
+  parses on; node exits with `bad option`). Then no engine flag may be reported unknown.
 - **Effective flag dump.** node: `--print-flag-values`; Chromium: every renderer's, read from
-  `launchServer`'s stdout. It must show `--expose-gc`, every arm flag, and the tier's values
+  `launchServer`'s stdout. It must show `--expose-gc`, every engine flag, and the tier's values
   (`--max-opt=2` implies `--no-turbofan`; `=1` also `--no-maglev`) and poly count.
 - **Tier cap** (natives launch): `stage1Work`, tiered up by 200k calls in 40 bursts with 20 ms
-  yields, must run exactly the arm's top tier per `%ActiveTierIs*` (Turbolev code counts as
+  yields, must run exactly the engine's top tier per `%ActiveTierIs*` (Turbolev code counts as
   Turbofan); `%GetOptimizationStatus` is recorded raw.
 - **Compiler proof** (a separate trace launch, no natives): `--trace-turbo-inlining` names
   `stage1Leaf` only under TurboFan, `--print-turbolev-inline-functions` names `stage1Work` only under
-  Turbolev, and Maglev/Sparkplug arms show neither. The call-tiered `| 0` loop is recorded as a
+  Turbolev, and Maglev/Sparkplug engines show neither. The call-tiered `| 0` loop is recorded as a
   witness (Chrome 158: TurboFan and Maglev ~36 ms, Turbolev ~2, Sparkplug ~73). It is a note, never
   a gate.
 - **Smi-safe gate** (`& 0xfffff`), and efficiency mode off. Limits: 10 ms, chrome-maglev 20 ms
   (Maglev ~7, TF tier ~4.2); chrome-sparkplug's ~40 ms is recorded only. bun needs a DFG/FTL
   compile instead of the V8 checks.
-- **The unflagged default** (Chromium arms with `--no-turbolev`): one more launch without that flag,
-  field trials as the arm has them, reads from its renderers' dumps which compiler the same Chrome
+- **The unflagged default** (Chromium engines with `--no-turbolev`): one more launch without that flag,
+  field trials as the engine has them, reads from its renderers' dumps which compiler the same Chrome
   runs without it, as a note (`unflagged default: turbofan` for Chrome 159), never a failure.
 - Firefox and WebKit have a gate of their own (below).
 
@@ -60,16 +67,16 @@ A suite that fails on the gate's time alone, every other check passing, runs aga
 (`suite re-run after gate loop 10.9 / calls 12.7 ms > 10 (| 0: 125)`); a re-run that fails to
 launch fails the check as `check suite failed`, without them. The limits stay absolute (this
 reading is the timed browser's reference) and contention only adds time, so a passing re-run is a
-real reading; on every arm but Firefox's, the other checks also prove the tier. Host contention
+real reading; on every engine but Firefox's, the other checks also prove the tier. Host contention
 passes in seconds: in a Codex task (2026-11-29) it slowed node's and chrome's suites ×1.6–1.9, and
 not chrome-maglev's, which ran next. A failing suite is not cached, because load or efficiency mode
-can be transient. The run drops that arm as `UNSUPPORTED` with the reasons, and the next run checks
-it again. An arm is never relabelled.
+can be transient. The run drops that engine as `UNSUPPORTED` with the reasons, and the next run checks
+it again. An engine is never relabelled.
 
-Then, per run, each page arm gets a timed browser. A Chromium arm's must report the checked version
-and pass the Smi-safe gate at the arm's limit or within 2.5× its version gate's reading, at most 30
+Then, per run, each page engine gets a timed browser. A Chromium engine's browser must report the checked version
+and pass the Smi-safe gate at the engine's limit or within 2.5× its version gate's reading, at most 30
 ms, whichever is higher (config.ts `TIMED_GATE_RATIO`, `TIMED_GATE_MAX_MS`), and its renderers' flag
-dumps are re-checked every round; a Firefox or WebKit arm's runs its gate page again. The limits are
+dumps are re-checked every round; a Firefox or WebKit engine's browser runs its gate page again. The limits are
 this desktop's, where they leave ×2.3–2.4 over the TF tier and ×2.8–2.9 over Maglev. A slower host
 leaves less: in that Codex task the TF tier ran the gate in 6.7–6.8 ms and Maglev in 12.2–12.6, and
 a timed browser read 11.5/10.4 ms seconds after its version gate's 6.7/6.8, every loop of the gate
@@ -81,7 +88,7 @@ so chrome's bound is at most 25 ms (×1.56 below that) and chrome-maglev's 30 (�
 leaves Maglev ×2.4 on Codex. Telling the TF tier from Maglev (×1.6–1.9) is the version gate's tier
 cap and compiler proof, never a time, so chrome's timed bound admits Maglev's time on every host:
 contention there slowed the TF tier to Maglev's time. A browser that exits or disconnects (a page
-fails and the browser is gone within 2 s) drops its arm with one problem line.
+fails and the browser is gone within 2 s) drops its engine with one problem line.
 A Chromium launch that fails (the check suite's, a timed browser's) puts on its problem line, from
 Playwright's browser log (its last 150 lines), the browser's stderr lines there without a crash
 dump's stack frames and registers (the cause, such as a FATAL line, comes before the dump), at most
@@ -92,7 +99,7 @@ dumps. `engines --recheck` ignores the cache. The cache directory can be deleted
 **Another Chromium.** `CHROMIUM=<executable>` launches that build instead of Playwright's (the cloud
 kit sets it to the newest local Chrome where Playwright's cannot be installed, and to Chrome's
 headless shell where full Chrome aborts at launch). The version gate keys on its version and path,
-`compare` flags a version that differs, and each chrome arm's check (the record, the report,
+`compare` flags a version that differs, and each chrome engine's check (the record, the report,
 `engines`) notes `CHROMIUM=<exe>: not Playwright's pinned build (Chromium <pin>): compare only with
 records of this build`. Playwright 1.65.1 drove Chrome for Testing 153.0.8010.12 (Playwright
 1.63.0's chromium-1243) through every check of chrome and chrome-maglev (2026-11-28).
@@ -133,26 +140,26 @@ SCHED_IDLE at nice 16. The tool avoids it in two steps:
   be hit at its exec, and the renamed run would inherit that.
 
 Each host reports its policy at exit, and the run's processes are checked every round: its
-descendants and each page arm's processes (a container's conmon and everything under it), each
-SCHED_IDLE one filed under its arm. Not every process in the scope: Chromium's crash handler leaves
+descendants and each page engine's processes (a container's conmon and everything under it), each
+SCHED_IDLE one filed under its engine. Not every process in the scope: Chromium's crash handler leaves
 its browser's tree, stays in the scope, and runs SCHED_IDLE under ananicy-cpp's rule for it, while
 it only waits for a crash. Tree accounting adopts it into the run's tree, so it is left out by
 name; a zombie (in either accounting) is left out too.
 
 ### Firefox and WebKit
 
-Information arms, never judged and not in the default list: not Safari and not a stock Firefox, but
+Information engines, never judged and not in the default list: not Safari and not a stock Firefox, but
 Playwright's own builds (x86-64; WebKit is the WPE port), at the revisions the client's
 playwright-core pins in its `browsers.json` (Playwright 1.65.1: Firefox 1572 reporting 159.0,
 WebKit 2388 reporting 27.2). The revision is the target; the reported version is a cross-check
-only, since an older WebKit build reports 27.2 too. Running both with the default arms adds about
+only, since an older WebKit build reports 27.2 too. Running both with the default engines adds about
 half to each round (store suite: Firefox ≈ 7.4 s, WebKit ≈ 3.2 s per column and round), so about a
 third fewer judged rounds fit a budget: run them separately, e.g. `--engines=firefox,webkit`. `plan` counts judged
-arms only for rounds and the reach of `*` (information arms still count in the walls and the
-budget). These arms have no σ until an A/A run of them exists; until then `plan` gives "at least"
-the other arms' rounds, and the reach of `*` as unknown.
+engines only for rounds and the reach of `*` (information engines still count in the walls and the
+budget). These engines have no σ until an A/A run of them exists; until then `plan` gives "at least"
+the other engines' rounds, and the reach of `*` as unknown.
 
-**Where each runs.** Each run picks a path per arm and records it (the check line's `host` or
+**Where each runs.** Each run picks a path per engine and records it (the check line's `host` or
 `container`, the executable or the image Id, and why a path was skipped):
 
 1. Playwright's host build under `~/.cache/ms-playwright/<name>-<revision>/`, when it exists, starts
@@ -164,7 +171,7 @@ the other arms' rounds, and the reach of `*` as unknown.
    (config.ts `PLAYWRIGHT_IMAGE`, `IMAGE_FLAVOR`), run by its full Id (a tag can move) and never
    pulled: with none, the reason names the pull command
    (`podman pull mcr.microsoft.com/playwright:v1.65.1-resolute`).
-3. Else the arm is unsupported, with both reasons.
+3. Else the engine is unsupported, with both reasons.
 
 `BENCH_BROWSER_PATH=host` or `=container` forces one path (default `auto`); a different path, build
 or image Id is a different version gate entry, and `compare` flags a change of build or path
@@ -191,14 +198,14 @@ construction; it prints the endpoint and the browser's executable, which must li
 - node starts as `bench-pw` (ananicy-cpp's node rule would put every browser process on
   SCHED_IDLE), and after each start every task of that container (conmon, its init, the server and
   the browser) is set back to SCHED_OTHER at nice 0 (WebKit's start script is bash, whose rule sets
-  nice −4); later web processes inherit it. Only the container's: other arms' processes keep their
-  own scheduling, whichever arms a run lists.
+  nice −4); later web processes inherit it. Only the container's: other engines' processes keep their
+  own scheduling, whichever engines a run lists.
 
 **Pages.** One `Bun.serve` per run on 127.0.0.1 (port 0) serves each page once with COOP
 same-origin and COEP require-corp (cross-origin isolated). Chromium's `page.route` cannot serve
 these: Firefox's navigation is interrupted and WebKit's `goto` times out, and neither page is
-isolated. Chromium arms keep `page.route`. No bundle differs: only the page head does, and both
-arms borrow bun's size slot (`benchEngine = "bun"`: WebKit lands on the 5–12 ms target, Firefox at
+isolated. Chromium engines keep `page.route`. No bundle differs: only the page head does, and both
+engines borrow bun's size slot (`benchEngine = "bun"`: WebKit lands on the 5–12 ms target, Firefox at
 9–41 ms per sample).
 
 - **Timers.** Firefox runs with `privacy.reduceTimerPrecision` and
@@ -219,16 +226,16 @@ arms borrow bun's size slot (`benchEngine = "bun"`: WebKit lands on the 5–12 m
   run as n/a rows.
 
 **The gate.** Per check (cached as above) and again for the run's timed browser, one served gate
-page must show: the target version, cross-origin isolation, a timer step within the arm's limit
+page must show: the target version, cross-origin isolation, a timer step within the engine's limit
 (Firefox 1 µs, WebKit 20 µs), the Smi-safe gate within 10 ms, Firefox's GC working (two `gc()`
 calls raise `majorGCCount` by 2 and clear a WeakRef made in an earlier task, with no miss) and its
-heap reading, and, for WebKit, the sink loop (hosts/tier.ts `SINK_JS`, these arms only) within
+heap reading, and, for WebKit, the sink loop (hosts/tier.ts `SINK_JS`, these engines only) within
 12 ms: JSC's FTL removes its allocation (~6.3 ms), while with FTL off the Smi-safe loop still
-passes the gate (4.3 ms) but the sink loop takes ~31 ms. A failure drops the arm and is not cached.
+passes the gate (4.3 ms) but the sink loop takes ~31 ms. A failure drops the engine and is not cached.
 
-**Scheduling.** The arm's threads are read while the gate page and every timed page run (a page's
+**Scheduling.** The engine's threads are read while the gate page and every timed page run (a page's
 content process is gone by the round's end). SCHED_IDLE, or SCHED_OTHER at a positive nice, is a
-problem, and so is reading no thread at all (the arm's processes not found, so nothing was
+problem, and so is reading no thread at all (the engine's processes not found, so nothing was
 checked); the rest is a note: threads a browser sets itself (WebKit's disk thread SCHED_BATCH at
 nice 19, Firefox's audio thread SCHED_RR) and ananicy-cpp's nice −4 for Firefox, which comes back
 after a reset (its rescans name Firefox's processes; without root the run cannot stop that).
@@ -365,7 +372,7 @@ after a reset (its rescans name Firefox's processes; without root the run cannot
 
 ## Diagnosing a result
 
-`diag` shows why one case runs as it does on one arm: the tiers its functions reach, what deopts
+`diag` shows why one case runs as it does on one engine: the tiers its functions reach, what deopts
 them, what gets inlined and why not, IC states, maps, optimized code, JSC's graphs, a CPU profile,
 CPU counters. It runs in passes of its own, never inside timed samples. It bundles the case's group
 with run's own code (entry, prelude, minifier, full size), checks byte for byte that the
@@ -752,7 +759,7 @@ its process tree (tool/tree.ts, glibc's libc.so.6 through bun:ffi):
   queued peer's waiting flock: each locked command SIGKILLs them first (a run records them in
   `stopped`, preflight warnings). A process started by hand with the hosts' environment is killed
   too, and so would be a rootless podman's pause process started under the lock, so the start's
-  container sweep is skipped (no container arm runs).
+  container sweep is skipped (no container engine runs).
 - The record keeps `accounting` (`systemd` or `tree`; older records: none, i.e. systemd) and, at the
   end, `treeReads` (the tries a read may take, reads, read again, still inconsistent after them,
   backwards); the report prints an `accounting:` line, and `compare` flags two records read with
@@ -869,7 +876,7 @@ the walls.
 virtualization, `systemd-detect-virt`, when both records state them: margins measured on one
 machine need not hold) and frequency settings (governor, EPP, boost, scaling_max_freq) that
 differ between the records' first rounds, a change of the engine's build (its full version, and
-a Firefox or WebKit arm's path), a setup that differs (CPU counts the engines saw,
+a Firefox or WebKit engine's path), a setup that differs (CPU counts the engines saw,
 `procs[].cpus`, or the CPUs the runs used, `--pin`: one line with what such a difference moved,
 "Small machines"), the cells (cases only one ran, n/a rows, `ops`; smoke against smoke), then
 per column but the base and per timed case both ran (a column with none says so) whether the
@@ -901,7 +908,7 @@ read both headers (`report`) first.
 - `tool/`:
   - `bench.ts` CLI;
   - `run.ts` runner;
-  - `engines.ts` arms and what their checks must show;
+  - `engines.ts` engines and what their checks must show;
   - `checks.ts` the version gate (check suite and cache);
   - `lock.ts` lock, idle and quiet checks, load, scheduling, the bench slice, the `bench-*`
     symlinks, a killed command's leftovers; `tree.ts` tree accounting's CPU reads and subreaper;

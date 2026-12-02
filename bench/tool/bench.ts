@@ -235,7 +235,7 @@ const idleFirst = async (what: string): Promise<boolean> => {
 };
 
 /**
- * Each engine's checks, as a run makes them (the version gate, then a page arm's timed browser),
+ * Each engine's checks, as a run makes them (the version gate, then a page engine's timed browser),
  * plus the scheduling of the processes they start. The check suite times the Smi-safe gate, so it
  * waits for an idle machine first, as a timed run does (after removing containers a killed run
  * left, whose browsers would read as another benchmark).
@@ -434,8 +434,8 @@ const runCommand = (
 };
 
 /**
- * JIT diagnostics for one case on one arm (diag.ts). Tier-up and the version gate's timing depend
- * on the machine's load, so it waits for an idle machine, as `engines` does.
+ * JIT diagnostics for one case on one engine (diag.ts). Tier-up and the version gate's timing
+ * depend on the machine's load, so it waits for an idle machine, as `engines` does.
  */
 const diagCommand = async (
   suite: Suite,
@@ -444,7 +444,7 @@ const diagCommand = async (
   cases: string,
   root: string,
 ): Promise<number> => {
-  const kase = option("case") ?? fail("diag: --case=<name>");
+  const caseName = option("case") ?? fail("diag: --case=<name>");
   const [engine] = canonicalList([option("engine") ?? fail("diag: --engine=<arm>")]);
   const { family } = ENGINES[engine];
   if (family === "firefox" || family === "webkit") return fail(diagUnsupported(family) ?? "");
@@ -460,7 +460,7 @@ const diagCommand = async (
     suite,
     variant,
     column,
-    kase,
+    caseName,
     engine,
     what,
     cases,
@@ -471,7 +471,7 @@ const diagCommand = async (
     keep: flag("keep"),
     name: outputName(
       `${RECORDS}/${suite.name}/diag`,
-      option("name") ?? `${column.replace("~", "_")}-${kase}-${engine}-${stamp()}`,
+      option("name") ?? `${column.replace("~", "_")}-${caseName}-${engine}-${stamp()}`,
       option("name") !== undefined,
       [".txt", ".json", ".optcode.txt"],
       flag("keep") ? SCRATCH : undefined,
@@ -541,7 +541,7 @@ if (command === "env") {
 } else if (command === "compare") {
   compareCommand();
 } else if (command === "engines") {
-  // The hard limit covers the idle wait and a cold check suite of every arm (26 s; 300 s spare)
+  // The hard limit covers the idle wait and a cold check suite of every engine (26 s; 300 s spare)
   const limitS = IDLE_WAIT_S + 300;
   process.exit(held() ? await engines() : await underLock(["engines", ...args], { limitS }));
 } else {

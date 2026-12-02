@@ -19,7 +19,7 @@
 
 import { collect, n, random, SAMPLES, WARMUP } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Want } from "./groups.ts";
+import type { CaseFilter } from "./groups.ts";
 
 /** The base's units per sample: every row's ops are this many units' worth. */
 const BASE_UNITS = 100;
@@ -272,7 +272,7 @@ const samples = (run: (units: number) => void, units: number): number[] => {
 /** One group's rows: each wanted case built, then measured at `units` units per sample. */
 const suiteOf =
   (cases: Record<string, Case>) =>
-  (units: number, want: Want): Row[] => {
+  (units: number, want: CaseFilter): Row[] => {
     const rows: Row[] = [];
     for (const [name, { k: size, build }] of Object.entries(cases)) {
       if (!want(name)) continue;

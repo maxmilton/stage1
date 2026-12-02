@@ -10,6 +10,33 @@ export const ONCLICK: unique symbol = (
 
 type ClickNode = Node & { [ONCLICK]?: (event: Event) => false | undefined };
 
+/** The event map of a common target. Augment one of these maps to type a custom event's name. */
+// prettier-ignore
+type EventMap<T> =
+  T extends Window ? WindowEventMap :
+  T extends Document ? DocumentEventMap :
+  T extends HTMLElement ? HTMLElementEventMap :
+  T extends SVGElement ? SVGElementEventMap :
+  T extends Element ? ElementEventMap :
+  unknown;
+
+/** The event `T` dispatches as `K`: from its event map, or else from its `on${K}` property. */
+type EventOf<T, K extends string> = K extends keyof EventMap<T>
+  ? EventMap<T>[K]
+  : `on${K}` extends keyof T
+    ? NonNullable<T[`on${K}`]> extends (event: infer Ev, ...args: never[]) => unknown
+      ? Ev extends Event
+        ? Ev
+        : Event
+      : Event
+    : Event;
+
+/** A method, so that its parameters are bivariant: a handler may declare a narrower event. */
+interface Handler<T, Ev> {
+  // oxlint-disable-next-line typescript/method-signature-style
+  handle(this: T, event: Ev): void;
+}
+
 /**
  * A click listener for an ancestor of the elements that have an `[ONCLICK]` handler: the document,
  * or a component's own root. Calls the first handler found from `event.target` up its `parentNode`s
@@ -48,33 +75,6 @@ export const handleClick = (event: Event): false | undefined => {
   }
 };
 
-/** The event map of a common target. Augment one of these maps to type a custom event's name. */
-// prettier-ignore
-type EventMap<T> =
-  T extends Window ? WindowEventMap :
-  T extends Document ? DocumentEventMap :
-  T extends HTMLElement ? HTMLElementEventMap :
-  T extends SVGElement ? SVGElementEventMap :
-  T extends Element ? ElementEventMap :
-  unknown;
-
-/** The event `T` dispatches as `K`: from its event map, or else from its `on${K}` property. */
-type EventOf<T, K extends string> = K extends keyof EventMap<T>
-  ? EventMap<T>[K]
-  : `on${K}` extends keyof T
-    ? NonNullable<T[`on${K}`]> extends (event: infer Ev, ...args: never[]) => unknown
-      ? Ev extends Event
-        ? Ev
-        : Event
-      : Event
-    : Event;
-
-/** A method, so that its parameters are bivariant: a handler may declare a narrower event. */
-interface Handler<T, Ev> {
-  // oxlint-disable-next-line typescript/method-signature-style
-  handle(this: T, event: Ev): void;
-}
-
 /**
  * Adds an event listener and returns its cleanup, for a target that outlives the code listening to
  * it (a window, document, media query, or socket). Give the cleanup to an owner:
@@ -104,9 +104,13 @@ interface Handler<T, Ev> {
  * }
  * ```
  */
-export const listen = <T extends EventTarget, K extends string>(
+// The string intersection keeps event-name completions without widening an explicit K.
+export const listen = <
+  T extends EventTarget,
+  K extends (keyof EventMap<T> & string) | (string & Record<never, never>),
+>(
   target: T,
-  type: K | (keyof EventMap<T> & string),
+  type: K,
   handler: Handler<T, EventOf<T, K>>["handle"],
   options?: AddEventListenerOptions | boolean,
 ): (() => void) => {

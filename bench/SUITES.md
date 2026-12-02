@@ -1,5 +1,9 @@
 # Write a benchmark suite
 
+See the [glossary](../docs/GLOSSARY.md#benchmarks) for the meanings of suite, case, group,
+variant, column, engine, round, result cell, group cell, and pass. Existing generated group
+functions retain their historical `*Suite` names for stable measured and diagnostic identities.
+
 Start with a question and a unit. For a list deletion, decide whether one operation means deleting
 one row from an already mounted list or mounting and then deleting it. In the reconcile suite,
 setup restores each list before every sample, the timed callback performs only the forward edit,
@@ -19,7 +23,7 @@ bun bench/tool/bench.ts plan ./study/suite.ts
    process or page per column per round. Keep case names unique across groups. Choose baseline-first
    default columns, headline cases in `picks`, and page engines for a DOM workload.
 2. **Supply variants.** List them in `variants()`. In `load()`, validate each adapter and return its
-   metadata and cases it cannot run. The tool records those cases as n/a. For suites with file-based adapters, `BENCH_VARIANTS` selects an external adapter directory. Use `stage1/src/…` imports
+   `LoadedVariant` metadata and cases it cannot run. The tool records those cases as n/a. For suites with file-based adapters, `BENCH_VARIANTS` selects an external adapter directory. Use `stage1/src/…` imports
    for the library under study so a different root can supply it.
 3. **Build an entry.** Synchronous adapter suites can use `adapterEntry` as in the
    [lease suite](suites/lease/suite.ts). A custom entry sets `benchLoaded` and calls

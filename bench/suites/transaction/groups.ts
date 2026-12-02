@@ -16,7 +16,7 @@ export interface Meta {
 
 /** A transaction's handle, as the cases use it. */
 export interface Tx {
-  get: <T>(signal: Signal<T>) => T;
+  get: <T>(source: Signal<T>) => T;
   set: <T>(signal: Signal<T>, value: T) => void;
   savepoint: <R>(fn: (tx: Tx) => R) => R;
 }
@@ -35,7 +35,7 @@ export interface TxApi {
 export const STAGE1_ONLY: readonly string[] = ["pub_shared_8", "pub_diamond"];
 
 /** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
 export const GROUPS = {
   stage: { cases: ["write_1", "write_8", "write_32", "rmw_8", "read_8", "abort_8", "abort_early"] },

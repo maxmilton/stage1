@@ -31,7 +31,7 @@ interface Tier {
   readonly subs: "many" | "one";
   readonly signal: <T>(value: T) => Source<T>;
   readonly get: <T>(source: Source<T>) => T;
-  readonly set: <T>(source: Source<T>, value: T) => void;
+  readonly set: <T>(signal: Source<T>, value: T) => void;
   readonly sub: <T>(source: Source<T>, fn: (value: T) => void) => Handle;
   readonly dispose: (handle: Handle) => void;
   /** Undefined on a tier with no batch: tests that batch skip it. */

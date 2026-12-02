@@ -574,7 +574,7 @@ describe("task", () => {
       const id = signal(1);
       const step = Promise.withResolvers<undefined>();
       using t = own((): Task<string> => {
-        const r: Task<string> = task(async () => {
+        const r: Task<string> = task<string>(async () => {
           const key = get(id);
           if (key === 2) return "two";
           await step.promise;
@@ -765,7 +765,7 @@ describe("task", () => {
       expect.assertions(1);
       using warn = spyOn(console, "warn").mockImplementation(noop);
       using t = own((): Task<string> => {
-        const r: Task<string> = task(async () => {
+        const r: Task<string> = task<string>(async () => {
           await Promise.resolve();
           set(r, { status: TaskStatus.Pending, value: "half" });
           return "all";
@@ -1244,7 +1244,7 @@ describe("in an app's build", () => {
     "a task's fn wrote a signal",
     "abortable that nothing owns",
     "abortable in a sub's callback",
-    "taskRuns",
+    "taskRunners",
     "reload of what was only called untracked",
   ];
 

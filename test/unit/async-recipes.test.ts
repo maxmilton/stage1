@@ -1231,7 +1231,10 @@ describe("a gate that closes and opens again in one turn", () => {
   // last user's data stays, ready or pending, for the next user's whole load
   const gates: [
     string,
-    (user: Signal<string | undefined>, load: (u: string) => Promise<string>) => Task<string>,
+    (
+      user: Signal<string | undefined>,
+      load: (u: string) => Promise<string>,
+    ) => Task<string, string>,
   ][] = [
     [
       "IDLE",

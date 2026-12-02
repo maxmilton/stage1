@@ -1,9 +1,9 @@
 type Key<T> = Extract<keyof T, string | symbol>;
-type Handler<T> = (value: T, prev: Readonly<T>) => void;
+type Handler<T> = (value: T, prevValue: Readonly<T>) => void;
 type Store<T> = T & {
   readonly on: <K extends Key<T>>(
     key: K,
-    callback: Handler<T[K]>,
+    fn: Handler<T[K]>,
   ) => /**
    * off
    *

@@ -1,5 +1,4 @@
-// Plans the cheapest walk to each ref for collect(), and encodes it as path
-// steps.
+// Plans the cheapest ref walk for collect(), and encodes its steps as p.
 
 // Estimated cost of each move (ns, Chrome 153). Visiting a node for the first
 // time creates its JS wrapper, which costs more than the call itself; a
@@ -180,18 +179,18 @@ const commonLength = (one: readonly number[], two: readonly number[]) => {
 };
 
 /**
- * Extends each of `frontier`, at the ref at `prev`, to the ref at `path`, and
+ * Extends each of `frontier`, at the ref at `prevPath`, to the ref at `path`, and
  * keeps those no other beats. `next` is the path of the ref after, if any.
  */
 const advance = (
   frontier: readonly Walk[],
-  prev: readonly number[],
+  prevPath: readonly number[],
   path: readonly number[],
   next: readonly number[] | undefined,
   kids: (key: string) => number,
 ): Walk[] => {
-  const common = commonLength(prev, path);
-  const across = common < prev.length && common < path.length;
+  const common = commonLength(prevPath, path);
+  const across = common < prevPath.length && common < path.length;
   // Child count of each sibling list on the path, at least enough to hold its
   // child there; a template with several roots (an error) can have clashing paths
   const sizes = path.map((index, level) =>
@@ -243,7 +242,7 @@ const advance = (
    * across, or below the root by climbing once more and entering from an end.
    */
   const reach = (list: SiblingList, visits: Visit[]): SiblingList => {
-    const from = prev[common];
+    const from = prevPath[common];
     const target = path[common];
     const size = sizes[common];
     const options = common ? entries(list, common, COST_CLIMB) : [];
@@ -286,17 +285,17 @@ const advance = (
 
   for (const before of frontier) {
     const walk = close(before, across ? common + 1 : common);
-    if (common === path.length && common === prev.length) {
+    if (common === path.length && common === prevPath.length) {
       // The root ref takes no steps, so go back to the root to save it
       add(walk, ROOT, common, walk.lists, []);
-    } else if (common === prev.length) {
+    } else if (common === prevPath.length) {
       add(walk, "", common, [...walk.lists], []);
     } else {
-      if (across && (common || prev[common] < path[common])) {
+      if (across && (common || prevPath[common] < path[common])) {
         const reached = [...walk.lists];
         const visits: Visit[] = [];
         reached[common] = reach(walk.lists[common], visits);
-        add(walk, UP.repeat(prev.length - common - 1), common + 1, reached, visits);
+        add(walk, UP.repeat(prevPath.length - common - 1), common + 1, reached, visits);
       }
       // Climbing above the common ancestor and returning visits it twice.
       // Removing that loop saves moves; each wrapper is still paid for at most once.
@@ -341,7 +340,7 @@ const write = (refCount: number, log: Chain<Entry>): string => {
       picks.set(entry.list, all.toReversed());
     }
   }
-  let out = String.fromCodePoint(refCount);
+  let encoded = String.fromCodePoint(refCount);
   for (const entry of entries.toReversed()) {
     if ("climb" in entry) {
       let steps = entry.climb;
@@ -352,10 +351,10 @@ const write = (refCount: number, log: Chain<Entry>): string => {
         steps += visitSteps(visit, how);
       }
       // oxlint-disable-next-line unicorn/prefer-code-point -- each step is one ASCII digit
-      out += steps.slice(0, -1) + String.fromCharCode(steps.charCodeAt(steps.length - 1) + 8);
+      encoded += steps.slice(0, -1) + String.fromCharCode(steps.charCodeAt(steps.length - 1) + 8);
     }
   }
-  return out;
+  return encoded;
 };
 
 /**
@@ -389,10 +388,10 @@ export const encodePaths = (
   // Keep clear of surrogates, which would make an invalid string
   if (refCount >= 55_296) fail("Too many refs");
   let walks: Walk[] = [{ cost: 0, length: 0, lists: [], log: undefined }];
-  let prev: readonly number[] = [];
+  let prevPath: readonly number[] = [];
   for (const [index, path] of refPaths.entries()) {
-    walks = advance(walks, prev, path, refPaths[index + 1], kids);
-    prev = path;
+    walks = advance(walks, prevPath, path, refPaths[index + 1], kids);
+    prevPath = path;
   }
   // The first walk is the cheapest
   return write(refCount, close(walks[0], 0).log);

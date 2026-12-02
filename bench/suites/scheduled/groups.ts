@@ -9,7 +9,7 @@
 // `dispose_*` ns per observer; `mem_*` bytes per observer.
 
 /** A signal or computed of the column's tier, opaque to the cases. */
-export type Sig = object;
+export type Source = object;
 /** What the column's observe or observeSub returns, for its drop. */
 export type Handle = object;
 export type Scheduler = (run: () => void) => unknown;
@@ -22,29 +22,29 @@ export interface Meta {
 /** The column's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface ScheduledApi {
   meta: Meta;
-  signal: (value: number) => Sig;
-  get: (sig: Sig) => number;
-  set: (sig: Sig, value: number) => void;
+  signal: (value: number) => Source;
+  get: (source: Source) => number;
+  set: (signal: Source, value: number) => void;
   batch: (fn: () => void) => void;
   /** stage1: a computed; undefined on lite. */
-  computed: ((fn: () => number) => Sig) | undefined;
+  computed: ((fn: () => number) => Source) | undefined;
   /** stage1: a plain effect (nest_k8's children); undefined on lite. */
   effect: ((fn: () => void) => Handle) | undefined;
   /** One observer running `fn` (which reads `deps`) in the column's form; undefined on lite. */
-  observe: ((fn: () => void, schedule: Scheduler, deps: readonly Sig[]) => Handle) | undefined;
+  observe: ((fn: () => void, schedule: Scheduler, deps: readonly Source[]) => Handle) | undefined;
   /** One observer of `source` calling `fn` with its value in the column's form. */
-  observeSub: (source: Sig, fn: (value: number) => void, schedule: Scheduler) => Handle;
+  observeSub: (source: Source, fn: (value: number) => void, schedule: Scheduler) => Handle;
   drop: (handle: Handle) => void;
 }
 
 /** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
 export interface Group {
   cases: readonly string[];
 }
 
-export const SUITES = {
+export const GROUPS = {
   window: {
     cases: [
       "d1_k1",
@@ -68,8 +68,8 @@ export const SUITES = {
 
 /** Cases that need effects (`observe`): n/a when meta.tier is "lite". */
 export const EFFECT_CASES: ReadonlySet<string> = new Set([
-  ...SUITES.window.cases,
-  ...SUITES.fanout.cases,
+  ...GROUPS.window.cases,
+  ...GROUPS.fanout.cases,
   "create_effect",
   "dispose_effect",
   "mem_effect",

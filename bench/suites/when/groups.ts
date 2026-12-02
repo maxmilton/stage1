@@ -12,7 +12,7 @@
 // columns that restore the caller's owner take their owned path); `mem_*` bytes per observer.
 
 /** A signal or computed of the column's tier, opaque to the cases. */
-export type Sig = object;
+export type Source = object;
 /** What the column's when or whenSource returns, for its drop; undefined when it made no node. */
 export type Handle = object | undefined;
 
@@ -26,23 +26,23 @@ export interface Meta {
 /** The column's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface WhenApi {
   meta: Meta;
-  signal: (value: number) => Sig;
-  get: (sig: Sig) => number;
-  set: (sig: Sig, value: number) => void;
+  signal: (value: number) => Source;
+  get: (source: Source) => number;
+  set: (signal: Source, value: number) => void;
   /** stage1: a computed; undefined on lite. */
-  computed: ((fn: () => number) => Sig) | undefined;
+  computed: ((fn: () => number) => Source) | undefined;
   /** stage1: a scope running `fn` (`*_owned`, scope8); undefined on lite. */
   scope: ((fn: () => void) => object) | undefined;
   /** Predicate form: calls `fn` once, the first time `predicate` holds; undefined otherwise. */
   when: ((predicate: () => boolean, fn: () => void) => Handle) | undefined;
   /** Every column: calls `fn` once, the first time `test` holds for `source`'s value. */
-  whenSource: (source: Sig, test: (value: number) => boolean, fn: () => void) => Handle;
+  whenSource: (source: Source, test: (value: number) => boolean, fn: () => void) => Handle;
   /** Disposes a handle (or a computed or scope of the tier). */
   drop: (handle: object) => void;
 }
 
 /** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
 export const GROUPS = {
   once: { cases: ["now_1000", "later_1000", "cycle", "wait10", "cancel", "after1_k64"] },

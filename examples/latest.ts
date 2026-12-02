@@ -48,23 +48,23 @@ import { batch, defer, owner, untracked } from "stage1";
 
 /** A load that was started. */
 export class Load {
-  private ac: AbortController | undefined = undefined;
+  private controller: AbortController | undefined = undefined;
   private dropped = false;
 
   /** Aborts when the load is dropped. Made when it is first read. */
   public get signal(): AbortSignal {
-    this.ac ??= new AbortController();
-    if (this.dropped) this.ac.abort();
-    return this.ac.signal;
+    this.controller ??= new AbortController();
+    if (this.dropped) this.controller.abort();
+    return this.controller.signal;
   }
 
   /** For `latest` alone. */
   public drop(): void {
     this.dropped = true;
-    const { ac } = this;
-    if (ac) {
+    const { controller } = this;
+    if (controller) {
       untracked(() => {
-        ac.abort();
+        controller.abort();
       });
     }
   }
@@ -96,10 +96,10 @@ export const latest: {
   let current: Load | undefined;
   let ended = false;
   const replace = (next?: Load): void => {
-    const last = current;
+    const prevLoad = current;
     // First: what the abort calls back finds the right gone
     current = next;
-    last?.drop();
+    prevLoad?.drop();
   };
   const tell = (load: Load, status: Outcome<T>[0], result?: unknown): void => {
     if (current !== load) return;

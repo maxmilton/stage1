@@ -7,7 +7,7 @@ export interface Meta {
 }
 
 /** Whether to run a case (run.ts --cases). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
 export const GROUPS = {
   alu: { cases: ["alu_imul", "alu_branch", "alu_float"] },

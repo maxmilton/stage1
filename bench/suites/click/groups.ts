@@ -44,7 +44,7 @@ export interface ClickApi {
 }
 
 /** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
 export const GROUPS = {
   walk: { cases: ["walk_hit0", "walk_hit3", "walk_hit16", "walk_miss8", "walk_miss40"] },

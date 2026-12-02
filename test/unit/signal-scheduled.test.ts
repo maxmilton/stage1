@@ -926,11 +926,11 @@ interface Source<T> {
 }
 interface Tier {
   readonly signal: <T>(value: T) => Source<T>;
-  readonly set: <T>(source: Source<T>, value: T) => void;
+  readonly set: <T>(signal: Source<T>, value: T) => void;
   readonly sub: <T>(source: Source<T>, fn: (value: T) => void) => unknown;
   readonly dispose: (handle: unknown) => void;
   readonly batch: <T>(fn: () => T) => T;
-  readonly trigger: <T>(source: Source<T>) => void;
+  readonly trigger: <T>(signal: Source<T>) => void;
   readonly scheduledSub: <T>(
     source: Source<T>,
     fn: (value: T) => void,

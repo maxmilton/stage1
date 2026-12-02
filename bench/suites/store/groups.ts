@@ -33,13 +33,13 @@ export interface StoreApi {
 }
 
 /** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
-export interface Suite {
+export interface Group {
   cases: readonly string[];
 }
 
-export const SUITES = {
+export const GROUPS = {
   create: { cases: ["create4", "create16", "create4_after"] },
   read: { cases: ["read4", "read4_one", "read16", "read_poly", "read4_after"] },
   track: { cases: ["track4", "track16"] },
@@ -49,6 +49,6 @@ export const SUITES = {
   batch: { cases: ["batch4"] },
   app: { cases: ["component"] },
   mem: { cases: ["mem4", "mem16"] },
-} as const satisfies Record<string, Suite>;
+} as const satisfies Record<string, Group>;
 
-export type SuiteName = keyof typeof SUITES;
+export type GroupName = keyof typeof GROUPS;

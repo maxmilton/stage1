@@ -1,5 +1,9 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import type { Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
+import type * as publishedLegacy from "stage1/legacy";
+import type * as publishedMacro from "stage1/macro";
+import type * as publishedStandalone from "stage1/standalone";
+import type { Reloadable } from "../../src/composables/reloadable.ts";
+import type { Idle, Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
 import type { Sync, Transaction } from "../../src/composables/transaction.ts";
 import * as indexExports from "../../src/index.ts";
 import * as legacyExports from "../../src/legacy/index.ts";
@@ -7,21 +11,34 @@ import * as keyedExports from "../../src/legacy/reconcile/keyed.ts";
 import * as nonKeyedExports from "../../src/legacy/reconcile/non-keyed.ts";
 import * as reuseLiteExports from "../../src/legacy/reconcile/reuse-lite.ts";
 import * as reuseNodesExports from "../../src/legacy/reconcile/reuse-nodes.ts";
-import type { Transaction as LiteTransaction } from "../../src/lite/composables/transaction.ts";
+import type {
+  Sync as LiteSync,
+  Transaction as LiteTransaction,
+} from "../../src/lite/composables/transaction.ts";
 import * as liteExports from "../../src/lite/index.ts";
 import { list as liteList } from "../../src/lite/reconcile.ts";
 import type {
   Effect as LiteEffect,
+  ReadonlySignal as LiteReadonlySignal,
   Scheduler as LiteScheduler,
   Signal as LiteSignal,
 } from "../../src/lite/signal.ts";
 import * as macroExports from "../../src/macro.ts";
-import type { Computed, Context, Effect, Scheduler, Scope, Signal } from "../../src/signal.ts";
+import type {
+  Computed,
+  Context,
+  Effect,
+  ReadonlySignal,
+  Scheduler,
+  Scope,
+  Signal,
+} from "../../src/signal.ts";
 import * as standaloneExports from "../../src/standalone/index.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
 import * as ultraliteExports from "../../src/ultralite/index.ts";
 import type {
   Effect as UltraliteEffect,
+  ReadonlySignal as UltraliteReadonlySignal,
   Signal as UltraliteSignal,
 } from "../../src/ultralite/signal.ts";
 
@@ -33,6 +50,7 @@ describe("index", () => {
     expectTypeOf<indexExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<indexExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
     expectTypeOf<indexExports.Signal<number>>().toEqualTypeOf<Signal<number>>();
+    expectTypeOf<indexExports.ReadonlySignal<number>>().toEqualTypeOf<ReadonlySignal<number>>();
     expectTypeOf<indexExports.Computed<number>>().toEqualTypeOf<Computed<number>>();
     expectTypeOf<indexExports.Effect>().toEqualTypeOf<Effect>();
     expectTypeOf<indexExports.Scope>().toEqualTypeOf<Scope>();
@@ -43,6 +61,8 @@ describe("index", () => {
       TaskState<number, string>
     >();
     expectTypeOf<indexExports.TaskStatus>().toEqualTypeOf<TaskStatus>();
+    expectTypeOf<indexExports.Idle>().toEqualTypeOf<Idle>();
+    expectTypeOf<indexExports.Reloadable<number>>().toEqualTypeOf<Reloadable<number>>();
     expectTypeOf<indexExports.Transaction>().toEqualTypeOf<Transaction>();
     expectTypeOf<indexExports.Sync<number>>().toEqualTypeOf<Sync<number>>();
   });
@@ -128,9 +148,11 @@ describe("lite", () => {
     expectTypeOf<liteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<liteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
     expectTypeOf<liteExports.Signal<number>>().toEqualTypeOf<LiteSignal<number>>();
+    expectTypeOf<liteExports.ReadonlySignal<number>>().toEqualTypeOf<LiteReadonlySignal<number>>();
     expectTypeOf<liteExports.Effect>().toEqualTypeOf<LiteEffect>();
     expectTypeOf<liteExports.Scheduler>().toEqualTypeOf<LiteScheduler>();
     expectTypeOf<liteExports.Transaction>().toEqualTypeOf<LiteTransaction>();
+    expectTypeOf<liteExports.Sync<number>>().toEqualTypeOf<LiteSync<number>>();
   });
 
   const publicExports = [
@@ -202,6 +224,9 @@ describe("ultralite", () => {
     expectTypeOf<ultraliteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<ultraliteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
     expectTypeOf<ultraliteExports.Signal<number>>().toEqualTypeOf<UltraliteSignal<number>>();
+    expectTypeOf<ultraliteExports.ReadonlySignal<number>>().toEqualTypeOf<
+      UltraliteReadonlySignal<number>
+    >();
     expectTypeOf<ultraliteExports.Effect>().toEqualTypeOf<UltraliteEffect>();
   });
 
@@ -263,6 +288,14 @@ describe("ultralite", () => {
 });
 
 describe("macro", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<publishedMacro.CompileOptions>().toEqualTypeOf<macroExports.CompileOptions>();
+    expectTypeOf<publishedMacro.CompileResult<{ foo: Text }>>().toEqualTypeOf<
+      macroExports.CompileResult<{ foo: Text }>
+    >();
+  });
+
   const publicExports = [["compile", "Function"]] as const;
 
   test.each(publicExports)('exports public "%s" %s', (name, type) => {
@@ -295,6 +328,16 @@ describe("standalone", () => {
     expectTypeOf<standaloneExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<standaloneExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<standaloneExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<publishedStandalone.Refs>().toEqualTypeOf<Refs>();
+    expectTypeOf<publishedStandalone.InferRefs<{ foo: Text }>>().toEqualTypeOf<
+      InferRefs<{ foo: Text }>
+    >();
+    expectTypeOf<publishedStandalone.RefKeys<{ foo: Text }>>().toEqualTypeOf<
+      RefKeys<{ foo: Text }>
+    >();
+    expectTypeOf<publishedStandalone.FlatRefs<{ foo: Text }>>().toEqualTypeOf<
+      FlatRefs<{ foo: Text }>
+    >();
   });
 
   const publicExports = [
@@ -342,6 +385,14 @@ describe("legacy", () => {
     expectTypeOf<legacyExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<legacyExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<legacyExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<publishedLegacy.Refs>().toEqualTypeOf<Refs>();
+    expectTypeOf<publishedLegacy.InferRefs<{ foo: Text }>>().toEqualTypeOf<
+      InferRefs<{ foo: Text }>
+    >();
+    expectTypeOf<publishedLegacy.RefKeys<{ foo: Text }>>().toEqualTypeOf<RefKeys<{ foo: Text }>>();
+    expectTypeOf<publishedLegacy.FlatRefs<{ foo: Text }>>().toEqualTypeOf<
+      FlatRefs<{ foo: Text }>
+    >();
   });
 
   const publicExports = [

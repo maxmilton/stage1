@@ -22,26 +22,26 @@ export const h = <T extends Node = Element>(html: string): ChildNode & T => {
  * differently, so the distances miss. The default runtime is not affected.
  *
  * @param root - Root node.
- * @param k - Ref key names.
- * @param d - Distances from previous ref node or root.
+ * @param keys - Ref key names.
+ * @param distances - Distances from previous ref node or root.
  * @returns An object mapping ref nodes keyed by their ref name.
  */
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R>>(
   root: Node,
-  k: readonly string[],
-  d: readonly number[] & InferRefs<R>,
+  keys: readonly string[],
+  distances: readonly number[] & InferRefs<R>,
 ): R => {
   const refs: Refs = {};
-  const len = k.length;
+  const length = keys.length;
   let index = 0;
-  let distance: number;
+  let steps: number;
   let current: Node;
   let node: Node | null = root;
 
-  for (; index < len; ++index) {
-    distance = d[index];
+  for (; index < length; ++index) {
+    steps = distances[index];
 
-    while (distance--) {
+    while (steps--) {
       current = node;
       node = node.firstChild || node.nextSibling;
 
@@ -51,7 +51,7 @@ export const collect = /*@__NOINLINE__*/ <R extends Refs<R>>(
         node = current.nextSibling;
       }
     }
-    refs[k[index]] = node;
+    refs[keys[index]] = node;
   }
 
   return refs as R;

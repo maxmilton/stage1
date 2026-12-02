@@ -22,7 +22,7 @@ export interface LeaseApi {
 }
 
 /** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
+export type CaseFilter = (name: string) => boolean;
 
 export const GROUPS = {
   hot: { cases: ["acquire_running", "cycle", "cycle_1024"] },

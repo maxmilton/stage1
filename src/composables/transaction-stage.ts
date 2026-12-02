@@ -27,68 +27,71 @@
 
 import { report } from "../dev.ts";
 
-/** A signal of either tier, as a handle reads it. */
-interface Readable {
+/** Excludes statically known thenables; transaction callbacks must return synchronously. */
+export type Sync<R> = R extends { then: (...args: never[]) => unknown } ? never : R;
+
+/** Minimal signal storage shape shared by both tiers; public Transaction types retain their brands. */
+interface SignalStorage {
   readonly v: unknown;
 }
 
 /** A transaction's handle; a class, so its methods are shared and a handle is one small object. */
-export class Stage {
+export class TransactionStage {
   /** Staged signals; undefined once closed and while a savepoint runs. */
-  declare k: Readable[] | undefined;
+  declare k: SignalStorage[] | undefined;
   /** Their staged values, at the same indexes; undefined once closed. */
   declare v: unknown[] | undefined;
-  constructor(k: Readable[], v: unknown[]) {
+  constructor(k: SignalStorage[], v: unknown[]) {
     this.k = k;
     this.v = v;
   }
-  get(s: Readable): unknown {
-    if (process.env.NODE_ENV !== "production" && this.k === undefined) closed();
-    const i = (this.k as Readable[]).indexOf(s);
-    return i < 0 ? s.v : (this.v as unknown[])[i];
+  get(source: SignalStorage): unknown {
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
+    const i = (this.k as SignalStorage[]).indexOf(source);
+    return i < 0 ? source.v : (this.v as unknown[])[i];
   }
-  set(s: Readable, value: unknown): void {
-    if (process.env.NODE_ENV !== "production" && this.k === undefined) closed();
-    const k = this.k as Readable[];
-    const i = k.indexOf(s);
+  set(signal: SignalStorage, value: unknown): void {
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
+    const k = this.k as SignalStorage[];
+    const i = k.indexOf(signal);
     // A new signal's value goes at the end: `k` and `v` are always the same length
-    (this.v as unknown[])[i < 0 ? k.push(s) - 1 : i] = value;
+    (this.v as unknown[])[i < 0 ? k.push(signal) - 1 : i] = value;
   }
-  savepoint(fn: (tx: Stage) => unknown): unknown {
-    if (process.env.NODE_ENV !== "production" && this.k === undefined) closed();
-    const k = this.k as Readable[];
-    const t = new Stage(k, (this.v as unknown[]).slice());
+  savepoint(fn: (tx: TransactionStage) => unknown): unknown {
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
+    const k = this.k as SignalStorage[];
+    const tx = new TransactionStage(k, (this.v as unknown[]).slice());
     this.k = undefined;
     try {
-      const r = fn(t);
-      if (process.env.NODE_ENV !== "production") checkResult(r);
-      this.v = t.v;
-      return r;
+      const result = fn(tx);
+      if (process.env.NODE_ENV !== "production") checkSyncResult(result);
+      this.v = tx.v;
+      return result;
     } finally {
       // `v` is the savepoint's when it returned and this handle's own when it threw, so this drops
       // only the signals a thrown savepoint added
       k.length = (this.v as unknown[]).length;
       this.k = k;
-      t.k = t.v = undefined;
+      tx.k = tx.v = undefined;
     }
   }
 }
 
-// ── Dev Builds ───────────────────────────────────────────────────────────────
+// ── Development checks ───────────────────────────────────────────────────────────────
 
 /** Dev builds only: a handle used after it closed, or while one of its savepoints runs. */
-const closed = (): never =>
+const checkClosed = (): never =>
   report(
     "critical",
     "a transaction handle used after its transaction or savepoint ended, or while one of its savepoints runs (use the savepoint's handle)",
   );
 
 /** Dev builds only: throws for a callback's thenable result, before anything is published. */
-export const checkResult = (r: unknown): void => {
+export const checkSyncResult = (result: unknown): void => {
   if (
-    r !== null
-    && (typeof r === "object" || typeof r === "function")
-    && typeof (r as { then?: unknown }).then === "function"
+    result !== null
+    && (typeof result === "object" || typeof result === "function")
+    && typeof (result as { then?: unknown }).then === "function"
   ) {
     report(
       "critical",

@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { SUITES } from "../suites/store/groups.ts";
+import { GROUPS } from "../suites/store/groups.ts";
 import type { RunRecord } from "./record.ts";
 import { refusalText, shortStopText } from "./run.ts";
 
@@ -686,8 +686,8 @@ describe("run.sh --dry-run", () => {
     expect.assertions(1);
     const { out } = dryRun();
     const cases = new RegExp(optionIn(out, "--mode=confirm", "cases") ?? "", "u");
-    const all: string[] = Object.values(SUITES).flatMap(({ cases: names }) => names);
-    expect(all.filter((kase) => !cases.test(kase))).toEqual([...SUITES.mem.cases]);
+    const all: string[] = Object.values(GROUPS).flatMap(({ cases: names }) => names);
+    expect(all.filter((caseName) => !cases.test(caseName))).toEqual([...GROUPS.mem.cases]);
   });
   test("lets the budget, not --rounds, stop the timed run", () => {
     expect.assertions(1);

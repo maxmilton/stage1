@@ -17,7 +17,7 @@
 
 import { collect, measure, measureParts, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Handle, Sig, Want, WhenApi } from "./groups.ts";
+import type { CaseFilter, Handle, Source, WhenApi } from "./groups.ts";
 
 let sink = 0;
 const hit = (): void => {
@@ -73,7 +73,7 @@ const cycleCase = (api: WhenApi, name: string, ops: number): Row => {
   return [name, ops, samples];
 };
 
-export const onceSuite = (api: WhenApi, want: Want): Row[] => {
+export const onceSuite = (api: WhenApi, want: CaseFilter): Row[] => {
   const { signal, set, whenSource, drop } = api;
   const rows: Row[] = [];
   if (want("now_1000")) rows.push(nowCase(api, "now_1000", n([18, 21, 12])));
@@ -144,7 +144,7 @@ export const onceSuite = (api: WhenApi, want: Want): Row[] => {
   return rows;
 };
 
-export const multiSuite = (api: WhenApi, want: Want): Row[] => {
+export const multiSuite = (api: WhenApi, want: CaseFilter): Row[] => {
   const { signal, get, set, whenSource, drop } = api;
   const rows: Row[] = [];
   if (want("and3")) {
@@ -207,7 +207,7 @@ export const multiSuite = (api: WhenApi, want: Want): Row[] => {
 };
 
 /** The once group's now and cycle cases, made inside a scope's body (an owner for every one). */
-export const ownedSuite = (api: WhenApi, want: Want): Row[] => {
+export const ownedSuite = (api: WhenApi, want: CaseFilter): Row[] => {
   const scope = api.scope!;
   const rows: Row[] = [];
   const root = scope(() => {
@@ -220,7 +220,7 @@ export const ownedSuite = (api: WhenApi, want: Want): Row[] => {
 };
 
 /** Bytes per condition of one signal, handles kept: pending, then after one write satisfied all. */
-export const memSuite = (api: WhenApi, want: Want): Row[] => {
+export const memSuite = (api: WhenApi, want: CaseFilter): Row[] => {
   const { signal, set, whenSource } = api;
   const heap = (): number => {
     collect();
@@ -235,7 +235,7 @@ export const memSuite = (api: WhenApi, want: Want): Row[] => {
   for (const [name, satisfy] of cases) {
     if (!want(name)) continue;
     const run = (): number => {
-      const s: Sig = signal(0);
+      const s: Source = signal(0);
       // A new holder per run, so the last run's conditions are garbage before `before`
       const all = holder(count);
       const before = heap();

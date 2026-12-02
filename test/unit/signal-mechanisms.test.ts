@@ -2046,10 +2046,10 @@ describe("characterization", () => {
 const SITES = ["changed", "run", "update", "climb"] as const;
 type Site = (typeof SITES)[number];
 const HEADS: Record<Site, RegExp> = {
-  changed: /^const changed = \(n: Node\): boolean => \{\n/mu,
-  run: /^const run = \(e: Node\): void => \{\n/mu,
-  update: /^const update = \(e: Node\): void => \{\n/mu,
-  climb: /^const climb = \(e: Node\): Node => \{\n/mu,
+  changed: /^const depsChanged = \(n: Node\): boolean => \{\n/mu,
+  run: /^const run = \(r: Node\): void => \{\n/mu,
+  update: /^const update = \(r: Node\): void => \{\n/mu,
+  climb: /^const climb = \(r: Node\): Node => \{\n/mu,
 };
 const faultSource = await Bun.file(`${import.meta.dir}/../../src/signal.ts`).text();
 /** Sites whose head is in src/signal.ts exactly once (a renamed function shows up here). */
@@ -2099,11 +2099,11 @@ const faulty = await ((): Promise<Faulty> => {
 
 // LIMIT-04: change only the identifier mask, not tracking or delivery. This reproduces identifier
 // reuse cheaply; it is not a billion-run endurance test. A changed fixture fails before test.failing.
-const stampMask = /^ {2}MASK = 0x3fffffff,$/gmu;
+const stampMask = /^ {2}Mask = 0x3fffffff,$/gmu;
 if (faultSource.match(stampMask)?.length !== 1) {
   throw new Error("LIMIT-04 fixture must replace exactly one run-id mask");
 }
-const reduced = await loadCopy<typeof Core>(faultSource.replace(stampMask, "  MASK = 0xf,"));
+const reduced = await loadCopy<typeof Core>(faultSource.replace(stampMask, "  Mask = 0xf,"));
 describe("reduced run-id mask", () => {
   let seen: number[];
   beforeEach(() => {

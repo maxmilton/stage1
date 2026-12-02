@@ -1,9 +1,9 @@
-// Engines (arms): one registry entry each, data only, and what each arm's checks must show. Every
-// V8 arm names its top tier explicitly. Before timing, checks.ts passes every engine through the
-// version gate (a check suite cached per engine, version, and flag set); a page arm then gets its
-// timed browser, gated again: a Chromium arm's renderers' flag dumps are counted for the whole run,
-// and its timed browser runs the Smi-safe gate (at the arm's limit, or within TIMED_GATE_RATIO of
-// the version gate's reading, at most TIMED_GATE_MAX_MS); a Firefox or WebKit arm's
+// Engines: one registry entry each, data only, and what each engine's checks must show. Every
+// V8 engine names its top tier explicitly. Before timing, checks.ts passes every engine through the
+// version gate (a check suite cached per engine, version, and flag set); a page engine then gets its
+// timed browser, gated again: a Chromium engine's renderers' flag dumps are counted for the whole run,
+// and its timed browser runs the Smi-safe gate (at the engine's limit, or within TIMED_GATE_RATIO of
+// the version gate's reading, at most TIMED_GATE_MAX_MS); a Firefox or WebKit engine's
 // (hosts/browsers.ts) runs its gate page (isolation, timers, the gate, the sink loop, GC, heap,
 // scheduling). A failed check drops that engine, not the run. bun and node always start through
 // the bench-bun / bench-node symlinks (lock.ts `bins`).
@@ -13,7 +13,7 @@ import { GATE_MS, GATE_RERUNS, TIMED_GATE_MAX_MS, TIMED_GATE_RATIO, TOOL } from 
 import {
   type BrowserName,
   gatePage,
-  launchArm,
+  launchBrowserEngine,
   type Launched,
   openServed,
   type PageFacts,
@@ -25,7 +25,7 @@ import { TIER_JS } from "./hosts/tier.ts";
 import { bins, type TaskSched, treeSched } from "./lock.ts";
 
 export type Family = "bun" | "node" | "chromium" | "firefox" | "webkit";
-/** The top tier a V8 arm reaches: tier caps and the compiler trace check it. */
+/** The top tier a V8 engine reaches: tier caps and the compiler trace check it. */
 export type TopTier = "turbofan" | "turbolev" | "maglev" | "sparkplug";
 
 /** Families whose bundles run in a browser page (a timed browser per run), not a host process. */
@@ -38,13 +38,13 @@ export const browserName = (family: Family): BrowserName | undefined =>
 export interface Engine {
   family: Family;
   label: string;
-  /** Judged arms decide; the others are information. */
+  /** Judged engines decide; the others are information. */
   role: "judged" | "information";
   /** node: flags before the host script; chromium: --js-flags after --expose-gc. */
   v8Flags: readonly string[];
   /** chromium: keep the field-trial testing config (Turbolev + poly 10 + GC studies). */
   fieldTrials?: boolean;
-  /** V8 arms: the top tier and the polymorphic map count every flag dump must show. */
+  /** V8 engines: the top tier and the polymorphic map count every flag dump must show. */
   tier?: TopTier;
   poly?: number;
   /** The Smi-safe gate's limit, ms (default GATE_MS); Infinity = recorded only. */
@@ -178,7 +178,7 @@ export const hostArgv = (name: string, bundle: string): string[] => {
 };
 
 /** tier.js's result. */
-export interface Tier {
+export interface TierProbeResult {
   quantumUs?: number;
   loopMs: number;
   callsMs: number;
@@ -191,38 +191,38 @@ export interface Tier {
 }
 
 /** caps.js's result: the tier `stage1Work` reached by calls (V8 natives launch). */
-export interface Caps {
+export interface CapsProbeResult {
   status?: number;
   active?: string;
 }
 
 /** Compiler trace lines about the witness `stage1Leaf` / `stage1Work` (the trace launch). */
-export interface Trace {
+export interface TierTraceCounts {
   turbofan: number;
   turbolev: number;
   maglev: number;
 }
 
 /** What the check suite gathered, before any verdict. */
-export interface Raw {
+export interface EngineCheckData {
   /** TIER_LINE flag-dump lines and how often (bun: none). */
   flags: Record<string, number>;
-  /** Flags the engine reported unknown, the probe included when reported (V8 arms). */
+  /** Flags the engine reported unknown, the probe included when reported (V8 engines). */
   unknown?: string[];
-  tier: Tier;
-  caps?: Caps;
-  trace?: Trace;
-  /** Chromium arms with --no-turbolev: the TIER_LINE dump of one launch without it. */
+  tier: TierProbeResult;
+  caps?: CapsProbeResult;
+  trace?: TierTraceCounts;
+  /** Chromium engines with --no-turbolev: the TIER_LINE dump of one launch without it. */
   unflagged?: Record<string, number>;
   /** Firefox and WebKit: the gate page's facts. */
   page?: PageFacts;
 }
 
 /** The version gate's result (checks.ts), cached when it passes; no raw data when the suite threw. */
-export interface VersionCheck extends Partial<Raw> {
+export interface VersionCheck extends Partial<EngineCheckData> {
   engine: string;
   version: string;
-  /** Hash of the arm, the full version, the executable and the check code (the cache key). */
+  /** Hash of the engine, the full version, the executable and the check code (the cache key). */
   hash: string;
   date: string;
   /** The launches the suite made. */
@@ -235,7 +235,7 @@ export interface VersionCheck extends Partial<Raw> {
   cached?: boolean;
 }
 
-export interface Check {
+export interface EngineCheck {
   label: string;
   role: Engine["role"];
   version: string;
@@ -246,10 +246,10 @@ export interface Check {
   /** Tier flag lines seen and how often (chromium: the timed renderers', every round). */
   flags: Record<string, number>;
   /** Old records: the per-run natives launch's tier check. */
-  tier?: Tier;
+  tier?: TierProbeResult;
   /** chromium: the timed browser's Smi-safe gate (no natives); Firefox and WebKit: its gate page's. */
-  gate?: Tier;
-  /** Firefox and WebKit: where the arm runs (hosts/browsers.ts selectPath). */
+  gate?: TierProbeResult;
+  /** Firefox and WebKit: where the engine runs (hosts/browsers.ts selectPath). */
   browser?: Selection;
   /** Firefox and WebKit: the timed browser's gate page. */
   timed?: PageFacts;
@@ -272,7 +272,7 @@ const on = (name: string, value: boolean): string => `--${value ? "" : "no-"}${n
 const nameOf = (line: string): string => line.replace(/^--(?:no-)?/u, "").split("=")[0];
 
 /**
- * The flag-dump lines a V8 arm must show: --expose-gc, its own flags, and its tier's and poly's
+ * The flag-dump lines a V8 engine must show: --expose-gc, its own flags, and its tier's and poly's
  * values (V8 15.8: --max-opt=2 implies --no-turbofan, =1 also --no-maglev).
  */
 export const wantedFlags = ({ tier, v8Flags, poly = 4 }: Engine): string[] =>
@@ -289,10 +289,10 @@ export const wantedFlags = ({ tier, v8Flags, poly = 4 }: Engine): string[] =>
         ]),
       ];
 
-/** Flag-dump lines a field-trial arm tolerates: feature-free renderers dump V8's defaults. */
+/** Flag-dump lines a field-trial engine tolerates: feature-free renderers dump V8's defaults. */
 const FEATURE_FREE = new Set(["--no-turbolev", "--max-valid-polymorphic-map-count=4"]);
 
-/** What the flag dumps say against the arm's wanted lines. */
+/** What the flag dumps say against the engine's wanted lines. */
 export const flagProblems = (engine: Engine, flags: Record<string, number>): string[] => {
   const problems: string[] = [];
   for (const want of wantedFlags(engine)) {
@@ -300,7 +300,7 @@ export const flagProblems = (engine: Engine, flags: Record<string, number>): str
     if (!same.includes(want)) problems.push(`no flag dump shows ${want}`);
     for (const line of same) {
       // With field trials, some renderers (about one per page) ignore feature-driven V8 flags
-      // (--disallow-v8-feature-flag-overrides) and dump the defaults: the arm then needs its own
+      // (--disallow-v8-feature-flag-overrides) and dump the defaults: the engine then needs its own
       // values in some dump (flagNotes counts the rest)
       const featureFree = (engine.fieldTrials ?? false) && FEATURE_FREE.has(line);
       if (line !== want && !featureFree)
@@ -310,7 +310,7 @@ export const flagProblems = (engine: Engine, flags: Record<string, number>): str
   return problems;
 };
 
-/** Field-trial arms: how many dumps were feature-free (not a failure; see flagProblems). */
+/** Field-trial engines: how many dumps were feature-free (not a failure; see flagProblems). */
 export const flagNotes = (engine: Engine, flags: Record<string, number>): string[] =>
   (engine.fieldTrials ?? false)
     ? [...FEATURE_FREE]
@@ -337,8 +337,8 @@ const ACTIVE: Readonly<Record<TopTier, string>> = {
   sparkplug: "sparkplug",
 };
 
-/** The tier cap: the call-tiered witness must run exactly the arm's top tier. */
-export const capsProblems = (tier: TopTier, caps?: Caps): string[] =>
+/** The tier cap: the call-tiered witness must run exactly the engine's top tier. */
+export const capsProblems = (tier: TopTier, caps?: CapsProbeResult): string[] =>
   caps?.active === ACTIVE[tier]
     ? []
     : [
@@ -346,7 +346,7 @@ export const capsProblems = (tier: TopTier, caps?: Caps): string[] =>
       ];
 
 /** The compiler proof: TurboFan's inlining trace only under TurboFan, Turbolev's only under it. */
-export const traceProblems = (tier: TopTier, trace?: Trace): string[] => {
+export const traceProblems = (tier: TopTier, trace?: TierTraceCounts): string[] => {
   if (trace === undefined) return ["no compiler trace"];
   const problems: string[] = [];
   for (const compiler of ["turbofan", "turbolev"] as const) {
@@ -360,11 +360,15 @@ export const traceProblems = (tier: TopTier, trace?: Trace): string[] => {
 };
 
 /**
- * The Smi-safe gate against the arm's limit (recorded only when the limit is Infinity), or, given
- * the version gate's reading on this host (`checked`: a Chromium timed browser), against
+ * The Smi-safe gate against the engine's limit (recorded only when the limit is Infinity), or,
+ * given the version gate's reading on this host (`checked`: a Chromium timed browser), against
  * TIMED_GATE_RATIO times that reading, at most TIMED_GATE_MAX_MS, where this is higher.
  */
-export const gateProblems = (engine: Engine, tier: Tier, checked?: Tier): string[] => {
+export const gateProblems = (
+  engine: Engine,
+  tier: TierProbeResult,
+  checked?: TierProbeResult,
+): string[] => {
   const limit = engine.gateMs ?? GATE_MS;
   const reading = checked === undefined ? 0 : Math.max(checked.loopMs, checked.callsMs);
   const ratio = Math.round(TIMED_GATE_RATIO * reading * 100) / 100;
@@ -380,16 +384,19 @@ export const gateProblems = (engine: Engine, tier: Tier, checked?: Tier): string
 /** A Chromium timed browser's verdict: the checked build, and its gate against the version gate's. */
 export const timedProblems = (
   engine: Engine,
-  check: Check,
-  gate: Tier,
+  check: EngineCheck,
+  gate: TierProbeResult,
   version: string,
 ): string[] => [
   ...gateProblems(engine, gate, check.suite?.tier),
   ...(check.version.includes(version) ? [] : [`version ${version}, gate checked ${check.version}`]),
 ];
 
-/** The `| 0` witness, read for Chromium's optimizing arms only (V8 15.8's TurboFan is slow there). */
-export const tierNotes = (engine: Engine, tier: Tier | undefined): string[] => {
+/**
+ * The `| 0` witness, read for Chromium's optimizing engines only (V8 15.8's TurboFan is slow
+ * there).
+ */
+export const tierNotes = (engine: Engine, tier: TierProbeResult | undefined): string[] => {
   if (
     tier?.wrapMs === undefined
     || engine.family !== "chromium"
@@ -409,7 +416,7 @@ export const NO_GC_NOTE = "no forced GC between samples: samples include setup g
  * The notes every check of `engine` carries, whatever its gate showed or whether it ran: WebKit's
  * NO_GC_NOTE.
  */
-export const armNotes = (engine: Engine): string[] =>
+export const engineNotes = (engine: Engine): string[] =>
   engine.family === "webkit" ? [NO_GC_NOTE] : [];
 
 /** Firefox's gate gc() calls: majorGCCount rose by 2, the WeakRef cleared, no call missed. */
@@ -424,13 +431,13 @@ const gcProblems = (gc: PageFacts["gc"]): string[] => {
   ];
 };
 
-/** A Firefox or WebKit arm's threads read while a page ran: none (its processes not found). */
+/** A Firefox or WebKit engine's threads read while a page ran: none (its processes not found). */
 export const NO_THREADS = "no thread of the arm's processes read";
 
 /**
  * A Firefox or WebKit gate page's verdict: the version the client pins, cross-origin isolation, the
  * timer step, the Smi-safe gate, WebKit's sink loop, Firefox's GC (two gc() calls raise
- * majorGCCount by 2 and clear a WeakRef from an earlier task), the heap reading, and the arm's
+ * majorGCCount by 2 and clear a WeakRef from an earlier task), the heap reading, and the engine's
  * threads (lock.ts taskSched: SCHED_IDLE or a positive nice fails it, and so does reading none,
  * which would pass every scheduling check on nothing).
  */
@@ -452,7 +459,7 @@ export const pageProblems = (engine: Engine, page: PageFacts): string[] => {
   return problems;
 };
 
-/** What a Firefox or WebKit gate page saw that does not fail the arm. */
+/** What a Firefox or WebKit gate page saw that does not fail the engine. */
 export const pageNotes = (engine: Engine, page: PageFacts): string[] => [
   ...(page.heap && engine.family === "firefox"
     ? ["heap: gcBytes + mallocBytes, a rough heap reading"]
@@ -464,8 +471,8 @@ export const pageNotes = (engine: Engine, page: PageFacts): string[] => [
 ];
 
 /**
- * Chromium arms with --no-turbolev: which compiler the same Chrome runs without the flag (one
- * launch's renderer dumps), recorded, never judged: the arm stays TurboFan's.
+ * Chromium engines with --no-turbolev: which compiler the same Chrome runs without the flag (one
+ * launch's renderer dumps), recorded, never judged: the engine stays TurboFan's.
  */
 export const unflaggedNote = (flags: Record<string, number>): string => {
   const turbolev = "--turbolev" in flags;
@@ -475,7 +482,10 @@ export const unflaggedNote = (flags: Record<string, number>): string => {
 };
 
 /** The check suite's verdict on what it gathered. */
-export const judge = (engine: Engine, raw: Raw): { problems: string[]; notes: string[] } => {
+export const judge = (
+  engine: Engine,
+  raw: EngineCheckData,
+): { problems: string[]; notes: string[] } => {
   const { tier, page } = raw;
   const problems = page === undefined ? gateProblems(engine, tier) : pageProblems(engine, page);
   if (engine.family === "bun" && !(tier.dfg !== undefined && tier.dfg > 0))
@@ -508,7 +518,7 @@ export const judge = (engine: Engine, raw: Raw): { problems: string[]; notes: st
  * The check suite's verdict, the suite run again (`run`) up to GATE_RERUNS times while it fails on
  * the gate's time alone (every other check passed). Each earlier reading stays as a note.
  */
-export const judgeRuns = async <T extends Raw>(
+export const judgeRuns = async <T extends EngineCheckData>(
   engine: Engine,
   run: () => Promise<T> | T,
 ): Promise<{ raw: T; problems: string[]; notes: string[] }> => {
@@ -529,31 +539,34 @@ export const judgeRuns = async <T extends Raw>(
 };
 
 /** A page engine's timed browser for the whole run. */
-export interface Timed {
+export interface TimedBrowser {
   browser: Browser;
   /** A fresh page running `js` (a bundle) after the family's page head. */
   open: (js: string) => Promise<Page>;
   close: () => Promise<void>;
   /** Chromium: each tier line its renderers dumped so far. */
   flagCounts?: () => Record<string, number>;
-  /** Firefox and WebKit: the arm's threads now. */
+  /** Firefox and WebKit: the engine's threads now. */
   sched?: () => TaskSched;
   /**
-   * The arm's process roots: its browser's pid, or its container server's (lock.ts schedOf gives
-   * their trees to the arm: a container's processes are no descendant of the run).
+   * The engine's process roots: its browser's pid, or its container server's (lock.ts schedOf gives
+   * their trees to the engine: a container's processes are no descendant of the run).
    */
   roots: number[];
-  /** Settles when the browser is gone (exited or disconnected): run.ts drops the arm. */
+  /** Settles when the browser is gone (exited or disconnected): run.ts drops the engine. */
   closed: Promise<true>;
 }
 
-const fail = (check: Check, problems: string[]): void => {
+const fail = (check: EngineCheck, problems: string[]): void => {
   check.problems.push(...problems.map((text) => `timed browser: ${text}`));
   check.pass = false;
 };
 
 /** Chromium: the Smi-safe tier.js times (no natives), the gate's version (`timedProblems`). */
-const launchTimedChrome = async (engine: Engine, check: Check): Promise<Timed | undefined> => {
+const launchTimedChrome = async (
+  engine: Engine,
+  check: EngineCheck,
+): Promise<TimedBrowser | undefined> => {
   let chrome: Chrome;
   try {
     chrome = await launchChrome({
@@ -565,7 +578,7 @@ const launchTimedChrome = async (engine: Engine, check: Check): Promise<Timed | 
     return undefined;
   }
   check.launch = chrome.args.join(" ");
-  const gate = await evaluateIn<Tier>(chrome.browser, PAGE_TIER);
+  const gate = await evaluateIn<TierProbeResult>(chrome.browser, PAGE_TIER);
   check.gate = gate;
   check.notes.push(...tierNotes(engine, gate).map((text) => `timed browser: ${text}`));
   const problems = timedProblems(engine, check, gate, chrome.browser.version());
@@ -588,8 +601,8 @@ const launchTimedChrome = async (engine: Engine, check: Check): Promise<Timed | 
 const launchTimedServed = async (
   name: BrowserName,
   engine: Engine,
-  check: Check,
-): Promise<Timed | undefined> => {
+  check: EngineCheck,
+): Promise<TimedBrowser | undefined> => {
   const selection = check.browser;
   if (selection?.path === undefined) {
     fail(check, ["no path selected"]);
@@ -597,7 +610,7 @@ const launchTimedServed = async (
   }
   let launched: Launched;
   try {
-    launched = await launchArm(name, selection, engine.prefs);
+    launched = await launchBrowserEngine(name, selection, engine.prefs);
   } catch (error) {
     fail(check, [`start: ${String(error).split("\n")[0]}`]);
     return undefined;
@@ -634,7 +647,10 @@ const launchTimedServed = async (
 };
 
 /** A page engine's timed browser, gated; undefined (and the check failed) when it fails. */
-export const launchTimed = (name: string, check: Check): Promise<Timed | undefined> => {
+export const launchTimed = (
+  name: string,
+  check: EngineCheck,
+): Promise<TimedBrowser | undefined> => {
   const engine = ENGINES[name];
   const browser = browserName(engine.family);
   return browser === undefined
@@ -642,8 +658,11 @@ export const launchTimed = (name: string, check: Check): Promise<Timed | undefin
     : launchTimedServed(browser, engine, check);
 };
 
-/** Re-checks a Chromium timed browser's renderers' flag dumps (every page so far) against the arm. */
-export const recheckFlags = (name: string, timed: Timed, check: Check): void => {
+/**
+ * Re-checks a Chromium timed browser's renderers' flag dumps (every page so far) against the
+ * engine.
+ */
+export const recheckFlags = (name: string, timed: TimedBrowser, check: EngineCheck): void => {
   if (timed.flagCounts === undefined) return;
   const counts = timed.flagCounts();
   check.flags = counts;

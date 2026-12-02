@@ -3,8 +3,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { accountingLine, agree, buildLine, compare, machineLine, setupLine } from "./compare.ts";
-import type { Check } from "./engines.ts";
-import type { Cell, ProcRecord, RoundMeta, RunRecord } from "./record.ts";
+import type { EngineCheck } from "./engines.ts";
+import type { ProcRecord, ResultCell, RoundMeta, RunRecord } from "./record.ts";
 import type { Paired } from "./stats.ts";
 
 /** A comparison: its pooled-median ratio, ± and per-round ratios (each at `rounds`, else `ratio`). */
@@ -18,7 +18,7 @@ const at = (ratio: number, half: number, rounds = ratio): Paired => ({
 });
 
 /** 10 rounds of 7 equal samples at `centre` ms. */
-const cell = (centre: number, ops = 1000): Cell => ({
+const resultCell = (centre: number, ops = 1000): ResultCell => ({
   ops,
   rounds: Array.from({ length: 10 }, (_, round) =>
     Array.from({ length: 7 }, () => centre * (1 + ((round % 3) - 1) * 0.01)),
@@ -26,7 +26,7 @@ const cell = (centre: number, ops = 1000): Cell => ({
 });
 
 /** A bun record of columns signals (the base) and klass: case -> their cells (null: n/a). */
-const record = (cases: Record<string, [Cell, Cell | null]>): RunRecord => ({
+const record = (cases: Record<string, [ResultCell, ResultCell | null]>): RunRecord => ({
   date: "2026-11-26T00:00:00.000Z",
   seconds: 1,
   smoke: false,
@@ -42,8 +42,8 @@ const record = (cases: Record<string, [Cell, Cell | null]>): RunRecord => ({
   wall: {},
   results: {
     bun: Object.fromEntries(
-      Object.entries(cases).map(([kase, [base, next]]) => [
-        kase,
+      Object.entries(cases).map(([caseName, [base, next]]) => [
+        caseName,
         { suite: "s", columns: { signals: base, klass: next } },
       ]),
     ),
@@ -78,9 +78,9 @@ describe("agree", () => {
 describe("compare", () => {
   test("keeps an excluded timing individually comparable when the geomean is empty", () => {
     expect.assertions(2);
-    const older = record({ startup: [cell(10), cell(15)] });
+    const older = record({ startup: [resultCell(10), resultCell(15)] });
     const newer = {
-      ...record({ startup: [cell(10), cell(20)] }),
+      ...record({ startup: [resultCell(10), resultCell(20)] }),
       excludeFromAggregate: ["startup"],
     };
     const text = compare(newer, older, [["bun", "bun"]]);
@@ -90,11 +90,14 @@ describe("compare", () => {
   test("names a case only one record ran, a differing n/a row and differing ops", () => {
     expect.assertions(1);
     const older = record({
-      read4: [cell(10), cell(10)],
-      read16: [cell(10), cell(10)],
-      track4: [cell(10), null],
+      read4: [resultCell(10), resultCell(10)],
+      read16: [resultCell(10), resultCell(10)],
+      track4: [resultCell(10), null],
     });
-    const newer = record({ read4: [cell(10), cell(10, 2000)], read16: [cell(10), null] });
+    const newer = record({
+      read4: [resultCell(10), resultCell(10, 2000)],
+      read16: [resultCell(10), null],
+    });
     const lines = compare(newer, older, [["bun", "bun"]]).split("\n");
     expect(lines.find((line) => line.startsWith("cells:"))).toBe(
       "cells: 3 differ: cases only in old: track4; read4 klass: ops 2000 vs 1000; read16 klass: n/a in new only",
@@ -102,14 +105,17 @@ describe("compare", () => {
   });
   test("takes the geomean over the cases both ran", () => {
     expect.assertions(1);
-    const older = record({ read4: [cell(10), cell(12)], read16: [cell(10), cell(30)] });
-    const newer = record({ read4: [cell(10), cell(12)] });
+    const older = record({
+      read4: [resultCell(10), resultCell(12)],
+      read16: [resultCell(10), resultCell(30)],
+    });
+    const newer = record({ read4: [resultCell(10), resultCell(12)] });
     expect(compare(newer, older, [["bun", "bun"]])).toContain("klass: geomean (1 cases) 1.200");
   });
   test("lists a case whose ratios disagree as a miss, the pooled median and per round", () => {
     expect.assertions(1);
-    const older = record({ read4: [cell(10), cell(12)] });
-    const newer = record({ read4: [cell(10), cell(15)] });
+    const older = record({ read4: [resultCell(10), resultCell(12)] });
+    const newer = record({ read4: [resultCell(10), resultCell(15)] });
     expect(compare(newer, older, [["bun", "bun"]])).toContain(
       "misses: read4 1.500 pooled (paired 1.500 ±0.0%) vs 1.200 pooled (paired 1.200 ±0.0%)",
     );
@@ -119,16 +125,16 @@ describe("compare", () => {
   test("tests the A/A twin's column as every other: on the mean per-round log ratios", () => {
     expect.assertions(2);
     // New: the twin and klass 1.5× slower in 4 of 10 rounds (pooled medians stay ~1, per round 1.18)
-    const shifted = cell(10);
+    const shifted = resultCell(10);
     for (const round of [6, 7, 8, 9])
       shifted.rounds[round] = shifted.rounds[round].map((sample) => sample * 1.5);
-    const three = (next: Cell, twin: Cell): RunRecord => {
-      const run = record({ read4: [cell(10), next] });
+    const three = (next: ResultCell, twin: ResultCell): RunRecord => {
+      const run = record({ read4: [resultCell(10), next] });
       run.columns = ["signals", "klass", "signals~aa"];
       run.results["bun"]["read4"].columns["signals~aa"] = twin;
       return run;
     };
-    const lines = compare(three(shifted, shifted), three(cell(10), cell(10)), [
+    const lines = compare(three(shifted, shifted), three(resultCell(10), resultCell(10)), [
       ["bun", "bun"],
     ]).split("\n");
     expect(lines.find((line) => line.startsWith("klass:"))).toContain("cases within 0 of 1");
@@ -137,7 +143,7 @@ describe("compare", () => {
   test("joins a column's parts without empty ones when no pick is among the cases", () => {
     expect.assertions(1);
     const run: RunRecord = {
-      ...record({ read4: [cell(10), cell(12)] }),
+      ...record({ read4: [resultCell(10), resultCell(12)] }),
       picks: [["create", "create4"]],
     };
     const lines = compare(run, run, [["bun", "bun"]]).split("\n");
@@ -147,7 +153,7 @@ describe("compare", () => {
   });
   test("says when a column has no timed case with rounds in both records", () => {
     expect.assertions(1);
-    const empty: Cell = { ops: 1000, rounds: [] };
+    const empty: ResultCell = { ops: 1000, rounds: [] };
     const run = record({ read4: [empty, empty] });
     expect(compare(run, run, [["bun", "bun"]])).toContain(
       "klass: no timed case with rounds in both records: ratios not compared",
@@ -155,13 +161,13 @@ describe("compare", () => {
   });
   test("leaves a record's loud cells out of its ratios", () => {
     expect.assertions(1);
-    const older = record({ read4: [cell(10), cell(12)] });
-    const slowed = cell(12);
+    const older = record({ read4: [resultCell(10), resultCell(12)] });
+    const slowed = resultCell(12);
     const loud = [0, 1, 2, 3, 4, 5];
     for (const round of loud)
       slowed.rounds[round] = slowed.rounds[round].map((sample) => sample * 2);
     const newer: RunRecord = {
-      ...record({ read4: [cell(10), slowed] }),
+      ...record({ read4: [resultCell(10), slowed] }),
       busyMax: 1,
       procs: loud.map((round) => ({
         round,
@@ -176,9 +182,12 @@ describe("compare", () => {
   });
 });
 
-/** `cell(centre)` with each round's first sample at `fast` ms (a fast mode within its process). */
-const fastFirst = (centre: number, fast: number): Cell => {
-  const out = cell(centre);
+/**
+ * `resultCell(centre)` with each round's first sample at `fast` ms (a fast mode within its
+ * process).
+ */
+const fastFirst = (centre: number, fast: number): ResultCell => {
+  const out = resultCell(centre);
   for (const samples of out.rounds) samples[0] = fast;
   return out;
 };
@@ -186,7 +195,7 @@ const fastFirst = (centre: number, fast: number): Cell => {
 describe("compare (a record of the removed per-round min)", () => {
   test("reads it on its medians, as the record without it", () => {
     expect.assertions(1);
-    const median = record({ read4: [cell(10), fastFirst(10, 6)] });
+    const median = record({ read4: [resultCell(10), fastFirst(10, 6)] });
     const min = Object.assign(structuredClone(median), { perRound: "min" });
     // klass's fastest samples about 0.6 of the base's; its medians equal
     expect(compare(min, median, [["bun", "bun"]])).toMatch(
@@ -196,7 +205,7 @@ describe("compare (a record of the removed per-round min)", () => {
 });
 
 /** A WebKit check on `path`, as a run records it. */
-const webkit = (path: "host" | "container", version: string): Check => ({
+const webkit = (path: "host" | "container", version: string): EngineCheck => ({
   label: "webkit",
   role: "information",
   version,

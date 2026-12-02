@@ -65,8 +65,8 @@ export const leaseScope = (provider: Scope, init: () => void | (() => void)): ((
   lease(() => {
     // Undefined once the provider is disposed: no generation, and its release does nothing (not
     // `|| provider`: a release inside the provider's teardown would re-enter it, I8 in ../signal.ts)
-    const active = within(provider, () => scope(init));
+    const handle = within(provider, () => scope(init));
     return () => {
-      if (active) dispose(active);
+      if (handle) dispose(handle);
     };
   });

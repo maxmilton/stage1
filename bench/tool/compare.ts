@@ -3,7 +3,7 @@
 // - machine: the CPU model and the virtualization (env.ts `env`) when they differ (another machine:
 //   margins measured on one need not hold), and the frequency settings (governor, EPP, boost,
 //   scaling_max_freq) of each record's first round: a ratio can move with the clock, not the code;
-// - build: the engine's version (with a Firefox or WebKit arm's path: host build or image) when it
+// - build: the engine's version (with a Firefox or WebKit engine's path: host build or image) when it
 //   differs between the records: a ratio can move with the engine, not the code;
 // - setup: the CPU counts the engines saw (procs[].cpus) or the CPUs the runs may use (--pin) when
 //   they differ, with what that moved in measured runs on one machine (`setupLine`; bench/METHODOLOGY.md "Small
@@ -23,7 +23,7 @@
 // oxlint-disable typescript/no-unnecessary-condition typescript/no-non-null-assertion no-continue
 // oxlint-disable oxclippy/similar-names
 
-import type { Check } from "./engines.ts";
+import type { EngineCheck } from "./engines.ts";
 import { freqChanges } from "./machine.ts";
 import { aggregateCases, isHeap, type RunRecord } from "./record.ts";
 import { masked } from "./report.ts";
@@ -62,24 +62,28 @@ const verdict = (ok: boolean | undefined): string => {
 const pairsOf = (run: RunRecord, engine: string, column: string): Map<string, Paired> => {
   const out = new Map<string, Paired>();
   const [base] = run.columns;
-  for (const [kase, { columns }] of Object.entries(run.results[engine] ?? {})) {
+  for (const [caseName, { columns }] of Object.entries(run.results[engine] ?? {})) {
     const baseCell = columns[base];
-    const cell = columns[column];
-    if (isHeap(run, kase) || !baseCell || !cell || baseCell.ops !== cell.ops) continue;
-    const compared = paired(baseCell.rounds, cell.rounds);
-    if (compared !== undefined) out.set(kase, compared);
+    const resultCell = columns[column];
+    if (isHeap(run, caseName) || !baseCell || !resultCell || baseCell.ops !== resultCell.ops)
+      continue;
+    const compared = paired(baseCell.rounds, resultCell.rounds);
+    if (compared !== undefined) out.set(caseName, compared);
   }
   return out;
 };
 
-/** An engine's build as its check states it: the full version, and a browser arm's path. */
-const buildOf = (check: Check | undefined): string | undefined =>
+/** An engine's build as its check states it: the full version, and a browser engine's path. */
+const buildOf = (check: EngineCheck | undefined): string | undefined =>
   check === undefined
     ? undefined
     : `${check.version}${check.browser?.path === undefined ? "" : ` on the ${check.browser.path}`}`;
 
 /** The line flagging a change of build or path between the records, when there is one. */
-export const buildLine = (newer: Check | undefined, older: Check | undefined): string[] => {
+export const buildLine = (
+  newer: EngineCheck | undefined,
+  older: EngineCheck | undefined,
+): string[] => {
   const [built, before] = [buildOf(newer), buildOf(older)];
   return built === undefined || before === undefined || built === before
     ? []
@@ -179,8 +183,8 @@ export const machineLine = (newer: RunRecord, older: RunRecord): string[] => {
       ];
 };
 
-/** Cell differences of one engine pair: one line each, empty when the cells match. */
-const cellLines = (
+/** ResultCell differences of one engine pair: one line each, empty when the cells match. */
+const resultCellLines = (
   newer: RunRecord,
   older: RunRecord,
   [engine, olderEngine]: [string, string],
@@ -190,17 +194,17 @@ const cellLines = (
   const rb = older.results[olderEngine] ?? {};
   const out: string[] = [];
   const only = (from: typeof ra, other: typeof rb, label: string): void => {
-    const cases = Object.keys(from).filter((kase) => other[kase] === undefined);
+    const cases = Object.keys(from).filter((caseName) => other[caseName] === undefined);
     if (cases.length > 0) out.push(`cases only in ${label}: ${cases.join(" ")}`);
   };
   only(ra, rb, "new");
   only(rb, ra, "old");
-  for (const kase of Object.keys(ra).filter((each) => rb[each] !== undefined)) {
+  for (const caseName of Object.keys(ra).filter((each) => rb[each] !== undefined)) {
     for (const column of columns) {
-      const ca = ra[kase].columns[column];
-      const cb = rb[kase].columns[column];
+      const ca = ra[caseName].columns[column];
+      const cb = rb[caseName].columns[column];
       if (ca === undefined && cb === undefined) continue;
-      const where = `${kase} ${column}`;
+      const where = `${caseName} ${column}`;
       if (ca === undefined || cb === undefined) out.push(`${where}: only in ${ca ? "new" : "old"}`);
       else if ((ca === null) !== (cb === null))
         out.push(`${where}: n/a in ${ca === null ? "new" : "old"} only`);
@@ -254,7 +258,7 @@ export const compare = (
       `## ${engine === olderEngine ? engine : `${engine} (new) vs ${olderEngine} (old)`}`,
       ...buildLine(newer.checks?.[engine], older.checks?.[olderEngine]),
     );
-    const cells = cellLines(newer, older, pair, columns);
+    const cells = resultCellLines(newer, older, pair, columns);
     out.push(
       cells.length === 0
         ? "cells: identical"
@@ -263,7 +267,7 @@ export const compare = (
     for (const column of columns.slice(1)) {
       const pa = pairsOf(newer, engine, column);
       const pb = pairsOf(older, olderEngine, column);
-      const both = [...pa.keys()].filter((kase) => pb.has(kase));
+      const both = [...pa.keys()].filter((caseName) => pb.has(caseName));
       if (both.length === 0) {
         out.push(`${column}: no timed case with rounds in both records: ratios not compared`);
         continue;
@@ -271,26 +275,26 @@ export const compare = (
       const misses: string[] = [];
       let agreed = 0;
       let judged = 0;
-      for (const kase of both) {
-        const ok = agree(pa.get(kase)!, pb.get(kase)!);
+      for (const caseName of both) {
+        const ok = agree(pa.get(caseName)!, pb.get(caseName)!);
         if (ok === undefined) continue;
         judged++;
         if (ok) agreed++;
         else {
           const modes = [newer, older].some((run, side) => {
-            const row = run.results[side === 0 ? engine : olderEngine][kase].columns;
+            const row = run.results[side === 0 ? engine : olderEngine][caseName].columns;
             return [run.columns[0], column].some(
               (each) => row[each] && bimodal(row[each].rounds) !== undefined,
             );
           });
           misses.push(
-            `${kase} ${ratio(pa.get(kase)!)} vs ${ratio(pb.get(kase)!)}${modes ? " (bimodal)" : ""}`,
+            `${caseName} ${ratio(pa.get(caseName)!)} vs ${ratio(pb.get(caseName)!)}${modes ? " (bimodal)" : ""}`,
           );
         }
       }
       const workloads = [newer, older].map((record, index) => {
-        const arm = index === 0 ? engine : olderEngine;
-        return aggregateCases(record, arm, record.columns[0], column);
+        const engineName = index === 0 ? engine : olderEngine;
+        return aggregateCases(record, engineName, record.columns[0], column);
       });
       const aggregate = workloads[0].filter((name) => workloads[1].includes(name));
       const controls = [newer, older].map((record, index) => {
@@ -305,10 +309,10 @@ export const compare = (
         continue;
       }
       const pickText = picks
-        .filter(([, kase]) => pa.has(kase) && pb.has(kase))
+        .filter(([, caseName]) => pa.has(caseName) && pb.has(caseName))
         .map(
-          ([label, kase]) =>
-            `${label} ${ratio(pa.get(kase)!)} vs ${ratio(pb.get(kase)!)} ${verdict(agree(pa.get(kase)!, pb.get(kase)!))}`,
+          ([label, caseName]) =>
+            `${label} ${ratio(pa.get(caseName)!)} vs ${ratio(pb.get(caseName)!)} ${verdict(agree(pa.get(caseName)!, pb.get(caseName)!))}`,
         );
       out.push(
         [

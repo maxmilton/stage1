@@ -8,13 +8,13 @@
 
 import { TREE } from "../../tool/config.ts";
 import { adapterEntry, type Suite } from "../../tool/suite.ts";
-import { SUITES } from "./groups.ts";
+import { GROUPS } from "./groups.ts";
 import { sizeEntries } from "./size.ts";
 import { ADAPTER, allVariants, unrunnable, variantFile, variantMeta } from "./variants.ts";
 
 export const suite: Suite = {
   name: "scheduled",
-  groups: Object.fromEntries(Object.entries(SUITES).map(([group, { cases }]) => [group, cases])),
+  groups: Object.fromEntries(Object.entries(GROUPS).map(([group, { cases }]) => [group, cases])),
   defaults: { columns: ["effect", "scheduled", "composed"] },
   picks: [
     ["k1", "d1_k1"],

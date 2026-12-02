@@ -19,7 +19,7 @@
 
 import { collect, measure, measureParts, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Handle, ScheduledApi, Sig, Want } from "./groups.ts";
+import type { CaseFilter, Handle, ScheduledApi, Source } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -47,13 +47,13 @@ const OBSERVERS = 1000;
 const FAN = 256;
 
 /** `count` signals of `api`, values 0…count-1. */
-const signals = ({ signal }: ScheduledApi, count: number): Sig[] =>
+const signals = ({ signal }: ScheduledApi, count: number): Source[] =>
   Array.from({ length: count }, (_, i) => signal(i));
 
 /** A holder of `count` handles, filled by index (it never grows). */
 const holder = (count: number): Handle[] => Array.from({ length: count }, () => jobs as Handle);
 
-export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const windowSuite = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, set, batch, drop } = api;
   const observe = api.observe!;
   const rows: Row[] = [];
@@ -280,7 +280,7 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   return rows;
 };
 
-export const fanoutSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const fanoutSuite = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, set, drop } = api;
   const observe = api.observe!;
   const rows: Row[] = [];
@@ -326,7 +326,7 @@ export const fanoutSuite = (api: ScheduledApi, want: Want): Row[] => {
   return rows;
 };
 
-export const subSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const subSuite = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { set, drop, observeSub } = api;
   const rows: Row[] = [];
   if (want("sub_k1")) {
@@ -437,7 +437,7 @@ export const subSuite = (api: ScheduledApi, want: Want): Row[] => {
  * OBSERVERS observers of one signal per pass, made then dropped; rows time one side (ops =
  * observers).
  */
-export const lifeSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const lifeSuite = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, drop, observeSub } = api;
   const rows: Row[] = [];
   if (want("create_effect")) {
@@ -522,7 +522,7 @@ export const lifeSuite = (api: ScheduledApi, want: Want): Row[] => {
 };
 
 /** Bytes per observer of one signal, retained (drained once: each in its resting state). */
-export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const memSuite = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, drop, observeSub } = api;
   const heap = (): number => {
     collect();

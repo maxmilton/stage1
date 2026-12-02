@@ -730,10 +730,7 @@ describe("listen", () => {
         options?: AddEventListenerOptions | boolean | undefined,
       ]
     >();
-    // The map's names complete
-    expectTypeOf<Parameters<typeof listen<HTMLElement, "x">>[1]>().toEqualTypeOf<
-      "x" | keyof HTMLElementEventMap
-    >();
+    expectTypeOf<Parameters<typeof listen<HTMLElement, "x">>[1]>().toEqualTypeOf<"x">();
     expectTypeOf(
       ({
         win,
@@ -749,6 +746,7 @@ describe("listen", () => {
         source,
         target,
         name,
+        mixedName,
         missing,
       }: {
         win: Window & typeof globalThis;
@@ -764,6 +762,7 @@ describe("listen", () => {
         source: EventSource;
         target: EventTarget;
         name: string;
+        mixedName: "click" | "keydown";
         missing: HTMLElement | null;
       }) => {
         listen(element, "click", (event) => {
@@ -821,6 +820,14 @@ describe("listen", () => {
         // A handler may declare a narrower event
         listen(target, "custom", (_event: CustomEvent<number>) => {});
         listen(source, "named", (_event: MessageEvent<string>) => {});
+        listen<HTMLElement, "click">(element, "click", (event) => {
+          expectTypeOf(event).toEqualTypeOf<PointerEvent>();
+        });
+        listen(element, mixedName, (event) => {
+          expectTypeOf(event).toEqualTypeOf<PointerEvent | KeyboardEvent>();
+        });
+        // @ts-expect-error - the explicitly selected event name must match the argument
+        listen<HTMLElement, "click">(element, "keydown", (_event: PointerEvent) => {});
         // @ts-expect-error - a click is not a KeyboardEvent
         listen(element, "click", (_event: KeyboardEvent) => {});
         // @ts-expect-error - the target may be null

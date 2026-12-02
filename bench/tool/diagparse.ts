@@ -52,7 +52,7 @@ export interface PlacesInput {
   /** Trees whose files are shown relative to them, first match wins. */
   roots: string[];
   /** The diagnosed case and every case of its group. */
-  kase: string;
+  caseName: string;
   cases: readonly string[];
 }
 
@@ -73,8 +73,8 @@ const short = (text: string): string =>
   text.length > TEXT_MAX ? `${text.slice(0, TEXT_MAX - 1)}…` : text;
 
 /** A case's code: the lines between the first and last line naming it in quotes, in one file. */
-const caseSpan = (lines: string[][], kase: string): Span | undefined => {
-  const quoted = [`"${kase}"`, `'${kase}'`];
+const caseSpan = (lines: string[][], caseName: string): Span | undefined => {
+  const quoted = [`"${caseName}"`, `'${caseName}'`];
   let best: (Span & { hits: number }) | undefined;
   for (const [index, file] of lines.entries()) {
     const hits = file.flatMap((text, line) =>
@@ -93,7 +93,7 @@ interface Entry {
   originalSource?: string;
 }
 
-export const places = ({ maps, bases, roots, kase, cases }: PlacesInput): Places => {
+export const places = ({ maps, bases, roots, caseName, cases }: PlacesInput): Places => {
   const json = maps.map((text) => JSON.parse(text) as MapJson);
   const chain = json.map((payload) => new SourceMap(payload as never));
   const last = json.at(-1)!;
@@ -106,9 +106,9 @@ export const places = ({ maps, bases, roots, kase, cases }: PlacesInput): Places
     return root === undefined ? file : file.slice(root.length + 1);
   });
   const lines = last.sources.map((_, index) => last.sourcesContent?.[index]?.split("\n") ?? []);
-  const span = caseSpan(lines, kase);
+  const span = caseSpan(lines, caseName);
   const others = cases
-    .filter((name) => name !== kase)
+    .filter((name) => name !== caseName)
     .map((name) => caseSpan(lines, name))
     .filter((other) => other?.index === span?.index);
   const where = (at: string): Where => {
@@ -628,7 +628,7 @@ const TRACE: readonly [RegExp, OnLine][] = [
     },
   ],
   [
-    // TurboFan arms: node's Maglev-format lines are all Maglev's
+    // TurboFan engines: node's Maglev-format lines are all Maglev's
     COMPILING,
     (state, [, sfi, target]) => {
       const compiler = target === "MAGLEV" ? "maglev" : state.top;
@@ -664,7 +664,7 @@ const TRACE: readonly [RegExp, OnLine][] = [
 ];
 
 /**
- * Every inlining decision the traces print. `top` is the arm's optimizing compiler: node prints
+ * Every inlining decision the traces print. `top` is the engine's optimizing compiler: node prints
  * Maglev's and Turbolev's decisions in one format, told apart by the compile they follow.
  */
 export const parseInlining = (raw: string, top: Compiler = "turbofan"): Decision[] => {

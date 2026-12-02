@@ -86,7 +86,7 @@ describe("ownerOf", () => {
     expect.assertions(0);
     expectTypeOf(ownerOf).not.toBeAny();
     expectTypeOf(ownerOf).toBeFunction();
-    expectTypeOf(ownerOf).parameters.toEqualTypeOf<[node: Effect | Scope | Computed<unknown>]>();
+    expectTypeOf(ownerOf).parameters.toEqualTypeOf<[handle: Effect | Scope | Computed<unknown>]>();
     expectTypeOf(ownerOf).returns.toEqualTypeOf<Effect | Scope | undefined>();
     expectTypeOf((node: Computed<number>) => ownerOf(node)).returns.toEqualTypeOf<
       Effect | Scope | undefined
@@ -286,17 +286,23 @@ describe("context", () => {
     // Invariant: a key is written (provide) and read (inject)
     expectTypeOf<Context<"a">>().not.toExtend<Context<string>>();
     expectTypeOf<Context<string>>().not.toExtend<Context<"a">>();
+    expectTypeOf<keyof Context<number>>().toExtend<symbol>();
     expectTypeOf<Context<number>>().not.toExtend<WeakMap<object, unknown>>();
     expectTypeOf(() => {
       const theme = context<Signal<"dark" | "light">>();
       expectTypeOf(inject(theme)).toEqualTypeOf<Signal<"dark" | "light"> | undefined>();
-      provide(theme, signal("dark"));
+      provide(theme, signal<"dark" | "light">("dark"));
       provide(
         theme,
         // @ts-expect-error - the key decides T: "blue" is not a theme
         signal("blue"),
       );
       const narrow = context<"a">();
+      const alias: Omit<Context<"a">, "t"> = narrow;
+      // @ts-expect-error - omitting the type-only property must not allow an incompatible value
+      provide<"a" | "b">(alias, "b");
+      // @ts-expect-error - nor an incompatible read
+      inject<number>(alias);
       provide(
         narrow,
         // @ts-expect-error - the key decides T: not widened to "a" | "b"

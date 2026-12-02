@@ -26,11 +26,11 @@ import {
   TOOL,
   TREE,
 } from "./config.ts";
-import { type Check, ENGINES, HOST_BUN, HOST_NODE } from "./engines.ts";
+import { type EngineCheck, ENGINES, HOST_BUN, HOST_NODE } from "./engines.ts";
 import {
-  armTree,
   benchLikeIn,
   type Counters,
+  engineTree,
   loadBetween,
   MIN_WINDOW_MS,
   ownersOf,
@@ -43,18 +43,15 @@ import {
   windowBusy,
 } from "./lock.ts";
 import { parseTarget, planText, sigmaOf } from "./plan.ts";
-import type { Cell, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
+import type { ProcRecord, ResultCell, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, covariatesText, loadLines, noiseLines, render } from "./report.ts";
 import {
   addSamples,
-  afterCell,
+  afterGroupCell,
   afterPass,
   afterRound,
   busyStop,
   busyWindow,
-  cellClean,
-  cellMode,
-  type CellSteps,
   cleanTally,
   columnOrder,
   countGate,
@@ -62,6 +59,9 @@ import {
   engineNa,
   exitCode,
   gateTally,
+  groupCellClean,
+  groupCellMode,
+  type GroupCellSteps,
   loudText,
   newRecord,
   nextStep,
@@ -625,20 +625,20 @@ const RUN: Proc[] = [
 const SELF = 10;
 const ANCESTORS = new Set([9, 8]);
 const SCOPE = new Set(RUN.map(({ pid }) => pid));
-const ARMS = { webkit: [17], chrome: [20] };
+const ENGINE_ROOTS = { webkit: [17], chrome: [20] };
 
-describe("armTree", () => {
+describe("engineTree", () => {
   // A container arm's scheduling reset covers exactly these: never another arm's processes
   test("covers a container's conmon, init, server, and browser, and nothing else", () => {
     expect.assertions(1);
     expect(
-      [...armTree(RUN, SELF, ANCESTORS, SCOPE, [17])].toSorted((left, right) => left - right),
+      [...engineTree(RUN, SELF, ANCESTORS, SCOPE, [17])].toSorted((left, right) => left - right),
     ).toEqual([15, 16, 17, 18, 19]);
   });
   test("stops a host browser's tree at the browser, whose parent is the run", () => {
     expect.assertions(1);
     expect(
-      [...armTree(RUN, SELF, ANCESTORS, SCOPE, [20])].toSorted((left, right) => left - right),
+      [...engineTree(RUN, SELF, ANCESTORS, SCOPE, [20])].toSorted((left, right) => left - right),
     ).toEqual([20, 22]);
   });
 });
@@ -647,16 +647,16 @@ describe("ownersOf", () => {
   // Regression: counted from the scope, ananicy-cpp's crashpad rule (SCHED_IDLE) failed every run
   test("leaves out the crash handler a Chromium arm left in the run's scope", () => {
     expect.assertions(1);
-    expect(ownersOf(RUN, SELF, ANCESTORS, SCOPE, ARMS).has(21)).toBe(false);
+    expect(ownersOf(RUN, SELF, ANCESTORS, SCOPE, ENGINE_ROOTS).has(21)).toBe(false);
   });
   test("gives each arm its own processes", () => {
     expect.assertions(1);
-    const owners = ownersOf(RUN, SELF, ANCESTORS, SCOPE, ARMS);
+    const owners = ownersOf(RUN, SELF, ANCESTORS, SCOPE, ENGINE_ROOTS);
     expect([owners.get(19), owners.get(22)]).toEqual(["webkit", "chrome"]);
   });
   test("gives the run's other descendants to the run itself", () => {
     expect.assertions(1);
-    expect(ownersOf(RUN, SELF, ANCESTORS, SCOPE, ARMS).get(13)).toBe("");
+    expect(ownersOf(RUN, SELF, ANCESTORS, SCOPE, ENGINE_ROOTS).get(13)).toBe("");
   });
   // Regression: tree accounting adopts the crash handler (SCHED_IDLE), which failed a smoke run
   test("leaves out a crash handler the run adopted", () => {
@@ -669,22 +669,22 @@ describe("ownersOf", () => {
       nice: 0,
       policy: 5,
     };
-    expect(ownersOf([...RUN, adopted], SELF, ANCESTORS, SCOPE, ARMS).has(23)).toBe(false);
+    expect(ownersOf([...RUN, adopted], SELF, ANCESTORS, SCOPE, ENGINE_ROOTS).has(23)).toBe(false);
   });
   test("leaves out a zombie of the run's", () => {
     expect.assertions(1);
     const zombie = { pid: 24, ppid: SELF, comm: "chrome", state: "Z", nice: 0, policy: 0 };
-    expect(ownersOf([...RUN, zombie], SELF, ANCESTORS, SCOPE, ARMS).has(24)).toBe(false);
+    expect(ownersOf([...RUN, zombie], SELF, ANCESTORS, SCOPE, ENGINE_ROOTS).has(24)).toBe(false);
   });
 });
 
 /** A round's scheduling with one SCHED_IDLE process (ananicy-cpp's node rule: nice 16). */
-const idle = (arms: Record<string, { idle: number; outsideScope: number }>) => ({
+const idle = (byEngine: Record<string, { idle: number; outsideScope: number }>) => ({
   summary: "node-MainThread 16/5×1",
   idle: 1,
   outsideScope: 0,
-  arms: Object.fromEntries(
-    Object.entries(arms).map(([arm, counts]) => [
+  byEngine: Object.fromEntries(
+    Object.entries(byEngine).map(([arm, counts]) => [
       arm,
       { summary: "node-MainThread 16/5×1", ...counts },
     ]),
@@ -1115,29 +1115,29 @@ describe("redoDue", () => {
   });
 });
 
-describe("cellClean", () => {
+describe("groupCellClean", () => {
   test("is false when a counted process of the cell was loud", () => {
     expect.assertions(1);
-    expect(cellClean([finished("a", { busy: 0.1 }), finished("b", { busy: 2 })], false, 1)).toBe(
-      false,
-    );
+    expect(
+      groupCellClean([finished("a", { busy: 0.1 }), finished("b", { busy: 2 })], false, 1),
+    ).toBe(false);
   });
   test("is true when only a process a redo replaced was loud", () => {
     expect.assertions(1);
     const procs = [finished("a", { busy: 2, replaced: true }), finished("a", { busy: 0.1 })];
-    expect(cellClean(procs, false, 1)).toBe(true);
+    expect(groupCellClean(procs, false, 1)).toBe(true);
   });
   test("is true for a loud heap group (mem cases are never masked)", () => {
     expect.assertions(1);
-    expect(cellClean([finished("a", { busy: 2 })], true, 1)).toBe(true);
+    expect(groupCellClean([finished("a", { busy: 2 })], true, 1)).toBe(true);
   });
   test("counts at the run's threshold", () => {
     expect.assertions(1);
-    expect(cellClean([finished("a", { busy: 0.3 })], false, 0.25)).toBe(false);
+    expect(groupCellClean([finished("a", { busy: 0.3 })], false, 0.25)).toBe(false);
   });
   test("is undefined when no process ran (no round for the cell)", () => {
     expect.assertions(1);
-    expect(cellClean([], false, 1)).toBeUndefined();
+    expect(groupCellClean([], false, 1)).toBeUndefined();
   });
 });
 
@@ -1247,19 +1247,21 @@ describe("gateTally", () => {
   });
 });
 
-describe("afterCell", () => {
+describe("afterGroupCell", () => {
   const clean = { cleanMax: 0.125, heap: false };
   test("starts the gates' tally again after a clean cell", () => {
     expect.assertions(1);
     const gates = gateTally();
     gates.add(200);
-    afterCell(gates, [], [finished("a", { busy: 0.1 })], clean);
+    afterGroupCell(gates, [], [finished("a", { busy: 0.1 })], clean);
     expect(gates.limit(IDLE_WAIT_S)).toEqual({ maxS: IDLE_WAIT_S, stop: "busy" });
   });
   test("stops the run once the window holds more than half of BUSY_CELLS left out", () => {
     expect.assertions(1);
     const half = Array.from({ length: BUSY_CELLS }, (_, at) => at >= BUSY_CELLS / 2);
-    expect(afterCell(gateTally(), half, [finished("a", { busy: 0.2 })], clean).stop).toBe(true);
+    expect(afterGroupCell(gateTally(), half, [finished("a", { busy: 0.2 })], clean).stop).toBe(
+      true,
+    );
   });
 });
 
@@ -1339,7 +1341,7 @@ describe("cleanMaxFor", () => {
   });
   test("leaves out a cell whose process read between it and the loud threshold", () => {
     expect.assertions(1);
-    expect(cellClean([finished("a", { busy: 0.2 })], false, cleanMaxFor(0.25))).toBe(false);
+    expect(groupCellClean([finished("a", { busy: 0.2 })], false, cleanMaxFor(0.25))).toBe(false);
   });
 });
 
@@ -1347,7 +1349,7 @@ describe("cleanMaxFor", () => {
  * `afterPass`'s steps, faked: each gate's stop in turn, whether a redo fits, and how the redo ends
  * (cut: a signal or a dropped browser); the steps called and the log.
  */
-const cellSteps = ({
+const groupCellSteps = ({
   gates = [],
   fits = true,
   redo = "quiet",
@@ -1355,7 +1357,7 @@ const cellSteps = ({
   gates?: (Stop | undefined)[];
   fits?: boolean;
   redo?: "quiet" | "unclean" | "loud" | "cut";
-}): { called: string[]; logged: string[]; steps: CellSteps } => {
+}): { called: string[]; logged: string[]; steps: GroupCellSteps } => {
   const called: string[] = [];
   const logged: string[] = [];
   const redone = {
@@ -1389,73 +1391,73 @@ const LOUD = [finished("a", { busy: 2 }), finished("b", { busy: 0.1 })];
 const after = (
   pass: readonly ProcRecord[],
   { due = true, last = false }: { due?: boolean; last?: boolean },
-  steps: CellSteps,
+  steps: GroupCellSteps,
 ) => afterPass(pass, { due, last, cleanMax: 0.5, where: "round 1: bun read" }, steps);
 
 describe("afterPass", () => {
   test("runs nothing after a clean pass", async () => {
     expect.assertions(2);
-    const { called, steps } = cellSteps({});
+    const { called, steps } = groupCellSteps({});
     expect(await after([finished("a", { busy: 0.5 })], { due: false }, steps)).toBeUndefined();
     expect(called).toEqual([]);
   });
   // Light load: a pass between the clean and loud thresholds is waited out and redone like a loud one
   test("gates an unclean pass under the loud threshold, then redoes it", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({});
+    const { called, steps } = groupCellSteps({});
     await after([finished("a", { busy: 0.6 })], {}, steps);
     expect(called).toEqual(["gate", "redo"]);
   });
   test("gates a loud pass, then redoes it when due", async () => {
     expect.assertions(2);
-    const { called, steps } = cellSteps({});
+    const { called, steps } = groupCellSteps({});
     expect(await after(LOUD, {}, steps)).toBeUndefined();
     expect(called).toEqual(["gate", "redo"]);
   });
   test("gates a loud pass not due a redo (a heap group's) before the next cell", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({});
+    const { called, steps } = groupCellSteps({});
     await after(LOUD, { due: false }, steps);
     expect(called).toEqual(["gate"]);
   });
   test("skips a redo that does not fit the budget", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({ fits: false });
+    const { called, steps } = groupCellSteps({ fits: false });
     await after(LOUD, {}, steps);
     expect(called).toEqual(["gate"]);
   });
   test("gates a loud redo again", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({ redo: "loud" });
+    const { called, steps } = groupCellSteps({ redo: "loud" });
     await after(LOUD, {}, steps);
     expect(called).toEqual(["gate", "redo", "gate"]);
   });
   test("gates an unclean redo under the loud threshold again", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({ redo: "unclean" });
+    const { called, steps } = groupCellSteps({ redo: "unclean" });
     await after(LOUD, {}, steps);
     expect(called).toEqual(["gate", "redo", "gate"]);
   });
   test("ends after a redo a signal or a dropped browser cut", async () => {
     expect.assertions(2);
-    const { called, steps } = cellSteps({ redo: "cut", gates: [undefined, "busy"] });
+    const { called, steps } = groupCellSteps({ redo: "cut", gates: [undefined, "busy"] });
     expect(await after(LOUD, {}, steps)).toBeUndefined();
     expect(called).toEqual(["gate", "redo"]);
   });
   test("cuts the round when a gate before a later cell runs out at IDLE_WAIT_S", async () => {
     expect.assertions(2);
-    const { called, steps } = cellSteps({ gates: ["busy"] });
+    const { called, steps } = groupCellSteps({ gates: ["busy"] });
     expect(await after(LOUD, {}, steps)).toEqual({ stop: "busy", cut: true });
     expect(called).toEqual(["gate"]);
   });
   test("cuts the round when the gate after a loud redo runs out at IDLE_WAIT_S", async () => {
     expect.assertions(1);
-    const { steps } = cellSteps({ gates: [undefined, "busy"], redo: "loud" });
+    const { steps } = groupCellSteps({ gates: [undefined, "busy"], redo: "loud" });
     expect(await after(LOUD, {}, steps)).toEqual({ stop: "busy", cut: true });
   });
   test("leaves the rest of the round ungated when a gate the budget capped runs out", async () => {
     expect.assertions(2);
-    const { logged, steps } = cellSteps({ gates: ["budget"] });
+    const { logged, steps } = groupCellSteps({ gates: ["budget"] });
     expect(await after(LOUD, {}, steps)).toEqual({ rush: true });
     expect(logged).toEqual([
       "round 1: bun read: quiet: the rest of the round runs without gates or redos",
@@ -1463,32 +1465,32 @@ describe("afterPass", () => {
   });
   test("skips the redo when a gate the budget capped runs out", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({ gates: ["budget"] });
+    const { called, steps } = groupCellSteps({ gates: ["budget"] });
     await after(LOUD, {}, steps);
     expect(called).toEqual(["gate"]);
   });
   test("leaves the rest of the round ungated when the gate after a loud redo runs out of the budget", async () => {
     expect.assertions(1);
-    const { steps } = cellSteps({ gates: [undefined, "budget"], redo: "loud" });
+    const { steps } = groupCellSteps({ gates: [undefined, "budget"], redo: "loud" });
     expect(await after(LOUD, {}, steps)).toEqual({ rush: true });
   });
   // Regression: a gate after the round's last cell guarded nothing of the round, and running out
   // there threw away a finished round
   test("does not gate the round's last loud pass without a redo due", async () => {
     expect.assertions(2);
-    const { called, steps } = cellSteps({ gates: ["budget"] });
+    const { called, steps } = groupCellSteps({ gates: ["budget"] });
     expect(await after(LOUD, { due: false, last: true }, steps)).toBeUndefined();
     expect(called).toEqual([]);
   });
   test("gates the round's last loud pass before its redo, but not a loud redo", async () => {
     expect.assertions(1);
-    const { called, steps } = cellSteps({ redo: "loud" });
+    const { called, steps } = groupCellSteps({ redo: "loud" });
     await after(LOUD, { last: true }, steps);
     expect(called).toEqual(["gate", "redo"]);
   });
   test("keeps the round when the gate before its last cell's redo runs out at IDLE_WAIT_S, the redo skipped", async () => {
     expect.assertions(3);
-    const { called, logged, steps } = cellSteps({ gates: ["busy"] });
+    const { called, logged, steps } = groupCellSteps({ gates: ["busy"] });
     expect(await after(LOUD, { last: true }, steps)).toEqual({ stop: "busy", cut: false });
     expect(called).toEqual(["gate"]);
     expect(logged).toEqual(["round 1: bun read: quiet: the round counts, its redo skipped"]);
@@ -1497,7 +1499,7 @@ describe("afterPass", () => {
   // none
   test("keeps the round as gated when the gate before its last cell's redo runs out of the budget", async () => {
     expect.assertions(2);
-    const { logged, steps } = cellSteps({ gates: ["budget"] });
+    const { logged, steps } = groupCellSteps({ gates: ["budget"] });
     expect(await after(LOUD, { last: true }, steps)).toBeUndefined();
     expect(logged).toEqual(["round 1: bun read: quiet: its redo skipped"]);
   });
@@ -1952,13 +1954,13 @@ describe("redoFits", () => {
   test("fits when the cell again and the round's planned rest stay within the budget", () => {
     expect.assertions(1);
     expect(
-      redoFits({ elapsedS: 500, cellS: 10, roundS: 20, extraS: 0, needS: 40, budgetS: 600 }),
+      redoFits({ elapsedS: 500, passS: 10, roundS: 20, extraS: 0, needS: 40, budgetS: 600 }),
     ).toBe(true);
   });
   test("does not fit when the round's planned rest would pass the budget", () => {
     expect.assertions(1);
     expect(
-      redoFits({ elapsedS: 575, cellS: 10, roundS: 20, extraS: 0, needS: 40, budgetS: 600 }),
+      redoFits({ elapsedS: 575, passS: 10, roundS: 20, extraS: 0, needS: 40, budgetS: 600 }),
     ).toBe(false);
   });
   // Regression: earlier redos counted as the round's progress, so redos ate the reserved rounds
@@ -1967,7 +1969,7 @@ describe("redoFits", () => {
     // 20 s in, 15 of them gates and redos: 25 s of the planned 30 left; 565 + 10 + 25 = 600 fits
     expect(
       [565, 570].map((elapsedS) =>
-        redoFits({ elapsedS, cellS: 10, roundS: 20, extraS: 15, needS: 30, budgetS: 600 }),
+        redoFits({ elapsedS, passS: 10, roundS: 20, extraS: 15, needS: 30, budgetS: 600 }),
       ),
     ).toEqual([true, false]);
   });
@@ -2013,30 +2015,34 @@ describe("waitLimit", () => {
   });
 });
 
-describe("cellMode", () => {
+describe("groupCellMode", () => {
   test("gates a timed round's cell", () => {
     expect.assertions(1);
-    expect(cellMode({ gated: true, rushed: false, elapsedS: 50, budgetS: 120 })).toBe("gated");
+    expect(groupCellMode({ gated: true, rushed: false, elapsedS: 50, budgetS: 120 })).toBe("gated");
   });
   test("leaves a smoke run's cell ungated", () => {
     expect.assertions(1);
-    expect(cellMode({ gated: false, rushed: false, elapsedS: 50, budgetS: 120 })).toBe("ungated");
+    expect(groupCellMode({ gated: false, rushed: false, elapsedS: 50, budgetS: 120 })).toBe(
+      "ungated",
+    );
   });
   // Its reserve is the rest's quiet length: a lasting load runs it past the budget
   test("leaves a cell ungated after a gate ran out of the budget's time, also past the budget", () => {
     expect.assertions(1);
     const elapsedS = 120 + RUSH_GRACE_S - 1;
-    expect(cellMode({ gated: true, rushed: true, elapsedS, budgetS: 120 })).toBe("ungated");
+    expect(groupCellMode({ gated: true, rushed: true, elapsedS, budgetS: 120 })).toBe("ungated");
   });
   test("cuts a round without gates at a cell that would start RUSH_GRACE_S past the budget", () => {
     expect.assertions(1);
     const elapsedS = 120 + RUSH_GRACE_S;
-    expect(cellMode({ gated: true, rushed: true, elapsedS, budgetS: 120 })).toBe("over");
+    expect(groupCellMode({ gated: true, rushed: true, elapsedS, budgetS: 120 })).toBe("over");
   });
   // A gated round's gates and redos cap themselves at the round's planned rest (spareS)
   test("keeps gating a gated round's cell past the budget", () => {
     expect.assertions(1);
-    expect(cellMode({ gated: true, rushed: false, elapsedS: 125, budgetS: 120 })).toBe("gated");
+    expect(groupCellMode({ gated: true, rushed: false, elapsedS: 125, budgetS: 120 })).toBe(
+      "gated",
+    );
   });
 });
 
@@ -2049,7 +2055,7 @@ describe("truncateRounds", () => {
   });
   test("leaves the samples a cut round's redo replaced out too", () => {
     expect.assertions(1);
-    const cell: Cell = { ops: 1, rounds: [[1], [2]], replaced: { "0": [9], "1": [9] } };
+    const cell: ResultCell = { ops: 1, rounds: [[1], [2]], replaced: { "0": [9], "1": [9] } };
     truncateRounds({ bun: { read4: { suite: "read", columns: { base: cell, next: null } } } }, 1);
     expect(cell.replaced).toEqual({ "0": [9] });
   });
@@ -2356,12 +2362,12 @@ const loudRecord = (procs: ProcRecord[], extra: Partial<RunRecord> = {}): RunRec
   ...extra,
 });
 /** A cell of `rounds` rounds of samples, empty (unclean) in the rounds `holes`. */
-const cellOf = (rounds: number, holes: number[] = []): Cell => ({
+const resultCellOf = (rounds: number, holes: number[] = []): ResultCell => ({
   ops: 1,
   rounds: Array.from({ length: rounds }, (_, round) => (holes.includes(round) ? [] : [1, 1, 1])),
 });
 /** A timed record of 6 rounds: each engine's read4, base and A/A twin both `cell`. */
-const ranCells = (byEngine: Record<string, Cell>): RunRecord =>
+const ranCells = (byEngine: Record<string, ResultCell>): RunRecord =>
   noiseRecord({
     rounds: 6,
     columns: ["base", "base~aa"],
@@ -2377,8 +2383,8 @@ const ranCells = (byEngine: Record<string, Cell>): RunRecord =>
 describe("endProblems", () => {
   test("names an arm whose checks failed, and in timed runs the arms with no * possible", () => {
     expect.assertions(2);
-    const run = ranCells({ bun: cellOf(6), node: cellOf(4) });
-    run.checks = { bun: { pass: false, problems: ["gate failed"] } as unknown as Check };
+    const run = ranCells({ bun: resultCellOf(6), node: resultCellOf(4) });
+    run.checks = { bun: { pass: false, problems: ["gate failed"] } as unknown as EngineCheck };
     expect(endProblems(run, { dropped: new Set(), gated: true })).toEqual([
       { engine: "bun", text: "bun: gate failed" },
       { engine: "node", text: "node: geomean needs 6 complete rounds: 4 rounds available" },
@@ -2392,31 +2398,31 @@ describe("endProblems", () => {
 describe("starless", () => {
   test("names a judged arm with fewer than 6 rounds with a clean case", () => {
     expect.assertions(1);
-    const run = ranCells({ bun: cellOf(6), node: cellOf(6, [2]) });
+    const run = ranCells({ bun: resultCellOf(6), node: resultCellOf(6, [2]) });
     expect(starless(run, new Set())).toEqual([
       { engine: "node", text: "node: geomean needs 6 complete rounds: 5 rounds available" },
     ]);
   });
   test("leaves out information arms and dropped arms", () => {
     expect.assertions(1);
-    const run = ranCells({ "chrome-turbolev": cellOf(3), chrome: cellOf(2) });
+    const run = ranCells({ "chrome-turbolev": resultCellOf(3), chrome: resultCellOf(2) });
     expect(starless(run, new Set(["chrome"]))).toEqual([]);
   });
   test("counts no round a stop cut", () => {
     expect.assertions(1);
     // Rounds 2–7 have samples, the 7th cut: 5 clean of the 6 counted
-    const run = ranCells({ bun: cellOf(7, [0]) });
+    const run = ranCells({ bun: resultCellOf(7, [0]) });
     expect(starless(run, new Set())).toEqual([
       { engine: "bun", text: "bun: geomean needs 6 complete rounds: 5 rounds available" },
     ]);
   });
   test("requires six complete rounds even if another case has six", () => {
     expect.assertions(1);
-    const run = ranCells({ bun: cellOf(6, [0]) });
+    const run = ranCells({ bun: resultCellOf(6, [0]) });
     // Only five rounds include both cases.
     run.results["bun"]["read16"] = {
       suite: "read",
-      columns: { base: cellOf(6), "base~aa": cellOf(6) },
+      columns: { base: resultCellOf(6), "base~aa": resultCellOf(6) },
     };
     expect(starless(run, new Set())).toEqual([
       {
@@ -2428,7 +2434,7 @@ describe("starless", () => {
   // Its stop's own error (shortStopText, a refusal) says so for every arm
   test("names no arm in a run of fewer than 6 rounds", () => {
     expect.assertions(1);
-    const run = { ...ranCells({ bun: cellOf(1), node: cellOf(1) }), rounds: 1 };
+    const run = { ...ranCells({ bun: resultCellOf(1), node: resultCellOf(1) }), rounds: 1 };
     expect(starless(run, new Set())).toEqual([]);
   });
 });
@@ -2442,13 +2448,13 @@ const lineOf = (run: RunRecord, start: string): string | undefined =>
 describe("header (report)", () => {
   test("names no gates' seconds for a busy stop the gates did not make", () => {
     expect.assertions(1);
-    const run: RunRecord = { ...ranCells({ bun: cellOf(1) }), stop: "busy" };
+    const run: RunRecord = { ...ranCells({ bun: resultCellOf(1) }), stop: "busy" };
     expect(render(run, analyse(run)).split("\n")[0]).toContain("(stop: busy),");
   });
   test("names the gates' seconds of a run they stopped busy", () => {
     expect.assertions(1);
     const run: RunRecord = {
-      ...ranCells({ bun: cellOf(1) }),
+      ...ranCells({ bun: resultCellOf(1) }),
       stop: "busy",
       gatesSinceCleanS: 300.2,
     };
@@ -2461,8 +2467,8 @@ describe("header (report)", () => {
 describe("engine sections (report)", () => {
   test("state K from 6 paired rounds, none below", () => {
     expect.assertions(2);
-    const six = ranCells({ bun: cellOf(6) });
-    const three = { ...ranCells({ bun: cellOf(3) }), rounds: 3 };
+    const six = ranCells({ bun: resultCellOf(6) });
+    const three = { ...ranCells({ bun: resultCellOf(3) }), rounds: 3 };
     expect(lineOf(six, "## bun")).toContain("6 paired rounds in the geomean (K = 6;");
     expect(lineOf(three, "## bun")).toContain("3 paired rounds in the geomean (no K below 6;");
   });

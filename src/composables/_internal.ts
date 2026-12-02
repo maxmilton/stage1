@@ -11,13 +11,13 @@
 // - A `then` that is no function makes a promise a plain value. With handlers that is so only of an
 //   instance that Promise.resolve does not pass through, as in an `await`.
 
-export const loadPromise = <T>(out: unknown): Promise<T> | undefined => {
+export const loadPromise = <T>(value: unknown): Promise<T> | undefined => {
   // oxlint-disable-next-line typescript/unbound-method -- bind it to the original receiver below
-  const then = (out as PromiseLike<T> | undefined)?.then;
+  const then = (value as PromiseLike<T> | undefined)?.then;
   if (typeof then !== "function") return undefined;
-  if (!(out instanceof Promise)) {
+  if (!(value instanceof Promise)) {
     // oxlint-disable-next-line no-param-reassign unicorn/no-thenable -- called in a job
-    out = { then: Function.prototype.bind.call(then, out) as typeof then };
+    value = { then: Function.prototype.bind.call(then, value) as typeof then };
   }
-  return Promise.resolve(out as PromiseLike<T>);
+  return Promise.resolve(value as PromiseLike<T>);
 };

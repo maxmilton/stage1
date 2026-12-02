@@ -2,7 +2,7 @@
 // record, so their scripts read new runs, and report.ts and plan.ts read old ones (every field
 // marked "new" is optional when reading).
 
-import type { Check } from "./engines.ts";
+import type { EngineCheck } from "./engines.ts";
 import type { Idle, RoundLoad } from "./lock.ts";
 import type { MachineState, Preflight } from "./machine.ts";
 import type { TreeStats } from "./tree.ts";
@@ -23,12 +23,18 @@ export type Stop = "rounds" | "budget" | "busy" | "interrupted" | "cap" | "weigh
  */
 export type RedoMode = "off" | "now" | "gate";
 
-/** One (engine, case, column): the ops each sample times and the samples per round. */
-export interface Cell {
+/** Result cell: one (engine, case, column): the ops each sample times and the samples per round. */
+export interface ResultCell {
   ops: number;
   rounds: number[][];
   /** Round -> the samples a redo replaced (a process of the round's pass ran unclean). */
   replaced?: Record<string, number[]>;
+}
+
+/** One case's result cells; the serialized `suite` key is its group name. */
+interface CaseResult {
+  suite: string;
+  columns: Record<string, ResultCell | null>;
 }
 
 /** One host process or page. */
@@ -49,8 +55,8 @@ export interface ProcRecord {
   /** The steal in `busy` (a VM's host ran others on the run's CPUs), cores. */
   steal?: number;
   /**
-   * Firefox and WebKit pages: the arm's threads ("nice/policy×n") once the page loaded, and those
-   * on SCHED_IDLE or at nice > 0 (lock.ts taskSched).
+   * Firefox and WebKit pages: the engine's threads ("nice/policy×n") once the page loaded, and
+   * those on SCHED_IDLE or at nice > 0 (lock.ts taskSched).
    */
   sched?: string;
   schedBad?: string[];
@@ -156,12 +162,12 @@ export interface RunRecord {
   code?: { tool: string; suite: string };
   /** Tool versions: bun, node, playwright, terser, swc. */
   tools?: Record<string, string>;
-  checks?: Record<string, Check>;
+  checks?: Record<string, EngineCheck>;
   env?: Record<string, unknown>;
   envEnd?: Record<string, unknown>;
   idleStart?: Idle;
   /** label -> case: create/get/set beside every geomean. */
-  picks?: [label: string, kase: string][];
+  picks?: [label: string, caseName: string][];
   /** Smoke runs: the estimated full-size s per round, engine -> column (upper bound). */
   estimates?: Record<string, Record<string, number>>;
   procs?: ProcRecord[];
@@ -261,8 +267,8 @@ export interface RunRecord {
   bundles: Record<string, { bytes: number; brotli?: number; sha: string }>;
   /** engine -> column -> group -> ms of process or page time, summed over rounds. */
   wall: Record<string, Record<string, Record<string, number>>>;
-  /** engine -> case -> { group, column -> cell | null (cannot run) }. */
-  results: Record<string, Record<string, { suite: string; columns: Record<string, Cell | null> }>>;
+  /** Engine -> case -> result; the historical `suite` key names the group. */
+  results: Record<string, Record<string, CaseResult>>;
   summary?: Record<string, Record<string, Record<string, unknown>>>;
   errors: string[];
 }

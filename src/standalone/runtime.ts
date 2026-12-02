@@ -18,23 +18,23 @@ interface View extends ChildNode {
 const compilerTemplate = /* @__PURE__ */ create("template");
 const treeWalker = /* @__PURE__ */ document.createTreeWalker(compilerTemplate);
 
-const collector = /*@__NOINLINE__*/ (node: Node): string | undefined => {
-  let str: string | null;
+const readRefKey = /*@__NOINLINE__*/ (node: Node): string | undefined => {
+  let key: string | null;
   if (node.nodeType === Node.ELEMENT_NODE) {
     const attrs = (node as Element).attributes;
     let index = attrs.length;
     do {
       if (!index--) return undefined;
-      str = attrs[index].name;
-    } while (str[0] !== "@");
+      key = attrs[index].name;
+    } while (key[0] !== "@");
     // Attribute removal can synchronously reenter scan().
-    (node as Element).removeAttribute(str);
+    (node as Element).removeAttribute(key);
   } else {
-    str = node.nodeValue;
-    if (!str || str[0] !== "@") return undefined;
+    key = node.nodeValue;
+    if (!key || key[0] !== "@") return undefined;
     node.nodeValue = "";
   }
-  return str.slice(1);
+  return key.slice(1);
 };
 
 /**
@@ -60,7 +60,7 @@ export const h = <T extends Node = Element>(template: string): View & T => {
   let key: string | undefined;
 
   while (current) {
-    if ((key = collector(current))) {
+    if ((key = readRefKey(current))) {
       metadata.push(key, distance);
       distance = 0;
     }
@@ -86,12 +86,12 @@ export const html = <T extends Node = Element>(
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(root: Node, view: View): R => {
   const refs: Refs = {};
   const metadata = view[REFS];
-  const len = metadata.length;
+  const length = metadata.length;
   let index = 0;
   // oxlint-disable-next-line no-multi-assign
   let current = (treeWalker.currentNode = root);
 
-  while (index < len) {
+  while (index < length) {
     const key = metadata[index++] as string;
     let distance = metadata[index++] as number;
     // oxlint-disable-next-line typescript/no-non-null-assertion
@@ -118,7 +118,7 @@ export const scan = <R extends Refs<R> = Refs>(root: Node): R => {
   let node: Node | null = root;
 
   do {
-    const key = collector(node);
+    const key = readRefKey(node);
     if (key) refs[key] = node;
   } while ((node = walker.nextNode()));
 

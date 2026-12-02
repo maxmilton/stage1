@@ -24,6 +24,31 @@ For expected failures, collect observations in a `beforeEach` hook and put only 
 assertion in `test.failing`: setup errors then fail normally, and test repetitions repeat the
 scenario. Validate test-only source transformations before running the failing assertion.
 
+## Implementation conventions
+
+Use the [glossary](GLOSSARY.md) for domain terminology and [code conventions](conventions.md) for shared style. These signal-specific conventions
+describe the current implementations, not new public guarantees.
+
+- Public signatures use `source` for reads and subscriptions, `signal` for writes, `handle`
+  for disposal, `value` for values and `fn` for user callbacks. The public `Effect` type is
+  the handle of either an effect or a sub; it does not imply dynamic tracking.
+- Internal `Source` is lite/ultralite signal storage; `Node` is full's uniform node or lite's
+  subscription node. Use `s` for a source, `n` for a node, `r` for a runner, `l` for a link,
+  `c` for a computed, and `h` for a handle. Name saved state and ambiguous roles explicitly.
+  Use `leave` for restoring a delivery boundary and `flush` for draining pending work.
+- Keep public types precise and representation casts explicit. Prefer typed function signatures
+  with local casts; lite and ultralite use annotated exports with erased internal parameters
+  where local aliases increase emitted bytes. Erased callbacks have explicit callable types.
+  Never relax the public brands or value inference to accommodate internal storage. Writable
+  signals are invariant via a private contravariant write brand; readonly views and computeds
+  are covariant; context keys are invariant. Required private type-only members preserve the
+  value type of opaque handles under structural assignment. These brands and variance annotations
+  have no runtime representation.
+- Declare public types, representations, state, value APIs, lifecycle APIs, scheduling,
+  ownership/context, private mechanisms, and development checks in that order, omitting
+  inapplicable sections. Preserve field order, compact property names and measured code shapes;
+  consistency does not imply sharing code or imposing one tier's storage on another.
+
 ## Separate dependencies, ownership, and delivery
 
 Dependencies determine which observations might have changed. Ownership determines which

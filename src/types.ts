@@ -7,8 +7,8 @@ export type Refs<T = Record<string, Node>> = {
       : never;
 };
 
-/** Carries ref types for inference; absent at runtime. */
-export interface InferRefs<R> {
+/** Carries ref types for inference; optional so raw metadata is accepted, absent at runtime. */
+export interface InferRefs<out R> {
   readonly "~refs"?: R | undefined;
 }
 
@@ -16,8 +16,8 @@ export interface InferRefs<R> {
  * Opaque name-keyed type-level stand-in for a ref's runtime index (a number)
  * into {@link FlatRefs}.
  */
-type RefKey<K extends string> = `@${K}`;
+type RefIndex<K extends string> = `@${K}`;
 
-export type RefKeys<T> = { readonly [K in keyof T as K & string]: RefKey<K & string> };
+export type RefKeys<T> = { readonly [K in keyof T as K & string]: RefIndex<K & string> };
 
-export type FlatRefs<T> = Node[] & { [K in keyof T & string as RefKey<K>]: T[K] };
+export type FlatRefs<T> = Node[] & { [K in keyof T & string as RefIndex<K>]: T[K] };

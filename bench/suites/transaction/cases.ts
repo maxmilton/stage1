@@ -15,7 +15,7 @@
 import { computed, dispose, effect, get, scope, type Signal } from "stage1/src/signal.ts";
 import { measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Tx, TxApi, Want } from "./groups.ts";
+import type { CaseFilter, Tx, TxApi } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -29,7 +29,7 @@ const signals = (make: TxApi["signal"], count: number): Signal<number>[] =>
 const BOOM = new Error("abort");
 
 /** Staging alone (no readers): writes, reads, and aborts. */
-export const stageSuite = ({ transaction, signal: make }: TxApi, want: Want): Row[] => {
+export const stageSuite = ({ transaction, signal: make }: TxApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("write_1")) {
     const [a] = signals(make, 1);
@@ -148,7 +148,7 @@ export const stageSuite = ({ transaction, signal: make }: TxApi, want: Want): Ro
 };
 
 /** Savepoints (no readers). */
-export const nestSuite = ({ transaction, signal: make }: TxApi, want: Want): Row[] => {
+export const nestSuite = ({ transaction, signal: make }: TxApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   // 4 staged writes, then a savepoint that reads and writes 6, 2 of them the parent's
   if (want("nest_ok_8")) {
@@ -244,7 +244,10 @@ export const nestSuite = ({ transaction, signal: make }: TxApi, want: Want): Row
 };
 
 /** Publishing into readers: the column's (`watch`), and stage1's effects and computeds. */
-export const publishSuite = ({ transaction, signal: make, watch }: TxApi, want: Want): Row[] => {
+export const publishSuite = (
+  { transaction, signal: make, watch }: TxApi,
+  want: CaseFilter,
+): Row[] => {
   const rows: Row[] = [];
   // One write, one effect
   if (want("pub_one")) {
@@ -377,7 +380,7 @@ export const publishSuite = ({ transaction, signal: make, watch }: TxApi, want: 
 };
 
 /** Many distinct staged signals (no readers): the lookups' scaling. */
-export const scaleSuite = ({ transaction, signal: make }: TxApi, want: Want): Row[] => {
+export const scaleSuite = ({ transaction, signal: make }: TxApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("write_128")) {
     const s = signals(make, 128);

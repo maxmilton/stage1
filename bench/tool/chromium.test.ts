@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { verify } from "./checks.ts";
 import { buildLine } from "./compare.ts";
-import type { Check } from "./engines.ts";
+import type { EngineCheck } from "./engines.ts";
 import { clientCore } from "./hosts/browsers.ts";
 import {
   chromiumNotes,
@@ -195,7 +195,7 @@ describe("a chrome arm's check on Chrome's headless shell", () => {
   let dir = "";
   let shell = "";
   let pin = "";
-  let checks: { shell: Check; full: Check } | undefined;
+  let checks: { shell: EngineCheck; full: EngineCheck } | undefined;
   const playwright = (
     JSON.parse(
       readFileSync(Bun.resolveSync("@playwright/test/package.json", import.meta.dir), "utf8"),

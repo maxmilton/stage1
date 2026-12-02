@@ -16,7 +16,7 @@
 
 import { collect, measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { ColdApi, Node, Observe, Subsystem, Want } from "./groups.ts";
+import type { CaseFilter, ColdApi, Node, Observe, Subsystem } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -90,7 +90,7 @@ const fixture = (api: ColdApi, shape: "layered" | "fanout", count: number): Fixt
 };
 
 /** Writes while no consumer is open (after one has opened and closed it): ops = writes. */
-export const inactiveSuite = (api: ColdApi, want: Want): Row[] => {
+export const inactiveSuite = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   const { write } = api;
   const inactive = (name: string, shape: "layered" | "fanout", count: number, size: number) => {
@@ -112,7 +112,7 @@ export const inactiveSuite = (api: ColdApi, want: Want): Row[] => {
 };
 
 /** Writes while consumers are open (the active steady state): ops = writes. */
-export const activeSuite = (api: ColdApi, want: Want): Row[] => {
+export const activeSuite = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   const { write } = api;
   const active = (
@@ -157,7 +157,7 @@ export const activeSuite = (api: ColdApi, want: Want): Row[] => {
  * Churn: per op, a write while closed (none in the _quiet case), then a consumer opens the graph
  * (reading every leaf) and closes it: ops = open + close pairs.
  */
-export const churnSuite = (api: ColdApi, want: Want): Row[] => {
+export const churnSuite = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   const { write } = api;
   const churn = (
@@ -187,7 +187,7 @@ export const churnSuite = (api: ColdApi, want: Want): Row[] => {
 };
 
 /** Bytes per graph node still held after a consumer opened and closed it (layered, N=1000). */
-export const memSuite = (api: ColdApi, want: Want): Row[] => {
+export const memSuite = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (!want("mem_released")) return rows;
   const heap = (): number => {

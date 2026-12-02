@@ -22,7 +22,7 @@
 import { batch, dispose, type Effect, effect, get, set, signal, sub } from "stage1/src/signal.ts";
 import { collect, measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Store, StoreApi, Want } from "./groups.ts";
+import type { CaseFilter, Store, StoreApi } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -40,7 +40,7 @@ const many = (make: (seed: number) => Store): Store[] =>
   Array.from({ length: STORES }, (_, i) => make(i));
 
 /** make4 / make16 in a loop, 1000 retained at a time (ops = stores). */
-export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): Row[] => {
+export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("create4")) {
     const total = n([240_000, 260_000, 380_000]);
@@ -119,7 +119,7 @@ export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): 
 /** Untracked reads (no effect runs): ops = key reads. */
 export const readSuite = (
   { make4, make16, sum4, sum16, makePoly, readA }: StoreApi,
-  want: Want,
+  want: CaseFilter,
 ): Row[] => {
   const rows: Row[] = [];
   // sum4 over 1000 stores of one shape
@@ -191,7 +191,7 @@ export const readSuite = (
  * Tracked reads: one effect per store (1000) reads `get(tick)` and every key; each write of tick
  * re-runs all of them (ops = tracked key reads, tick's not counted).
  */
-export const trackSuite = ({ make4, make16, sum4, sum16 }: StoreApi, want: Want): Row[] => {
+export const trackSuite = ({ make4, make16, sum4, sum16 }: StoreApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("track4")) {
     const tick = signal(0);
@@ -230,7 +230,7 @@ export const trackSuite = ({ make4, make16, sum4, sum16 }: StoreApi, want: Want)
 /** Writes of key a through the design's write syntax over 1000 stores (ops = writes). */
 export const writeSuite = (
   { make4, write4, readA, signal4, makePoly, writeA }: StoreApi,
-  want: Want,
+  want: CaseFilter,
 ): Row[] => {
   const rows: Row[] = [];
   // No reader
@@ -321,7 +321,7 @@ export const writeSuite = (
  */
 export const batchSuite = (
   { make4, sum4, write4, writeB, writeC, writeD }: StoreApi,
-  want: Want,
+  want: CaseFilter,
 ): Row[] => {
   const rows: Row[] = [];
   if (want("batch4")) {
@@ -361,7 +361,10 @@ export const batchSuite = (
  * An app-like lifecycle per op: make4, an effect reading a and b, write a, write b (two re-runs),
  * dispose the effect (ops = components).
  */
-export const appSuite = ({ make4, readA, readB, write4, writeB }: StoreApi, want: Want): Row[] => {
+export const appSuite = (
+  { make4, readA, readB, write4, writeB }: StoreApi,
+  want: CaseFilter,
+): Row[] => {
   const rows: Row[] = [];
   if (want("component")) {
     let current = make4(0);
@@ -391,7 +394,7 @@ export const appSuite = ({ make4, readA, readB, write4, writeB }: StoreApi, want
  * own, twice (a warm-up, then the reading): V8 kept an earlier case's objects alive from a shared
  * function's optimized frame. make4/make16's init literal is garbage by then.
  */
-export const memSuite = ({ make4, make16 }: StoreApi, want: Want): Row[] => {
+export const memSuite = ({ make4, make16 }: StoreApi, want: CaseFilter): Row[] => {
   const heap = (): number => {
     collect();
     return bench.benchHeap();

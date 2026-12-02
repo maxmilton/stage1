@@ -14,6 +14,7 @@ import {
   dispose,
   effect,
   get,
+  type ReadonlySignal,
   scope,
   set,
   type Signal,
@@ -170,6 +171,11 @@ describe("examples/once.ts: Profile", () => {
 });
 
 describe("examples/search.ts: Search", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<Parameters<typeof Search>[1]>().toEqualTypeOf<ReadonlySignal<string>>();
+  });
+
   /** A Search for `text` in a new parent; disposed at the end of the block (`using`). */
   const panel = (
     text: string,
@@ -366,6 +372,11 @@ describe("examples/search.ts: Search", () => {
 });
 
 describe("examples/profile.ts: Profile", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<Parameters<typeof KeyedProfile>[1]>().toEqualTypeOf<ReadonlySignal<number>>();
+  });
+
   /** A Profile for `id` 1 in a new parent; disposed at the end of the block (`using`). */
   const card = (
     load: (id: number, signal: AbortSignal) => Promise<User>,
@@ -910,6 +921,11 @@ describe("examples/todos.ts: Todos", () => {
 });
 
 describe("examples/posts.ts: Posts", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<Parameters<typeof Posts>[1]>().toEqualTypeOf<ReadonlySignal<string>>();
+  });
+
   /**
    * Posts for the user named "ada" in a new parent; disposed at the end of the block. Both loaders
    * read `lang`, as a locale would.
@@ -1668,6 +1684,14 @@ describe("examples/when-lite.ts: whenSource", () => {
 });
 
 describe("examples/select.ts: Picker", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<Parameters<typeof Picker>[1]>().toEqualTypeOf<
+      ReadonlySignal<readonly PickerItem[]>
+    >();
+    expectTypeOf<Parameters<typeof Picker>[2]>().toEqualTypeOf<ReadonlySignal<number>>();
+  });
+
   /** Items with these ids, each labelled `#id`. */
   const picks = (...ids: number[]): PickerItem[] => ids.map((id) => ({ id, label: `#${id}` }));
   /** A Picker in a new ul over new signals; disposed at the end of the block (`using`). */

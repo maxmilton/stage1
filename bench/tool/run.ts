@@ -3,11 +3,11 @@
 // rounds is refused → a killed command's leftovers stopped, --weight set → idle check →
 // bundles (one per column and group, the suite's prelude first; Bun, then the second pass) → engine
 // checks (checks.ts version gate, cached per engine, version and flags hash; page engines' timed
-// browsers and their Smi-safe gate, Firefox and WebKit arms' gate pages) → rounds. A round runs
+// browsers and their Smi-safe gate, Firefox and WebKit engines' gate pages) → rounds. A round runs
 // every engine and every group, the columns in a seeded shuffle per round, engine and group, each
 // (column, group) in a fresh process or page, every process in the fixed environment config.ts
 // HOST_ENV. Before each round: whether to go on (`nextStep`: --rounds, then, in timed runs, more
-// until every (engine, group) cell has --rounds clean ones, to stats.ts `capOf`; elapsed + 1.15 ×
+// until every (engine, group) group cell has --rounds clean ones, to stats.ts `capOf`; elapsed + 1.15 ×
 // the slowest round so far, with its quiet check and record write, plus the rounds' mean time in
 // quiet waits, gates and redos must fit (`roundLength`; a gate the budget capped left out), and a
 // timed run goes on only when every round up to the next count worth stopping at fits, so it stops
@@ -18,32 +18,32 @@
 // IDLE_WAIT_S ("busy") and what the budget leaves the later rounds up to that count and the next
 // one's margin ("budget", `reserveOf`); smoke records it). During a round, per-second load sampling
 // and per-process CPU counter reads (the load from others each process ran under, and the steal in
-// it; a Firefox or WebKit page's threads, once it loads). In timed runs, after a pass of a cell
+// it; a Firefox or WebKit page's threads, once it loads). In timed runs, after a pass of a group cell
 // whose process saw more than cleanMax (unclean), the gate waits for quiet the same way (no scan),
 // capped by IDLE_WAIT_S and by what the budget leaves after the round's planned rest and the
-// reserve, before anything else of the round runs (`afterPass`; after its last cell only before a
-// redo); then an unclean timed cell runs again once (the redo), every column in the same order, if
+// reserve, before anything else of the round runs (`afterPass`; after its last group cell only before a
+// redo); then an unclean timed group cell runs again once (the redo), every column in the same order, if
 // it fits that budget, its samples counted once it settles (`settleRedo`), and gated again when
 // unclean. A gate the budget capped that runs out leaves the rest of the round to run without
-// gates or redos (its planned rest is reserved; a cell that would start RUSH_GRACE_S past the
-// budget cuts the round, `cellMode`), its seconds out of the later rounds' mean (`afterRound`); the
-// gates since the last clean timed cell wait IDLE_WAIT_S in all (`gateTally`: each one at most
+// gates or redos (its planned rest is reserved; a group cell that would start RUSH_GRACE_S past the
+// budget cuts the round, `groupCellMode`), its seconds out of the later rounds' mean (`afterRound`); the
+// gates since the last clean timed group cell wait IDLE_WAIT_S in all (`gateTally`: each one at most
 // what is left of it), and one that runs out there stops the run ("busy"). Only load readings, the
-// budget and completion decide; gate and redo time is out of the walls. A timed cell is clean when
+// budget and completion decide; gate and redo time is out of the walls. A timed group cell is clean when
 // each counted process saw at most cleanMax, else left out of every statistic (report.ts
-// `masked`); more than half of the last BUSY_CELLS timed cells left out stop the run ("busy",
+// `masked`); more than half of the last BUSY_CELLS timed group cells left out stop the run ("busy",
 // `busyWindow`). A round a stop cuts (the gates at IDLE_WAIT_S or the busy stop before its last
-// cell, a round without gates past the budget, a signal) is not counted: its samples leave the
+// group cell, a round without gates past the budget, a signal) is not counted: its samples leave the
 // record (`truncateRounds`). Such a stop, or one before a round, that leaves a timed run under 6
-// rounds is an error (`shortStopText`), and so is a judged arm of a run of 6 or more that ends with
+// rounds is an error (`shortStopText`), and so is a judged engine of a run of 6 or more that ends with
 // too few clean rounds for `*` (report.ts `noStarText`). After a round: its peak process and burst
 // flag, gates and redos, the run's processes' scheduling, the renderers' flag dumps, the machine's
 // state (machine.ts), and the record (.json, .txt) rewritten, so a stopped run keeps its finished
 // rounds. Each process records covariates (machine.ts hostCovariates: last CPU, run-queue wait,
 // huge pages, its CPU count; the first after a gate its wait; with --perf its clock, and each round
-// the package energy). A browser that exits or disconnects drops its arm. A SIGTERM or SIGINT stops
+// the package energy). A browser that exits or disconnects drops its engine. A SIGTERM or SIGINT stops
 // the run at once: nothing starts after it, the round it cut is not counted, and --weight is reset.
-// Problems of information arms are reported, but only the run's own and judged arms' set the exit
+// Problems of information engines are reported, but only the run's own and judged engines' set the exit
 // code.
 
 // A run script: steps run one at a time so they never compete for the CPU; its maps are filled
@@ -81,15 +81,15 @@ import {
   TREE,
 } from "./config.ts";
 import {
-  type Check,
   type Engine,
+  type EngineCheck,
   ENGINES,
   hostArgv,
   launchTimed,
   NO_THREADS,
   pageFamily,
   recheckFlags,
-  type Timed,
+  type TimedBrowser,
 } from "./engines.ts";
 import { codeHash, columnProvenance, env, envEnd, git } from "./env.ts";
 import { closePage, goneWithin, stopPageServer, sweep } from "./hosts/browsers.ts";
@@ -144,13 +144,13 @@ import {
   subsetLines,
   suiteRecords,
 } from "./plan.ts";
-import type { Cell, Mode, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
+import type { Mode, ProcRecord, ResultCell, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, cleanMaxOf, isOver, noStarText, pageText, render } from "./report.ts";
 import { capOf, isGood, MIN_ROUNDS, nextGood, shuffled, uniform } from "./stats.ts";
 import {
   type ColumnSources,
   entryOf,
-  type Loaded,
+  type LoadedVariant,
   rowProblem,
   type Suite,
   variantOf,
@@ -201,7 +201,7 @@ export const columnOrder = (seed: number, columns: readonly string[]): (() => st
   return () => shuffled(columns, random);
 };
 
-interface Outcome {
+interface HostResult {
   rows: Row[];
   error?: string;
   diag: Partial<ProcRecord>;
@@ -220,7 +220,7 @@ export const runProcess = async (
   argv: string[],
   timeoutS: number,
   perfOut?: string,
-): Promise<Outcome> => {
+): Promise<HostResult> => {
   const child = Bun.spawn(argv, {
     stdout: "pipe",
     stderr: "pipe",
@@ -288,12 +288,12 @@ export const runProcess = async (
 };
 
 /**
- * One bundle in a fresh page of the engine's timed browser. Firefox and WebKit: the arm's threads
- * are read once the page has loaded (its content process exists only while it runs), and Firefox's
- * gc() misses are counted. Before the page closes, the covariates of the content process that used
- * the most CPU while it ran, and the CPU count the page saw.
+ * One bundle in a fresh page of the engine's timed browser. Firefox and WebKit: the engine's
+ * threads are read once the page has loaded (its content process exists only while it runs), and
+ * Firefox's gc() misses are counted. Before the page closes, the covariates of the content process
+ * that used the most CPU while it ran, and the CPU count the page saw.
  */
-const runPage = async (timed: Timed, js: string, timeoutS: number): Promise<Outcome> => {
+const runPage = async (timed: TimedBrowser, js: string, timeoutS: number): Promise<HostResult> => {
   const diag: Partial<ProcRecord> = {};
   let page: Page | undefined;
   const ticks = contentTicks(timed.roots);
@@ -344,12 +344,12 @@ export const engineNa = (
   group: string,
 ): boolean => !(engine.heap ?? true) && (heapGroups ?? []).includes(group);
 
-/** Whether a timed run's verdicts on `engine` count (a judged arm, engines.ts). */
+/** Whether a timed run's verdicts on `engine` count (a judged engine, engines.ts). */
 const isJudged = (engine: string): boolean => ENGINES[engine]?.role === "judged";
 
 /**
  * run's exit code from the engine each problem belongs to (undefined: the run's own): 1 when any is
- * the run's or a judged arm's, 0 when every one is an information arm's (reported only).
+ * the run's or a judged engine's, 0 when every one is an information engine's (reported only).
  */
 export const exitCode = (owners: readonly (string | undefined)[]): number =>
   owners.some((engine) => engine === undefined || ENGINES[engine]?.role !== "information") ? 1 : 0;
@@ -362,9 +362,10 @@ export const passUnclean = (ran: readonly ProcRecord[], cleanMax: number): boole
   ran.some(({ busy }) => busy !== undefined && busy > cleanMax);
 
 /**
- * Whether a (round, engine, group) cell runs again after its pass (and the gate): a timed group (a
- * heap group's cell is never left out: masking skips mem cases), a process of it saw more than
- * `cleanMax` cores busy outside the run, none failed, and it was no redo itself (once per cell).
+ * Whether a (round, engine, group) group cell runs again after its pass (and the gate): a timed
+ * group (a heap group cell is never left out: masking skips mem cases), a process of it saw more
+ * than `cleanMax` cores busy outside the run, none failed, and it was no redo itself (once per
+ * group cell).
  */
 export const redoDue = (ran: readonly ProcRecord[], cleanMax: number, heap: boolean): boolean =>
   !heap
@@ -372,13 +373,13 @@ export const redoDue = (ran: readonly ProcRecord[], cleanMax: number, heap: bool
   && ran.every(({ error, redo }) => error === undefined && redo === undefined);
 
 /**
- * How a cell ended its round's flow: a stop (`cut`: the round is not counted), or the rest of the
- * round runs without gates or redos (`rush`: a gate the budget capped ran out).
+ * How a group cell ended its round's flow: a stop (`cut`: the round is not counted), or the rest of
+ * the round runs without gates or redos (`rush`: a gate the budget capped ran out).
  */
-export type CellEnd = { stop: Stop; cut: boolean } | { rush: true };
+export type GroupCellEnd = { stop: Stop; cut: boolean } | { rush: true };
 
 /** What `afterPass` runs: run's own steps, fakes in tests. */
-export interface CellSteps {
+export interface GroupCellSteps {
   /**
    * The gate after an unclean pass (or redo) `ran`: its log text, and when it ran out the cap that
    * ended it ("budget" when the budget's time was the shorter, else "busy": `gateTally`).
@@ -393,16 +394,16 @@ export interface CellSteps {
 
 /**
  * A gate that ran out (`stop`, its cap): the budget's cap leaves the rest of the round to run
- * without gates or redos (the round's planned rest is reserved; unclean cells are left out), after
- * the `last` cell nothing (its redo skipped); `gateTally`'s stops the run "busy", cutting the round
- * unless `last` (the unclean pass stands, left out).
+ * without gates or redos (the round's planned rest is reserved; unclean group cells are left out),
+ * after the `last` group cell nothing (its redo skipped); `gateTally`'s stops the run "busy",
+ * cutting the round unless `last` (the unclean pass stands, left out).
  */
 const ranOut = (
   text: string,
   stop: Stop,
   { last, where }: { last: boolean; where: string },
   log: (text: string) => void,
-): CellEnd | undefined => {
+): GroupCellEnd | undefined => {
   if (stop === "budget") {
     log(
       `${where}: ${text}: ${last ? "its redo skipped" : "the rest of the round runs without gates or redos"}`,
@@ -414,16 +415,16 @@ const ranOut = (
 };
 
 /**
- * A timed cell after its pass `ran` (`due`: `redoDue`): after an unclean pass (a process over
+ * A timed group cell after its pass `ran` (`due`: `redoDue`): after an unclean pass (a process over
  * `cleanMax`) the gate, then the redo when due and it fits, and after an unclean redo the gate
- * again. After the round's `last` cell nothing of the round follows, so only a due redo is gated
- * (the next round's quiet check guards what follows). When a gate ran out: `ranOut`.
+ * again. After the round's `last` group cell nothing of the round follows, so only a due redo is
+ * gated (the next round's quiet check guards what follows). When a gate ran out: `ranOut`.
  */
 export const afterPass = async (
   ran: readonly ProcRecord[],
   { due, last, cleanMax, where }: { due: boolean; last: boolean; cleanMax: number; where: string },
-  steps: CellSteps,
-): Promise<CellEnd | undefined> => {
+  steps: GroupCellSteps,
+): Promise<GroupCellEnd | undefined> => {
   if (!passUnclean(ran, cleanMax) || (last && !due)) return undefined;
   const gate = await steps.gate(ran);
   if (gate.stop !== undefined) return ranOut(gate.text, gate.stop, { last, where }, steps.log);
@@ -459,11 +460,11 @@ export interface StepInput {
 
 /**
  * Whether a run goes on after `done` rounds (no `stop`), else why it stops; `until` is the round
- * count it went for. It wants `target` rounds, then (up to `cap`) more until no cell is short of
- * clean rounds. The next round must fit the budget. A `gated` run stops only at its target, the
+ * count it went for. It wants `target` rounds, then (up to `cap`) more until no group cell is short
+ * of clean rounds. The next round must fit the budget. A `gated` run stops only at its target, the
  * cap or a good count (stats.ts `isGood`; the budget aside), and goes on only when every round up
  * to the next of them fits: before the target, the target or the next good count, whichever comes
- * first; past it, the first good count by which every cell could have its clean rounds. So it
+ * first; past it, the first good count by which every group cell could have its clean rounds. So it
  * stops at 6 rather than at 7 or 8, which `*` judges worse, never starts when 6 do not fit, and
  * past 9 goes to 12, not to 10.
  */
@@ -548,11 +549,11 @@ export const shortStopText = (
 };
 
 /**
- * Whether a cell's processes in a round leave it clean: a heap group always (masking skips mem
- * cases), else none over `cleanMax` (config.ts `cleanMaxFor`; report.ts `isOver`: a process a redo
- * replaced never is); undefined when none ran (an all-n/a, hung or dropped cell).
+ * Whether a group cell's processes in a round leave it clean: a heap group always (masking skips
+ * mem cases), else none over `cleanMax` (config.ts `cleanMaxFor`; report.ts `isOver`: a process a
+ * redo replaced never is); undefined when none ran (an all-n/a, hung or dropped group cell).
  */
-export const cellClean = (
+export const groupCellClean = (
   ran: readonly ProcRecord[],
   heap: boolean,
   cleanMax: number,
@@ -562,8 +563,9 @@ export const cellClean = (
 };
 
 /**
- * Clean-round stopping's tally: `add` takes a finished round's cells, "engine group" -> clean
- * (`cellClean`); `short` is the most clean rounds a cell of the last round still lacks of `target`.
+ * Clean-round stopping's tally: `add` takes a finished round's group cells, "engine group" -> clean
+ * (`groupCellClean`); `short` is the most clean rounds a group cell of the last round still lacks
+ * of `target`.
  */
 export const cleanTally = (
   target: number,
@@ -573,17 +575,19 @@ export const cleanTally = (
   return {
     add: (ran: ReadonlyMap<string, boolean>): void => {
       last = [...ran.keys()];
-      for (const [cell, quiet] of ran) clean.set(cell, (clean.get(cell) ?? 0) + Number(quiet));
+      for (const [groupCell, quiet] of ran)
+        clean.set(groupCell, (clean.get(groupCell) ?? 0) + Number(quiet));
     },
-    short: (): number => Math.max(0, ...last.map((cell) => target - (clean.get(cell) ?? 0))),
+    short: (): number =>
+      Math.max(0, ...last.map((groupCell) => target - (clean.get(groupCell) ?? 0))),
   };
 };
 
 /**
- * Whether a timed cell `ran` counts as left out in the busy stops (`busyWindow`, `gateTally`): true
- * when a counted process read over `cleanMax` (as `cellClean`), false when none did; undefined for
- * a heap group's cell (never left out: masking skips mem cases) or one whose counted processes have
- * no reading (n/a, too short to read).
+ * Whether a timed group cell `ran` counts as left out in the busy stops (`busyWindow`,
+ * `gateTally`): true when a counted process read over `cleanMax` (as `groupCellClean`), false when
+ * none did; undefined for a heap group cell (never left out: masking skips mem cases) or one whose
+ * counted processes have no reading (n/a, too short to read).
  */
 export const leftOut = (
   ran: readonly ProcRecord[],
@@ -594,9 +598,9 @@ export const leftOut = (
 };
 
 /**
- * The busy stop's window after a timed cell `ran` (config.ts BUSY_CELLS): the run's last timed
- * cells with a reading, each true when left out (`leftOut`); a cell without an entry leaves it as
- * it was.
+ * The busy stop's window after a timed group cell `ran` (config.ts BUSY_CELLS): the run's last
+ * timed group cells with a reading, each true when left out (`leftOut`); a group cell without an
+ * entry leaves it as it was.
  */
 export const busyWindow = (
   recent: readonly boolean[],
@@ -612,10 +616,11 @@ export const busyStop = (recent: readonly boolean[]): boolean =>
   recent.filter(Boolean).length > BUSY_CELLS / 2;
 
 /**
- * The busy stops' bookkeeping after a gated timed cell `ran`: the gates' tally (`gateTally.after`:
- * a clean cell starts it again) and the busy window, with whether that window stops the run.
+ * The busy stops' bookkeeping after a gated timed group cell `ran`: the gates' tally
+ * (`gateTally.after`: a clean group cell starts it again) and the busy window, with whether that
+ * window stops the run.
  */
-export const afterCell = (
+export const afterGroupCell = (
   gates: { after: (ran: readonly ProcRecord[], at: { cleanMax: number; heap: boolean }) => void },
   recent: readonly boolean[],
   ran: readonly ProcRecord[],
@@ -627,10 +632,10 @@ export const afterCell = (
 };
 
 /**
- * Settles a cell's redo once it ran: every redo process is marked `redo`; the redo counts when it
- * ran as many processes as the pass and none failed (the pass's are then `replaced`), else the
- * pass counts and the redo's processes are `replaced` (a failed or cut redo never mixes the two
- * passes in one cell). Whether the redo counts.
+ * Settles a group cell's redo once it ran: every redo process is marked `redo`; the redo counts
+ * when it ran as many processes as the pass and none failed (the pass's are then `replaced`), else
+ * the pass counts and the redo's processes are `replaced` (a failed or cut redo never mixes the two
+ * passes in one group cell). Whether the redo counts.
  */
 export const settleRedo = (pass: readonly ProcRecord[], redo: readonly ProcRecord[]): boolean => {
   const counts = redo.length === pass.length && redo.every(({ error }) => error === undefined);
@@ -640,19 +645,19 @@ export const settleRedo = (pass: readonly ProcRecord[], redo: readonly ProcRecor
 };
 
 /**
- * A process's samples into a cell's round: appended, or for a redo that counts, in place of the
- * round's (the originals kept in `replaced`).
+ * A process's samples into a result cell's round: appended, or for a redo that counts, in place of
+ * the round's (the originals kept in `replaced`).
  */
 export const addSamples = (
-  cell: Cell,
+  resultCell: ResultCell,
   round: number,
   samples: readonly number[],
   redo: boolean,
 ): void => {
   if (redo) {
-    (cell.replaced ??= {})[round] = cell.rounds[round] ?? [];
-    cell.rounds[round] = [...samples];
-  } else (cell.rounds[round] ??= []).push(...samples);
+    (resultCell.replaced ??= {})[round] = resultCell.rounds[round] ?? [];
+    resultCell.rounds[round] = [...samples];
+  } else (resultCell.rounds[round] ??= []).push(...samples);
 };
 
 /**
@@ -670,10 +675,10 @@ export const spareS = ({
 }: Record<"elapsedS" | "roundS" | "extraS" | "needS" | "budgetS", number>): number =>
   budgetS - elapsedS - Math.max(0, needS - (roundS - extraS));
 
-/** Whether a redo of a cell that took `cellS` fits the budget (`spareS`). */
+/** Whether a redo of a cell that took `passS` fits the budget (`spareS`). */
 export const redoFits = (
-  input: Record<"elapsedS" | "cellS" | "roundS" | "extraS" | "needS" | "budgetS", number>,
-): boolean => input.cellS <= spareS(input);
+  input: Record<"elapsedS" | "passS" | "roundS" | "extraS" | "needS" | "budgetS", number>,
+): boolean => input.passS <= spareS(input);
 
 /**
  * A wait for quiet that `leftS` of the budget allows: at most `busyS` (IDLE_WAIT_S; a gate: what is
@@ -688,12 +693,13 @@ export const waitLimit = (leftS: number, busyS = IDLE_WAIT_S): { maxS: number; s
 
 /**
  * The busy stop on gates (config.ts IDLE_WAIT_S): the seconds a timed run's gates waited since its
- * last clean timed cell (`after`: `leftOut` false resets them; a cell left out or without an entry
- * keeps them). `limit` caps a gate at what is left of IDLE_WAIT_S (`waitLimit`), so the one that
- * runs out there stops the run "busy" once they waited IDLE_WAIT_S in all; `add` counts a gate's
- * seconds and gives the sum. A steady load just over `cleanMax` lets 3 quiet windows through now
- * and then, so every gate passes in the end while nearly every cell stays unclean and the busy
- * window fills slowly (2 CPUs, 0.3 cores: about once per 22 s, two long gates per cell).
+ * last clean timed group cell (`after`: `leftOut` false resets them; a group cell left out or
+ * without an entry keeps them). `limit` caps a gate at what is left of IDLE_WAIT_S (`waitLimit`),
+ * so the one that runs out there stops the run "busy" once they waited IDLE_WAIT_S in all; `add`
+ * counts a gate's seconds and gives the sum. A steady load just over `cleanMax` lets 3 quiet
+ * windows through now and then, so every gate passes in the end while nearly every group cell stays
+ * unclean and the busy window fills slowly (2 CPUs, 0.3 cores: about once per 22 s, two long gates
+ * per group cell).
  */
 export const gateTally = (): {
   limit: (leftS: number) => { maxS: number; stop: Stop };
@@ -712,12 +718,12 @@ export const gateTally = (): {
 };
 
 /**
- * How a round's next cell runs: "gated" (a timed run: the gate and the redo after its pass, then
- * the busy stop), "ungated" (a smoke run, or the rest of a `rushed` round: a gate out of the
+ * How a round's next group cell runs: "gated" (a timed run: the gate and the redo after its pass,
+ * then the busy stop), "ungated" (a smoke run, or the rest of a `rushed` round: a gate out of the
  * budget's time), or "over": a rushed round's rest reached config.ts RUSH_GRACE_S past the budget,
- * and the round is cut ("budget") before the cell, so the hard timeout never cuts it.
+ * and the round is cut ("budget") before the group cell, so the hard timeout never cuts it.
  */
-export const cellMode = ({
+export const groupCellMode = ({
   gated,
   rushed,
   elapsedS,
@@ -734,28 +740,29 @@ export const cellMode = ({
 };
 
 /**
- * Leaves `rounds` rounds in every cell of `results`: a round a stop cut (rounds are counted only
- * once finished) is left out, its replaced samples too.
+ * Leaves `rounds` rounds in every result cell of `results`: a round a stop cut (rounds are counted
+ * only once finished) is left out, its replaced samples too.
  */
 export const truncateRounds = (results: RunRecord["results"], rounds: number): void => {
-  const cells = Object.values(results).flatMap((byCase) =>
+  const resultCells = Object.values(results).flatMap((byCase) =>
     Object.values(byCase).flatMap(({ columns }) => Object.values(columns)),
   );
-  for (const cell of cells) {
-    if (cell === null) continue;
-    if (cell.rounds.length > rounds) cell.rounds.length = rounds;
-    if (cell.replaced !== undefined)
-      cell.replaced = Object.fromEntries(
-        Object.entries(cell.replaced).filter(([round]) => Number(round) < rounds),
+  for (const resultCell of resultCells) {
+    if (resultCell === null) continue;
+    if (resultCell.rounds.length > rounds) resultCell.rounds.length = rounds;
+    if (resultCell.replaced !== undefined)
+      resultCell.replaced = Object.fromEntries(
+        Object.entries(resultCell.replaced).filter(([round]) => Number(round) < rounds),
       );
   }
 };
 
 /**
- * A timed run's judged arms (but `dropped` ones) that end with too few clean rounds for `*`, each
- * with why, as its report shows them (report.ts `noStarText`; a round a stop cut left out first, as
- * `finish` does): an error of that arm each. None in a run of fewer than 6 rounds: its stop's own
- * error says so for every arm (`shortStopText`, `stopLine`'s refusal; --rounds is at least 6).
+ * A timed run's judged engines (but `dropped` ones) that end with too few clean rounds for `*`,
+ * each with why, as its report shows them (report.ts `noStarText`; a round a stop cut left out
+ * first, as `finish` does): an error of that engine each. None in a run of fewer than 6 rounds: its
+ * stop's own error says so for every engine (`shortStopText`, `stopLine`'s refusal; --rounds is at
+ * least 6).
  */
 export const starless = (
   record: RunRecord,
@@ -784,9 +791,9 @@ export const starless = (
 };
 
 /**
- * A run's problems at its end, each with its arm: an arm whose checks failed (but `dropped` ones,
- * reported when dropped), and in timed runs (`gated`) the arms with too few clean rounds for `*`
- * (`starless`).
+ * A run's problems at its end, each with its engine: an engine whose checks failed (but `dropped`
+ * ones, reported when dropped), and in timed runs (`gated`) the engines with too few clean rounds
+ * for `*` (`starless`).
  */
 export const endProblems = (
   record: RunRecord,
@@ -818,7 +825,7 @@ const perfCheck = (perf: string, args: string[]): string => {
 
 interface BundleInput {
   options: RunOptions;
-  loaded: Map<string, Loaded>;
+  loadedByColumn: Map<string, LoadedVariant>;
   groups: string[];
   groupCases: (group: string) => string[];
   naCases: (column: string, group: string) => string[];
@@ -830,7 +837,7 @@ interface BundleInput {
 const buildBundles = async (
   input: BundleInput,
 ): Promise<Map<string, { file: string; js: string }>> => {
-  const { options, loaded, groups, groupCases, naCases, record, log } = input;
+  const { options, loadedByColumn, groups, groupCases, naCases, record, log } = input;
   const { columns } = options;
   mkdirSync(SCRATCH, { recursive: true });
   const scratch = mkdtempSync(`${SCRATCH}/run-`);
@@ -853,7 +860,7 @@ const buildBundles = async (
           options.suite,
           options.prelude,
           options.sources[column].variant,
-          loaded.get(column)!,
+          loadedByColumn.get(column)!,
           group,
           options.cases,
           na,
@@ -889,7 +896,7 @@ const buildBundles = async (
 const checkEngines = async (
   names: string[],
   record: RunRecord,
-  browsers: Map<string, Timed>,
+  browsers: Map<string, TimedBrowser>,
   {
     problem,
     log,
@@ -950,10 +957,10 @@ const writeRecord = async (record: RunRecord, out: string, final: boolean): Prom
 };
 
 /**
- * After a round, one line each with the arm it belongs to (none: the run's own): its hosts that
- * ran SCHED_IDLE; the run's own processes that are SCHED_IDLE; per page arm, its processes that are
- * SCHED_IDLE or outside the run's scope; and per Firefox or WebKit arm, its pages whose threads ran
- * SCHED_IDLE or at nice > 0.
+ * After a round, one line each with the engine it belongs to (none: the run's own): its hosts that
+ * ran SCHED_IDLE; the run's own processes that are SCHED_IDLE; per page engine, its processes that
+ * are SCHED_IDLE or outside the run's scope; and per Firefox or WebKit engine, its pages whose
+ * threads ran SCHED_IDLE or at nice > 0.
  */
 export const schedProblems = (
   round: number,
@@ -971,19 +978,19 @@ export const schedProblems = (
   const lines: { text: string; engine?: string }[] = [];
   if (idleHosts > 0)
     lines.push({ text: `${at}: ${idleHosts} of ${hosts.length} hosts ran SCHED_IDLE` });
-  const arms = Object.entries(sched.arms);
-  const ownIdle = arms.reduce((left, [, arm]) => left - arm.idle, sched.idle);
+  const engines = Object.entries(sched.byEngine);
+  const ownIdle = engines.reduce((left, [, engineSched]) => left - engineSched.idle, sched.idle);
   if (ownIdle > 0)
     lines.push({ text: `${at}: ${ownIdle} run processes SCHED_IDLE: ${sched.summary}` });
-  for (const [engine, arm] of arms) {
-    if (arm.idle > 0)
+  for (const [engine, engineSched] of engines) {
+    if (engineSched.idle > 0)
       lines.push({
-        text: `${at}: ${engine}: ${arm.idle} processes SCHED_IDLE: ${arm.summary}`,
+        text: `${at}: ${engine}: ${engineSched.idle} processes SCHED_IDLE: ${engineSched.summary}`,
         engine,
       });
-    if (arm.outsideScope > 0)
+    if (engineSched.outsideScope > 0)
       lines.push({
-        text: `${at}: ${engine}: ${arm.outsideScope} processes outside the run's scope: ${arm.summary}`,
+        text: `${at}: ${engine}: ${engineSched.outsideScope} processes outside the run's scope: ${engineSched.summary}`,
         engine,
       });
   }
@@ -999,7 +1006,7 @@ export const schedProblems = (
 };
 
 /** A check's gate facts for the record's `gate` text. */
-const gateLine = (engine: string, { suite: versionCheck, gate, timed }: Check): string =>
+const gateLine = (engine: string, { suite: versionCheck, gate, timed }: EngineCheck): string =>
   `${engine}: gate ${versionCheck?.tier?.loopMs}/${versionCheck?.tier?.callsMs} ms, cap ${versionCheck?.caps?.active ?? "-"}${gate === undefined ? "" : `, timed gate ${gate.loopMs}/${gate.callsMs} ms`}${timed === undefined ? "" : `, ${pageText(timed)}`}`;
 
 /**
@@ -1044,7 +1051,10 @@ const idleAtStart = async (
 };
 
 /** The groups and cases `cases` selects, and what each column cannot run. */
-const selection = ({ suite, cases, selected }: RunOptions, loaded: Map<string, Loaded>) => {
+const selection = (
+  { suite, cases, selected }: RunOptions,
+  loadedByColumn: Map<string, LoadedVariant>,
+) => {
   const filter = new RegExp(cases, "u");
   const groups = Object.keys(selected);
   const groupCases = (group: string) => selected[group];
@@ -1052,11 +1062,11 @@ const selection = ({ suite, cases, selected }: RunOptions, loaded: Map<string, L
     filter,
     groups,
     groupOf: new Map(
-      groups.flatMap((group) => suite.groups[group].map((kase) => [kase, group] as const)),
+      groups.flatMap((group) => suite.groups[group].map((caseName) => [caseName, group] as const)),
     ),
     groupCases,
     naCases: (column: string, group: string): string[] =>
-      groupCases(group).filter((kase) => loaded.get(column)!.na.has(kase)),
+      groupCases(group).filter((caseName) => loadedByColumn.get(column)!.na.has(caseName)),
   };
 };
 
@@ -1521,7 +1531,7 @@ export const run = async (options: RunOptions): Promise<number> => {
     else if (line.text !== "") log(line.text);
   };
 
-  const browsers = new Map<string, Timed>();
+  const browsers = new Map<string, TimedBrowser>();
   const sampler = new Sampler(busyMax);
   const write = (final: boolean): Promise<void> => {
     record.seconds = elapsedS();
@@ -1611,13 +1621,23 @@ export const run = async (options: RunOptions): Promise<number> => {
     if (early !== undefined) return early;
 
     // ── Columns, groups, bundles ──
-    const loaded = new Map<string, Loaded>();
+    const loadedByColumn = new Map<string, LoadedVariant>();
     for (const column of columns)
-      loaded.set(column, await suite.load(options.sources[column].variant));
-    record.metas = Object.fromEntries(columns.map((column) => [column, loaded.get(column)!.meta]));
-    const { filter, groups, groupOf, groupCases, naCases } = selection(options, loaded);
+      loadedByColumn.set(column, await suite.load(options.sources[column].variant));
+    record.metas = Object.fromEntries(
+      columns.map((column) => [column, loadedByColumn.get(column)!.meta]),
+    );
+    const { filter, groups, groupOf, groupCases, naCases } = selection(options, loadedByColumn);
 
-    const files = await buildBundles({ options, loaded, groups, groupCases, naCases, record, log });
+    const files = await buildBundles({
+      options,
+      loadedByColumn,
+      groups,
+      groupCases,
+      naCases,
+      record,
+      log,
+    });
 
     // ── --perf ──
     const perfed = perfRun(options, record, log);
@@ -1647,28 +1667,28 @@ export const run = async (options: RunOptions): Promise<number> => {
       redo: boolean,
     ): void => {
       const byCase = (record.results[engine] ??= {});
-      for (const [kase, ops, samples] of rows) {
-        const group = groupOf.get(kase);
+      for (const [caseName, ops, samples] of rows) {
+        const group = groupOf.get(caseName);
         if (group === undefined) {
-          problem(`${engine} ${column}: unknown case ${kase}`, engine);
+          problem(`${engine} ${column}: unknown case ${caseName}`, engine);
           continue;
         }
-        if (!filter.test(kase)) continue;
-        const entry = (byCase[kase] ??= { suite: group, columns: {} });
+        if (!filter.test(caseName)) continue;
+        const entry = (byCase[caseName] ??= { suite: group, columns: {} });
         if (samples === null) {
           entry.columns[column] = null;
           continue;
         }
         if (entry.columns[column] === null) continue;
-        const cell = (entry.columns[column] ??= { ops, rounds: [] });
-        if (cell.ops !== ops)
-          problem(`${engine} ${column} ${kase}: ops ${ops}, earlier ${cell.ops}`, engine);
-        addSamples(cell, round, samples, redo);
+        const resultCell = (entry.columns[column] ??= { ops, rounds: [] });
+        if (resultCell.ops !== ops)
+          problem(`${engine} ${column} ${caseName}: ops ${ops}, earlier ${resultCell.ops}`, engine);
+        addSamples(resultCell, round, samples, redo);
       }
     };
     /** "engine column group" that timed out once: not run again. */
     const hung = new Set<string>();
-    /** Page arms whose browser disconnected: no more pages, one problem line. */
+    /** Page engines whose browser disconnected: no more pages, one problem line. */
     const dropped = new Set<string>();
     const drop = async (engine: string, where: string): Promise<void> => {
       dropped.add(engine);
@@ -1721,7 +1741,7 @@ export const run = async (options: RunOptions): Promise<number> => {
         engineNa(ENGINES[engine], suite.heapGroups, group)
           ? groupCases(group)
           : naCases(column, group)
-      ).map((kase): Row => [kase, 0, null]);
+      ).map((caseName): Row => [caseName, 0, null]);
       if (hung.has(key) || na.length === groupCases(group).length) {
         add(na);
         return;
@@ -1790,8 +1810,8 @@ export const run = async (options: RunOptions): Promise<number> => {
      * before anything else runs, at most what is left of the gates' IDLE_WAIT_S (`gates`) and what
      * the budget leaves after the round's planned rest (`need`: this round's and the later ones' up
      * to the run's next stopping count, `reserveOf`); the log's text, and the cap that ended the
-     * wait when it ran out (`CellSteps`; "busy" records the gates' sum, `gatesSinceCleanS`). A wait
-     * the budget capped that ran out is `capped`: out of the per-round mean (`roundLength`).
+     * wait when it ran out (`GroupCellSteps`; "busy" records the gates' sum, `gatesSinceCleanS`). A
+     * wait the budget capped that ran out is `capped`: out of the per-round mean (`roundLength`).
      */
     const gateAfter = async (
       ran: readonly ProcRecord[],
@@ -1825,10 +1845,10 @@ export const run = async (options: RunOptions): Promise<number> => {
       };
     };
     /**
-     * A cell's redo: every column again in the pass's order, its rows counted once it settles
+     * A group cell's redo: every column again in the pass's order, its rows counted once it settles
      * (settleRedo); its processes.
      */
-    const redoCell = async ({
+    const redoGroupCell = async ({
       round,
       engine,
       group,
@@ -1864,14 +1884,14 @@ export const run = async (options: RunOptions): Promise<number> => {
       return redone;
     };
     /**
-     * One (round, engine, group) cell (`cellMode`): every column in the round's order; in timed
-     * runs, unless the round is `rushed` (a gate the budget capped ran out), the gate and the redo
-     * (`afterPass`; `last`: the round's last cell), then the busy stop (`busyWindow`). The stop
-     * when the gates ran out at IDLE_WAIT_S (`gates`), the busy stop fired or a rushed round
-     * reached the budget, and whether it cuts the round; or that the rest of the round runs without
-     * gates or redos.
+     * One (round, engine, group) group cell (`groupCellMode`): every column in the round's order;
+     * in timed runs, unless the round is `rushed` (a gate the budget capped ran out), the gate and
+     * the redo (`afterPass`; `last`: the round's last group cell), then the busy stop
+     * (`busyWindow`). The stop when the gates ran out at IDLE_WAIT_S (`gates`), the busy stop fired
+     * or a rushed round reached the budget, and whether it cuts the round; or that the rest of the
+     * round runs without gates or redos.
      */
-    const runCell = async ({
+    const runGroupCell = async ({
       round,
       engine,
       group,
@@ -1889,9 +1909,9 @@ export const run = async (options: RunOptions): Promise<number> => {
       need: number;
       roundStart: number;
       tally: RoundTally;
-    }): Promise<CellEnd | undefined> => {
+    }): Promise<GroupCellEnd | undefined> => {
       const where = `round ${round + 1}: ${engine} ${group}`;
-      const mode = cellMode({ gated, rushed, elapsedS: elapsedS(), budgetS });
+      const mode = groupCellMode({ gated, rushed, elapsedS: elapsedS(), budgetS });
       if (mode === "over") {
         log(
           `${where}: a round finished without gates ran ${RUSH_GRACE_S} s past the budget's ${budgetS} s: stopping (budget)`,
@@ -1923,14 +1943,14 @@ export const run = async (options: RunOptions): Promise<number> => {
           fits: () =>
             redoFits({
               elapsedS: elapsedS(),
-              cellS: passS,
+              passS,
               roundS: (Date.now() - roundStart) / 1000,
               extraS: tally.gateS + tally.redoS,
               needS: need,
               budgetS,
             }),
           redo: async () => {
-            const redone = await redoCell({ round, engine, group, inOrder, ran, tally });
+            const redone = await redoGroupCell({ round, engine, group, inOrder, ran, tally });
             return interrupted() || dropped.has(engine) ? undefined : redone;
           },
           log,
@@ -1938,7 +1958,7 @@ export const run = async (options: RunOptions): Promise<number> => {
       );
       if (interrupted() || dropped.has(engine)) return undefined;
       if (ended !== undefined && "stop" in ended) return ended;
-      const done = afterCell(gates, recent, procs.slice(from), { cleanMax, heap });
+      const done = afterGroupCell(gates, recent, procs.slice(from), { cleanMax, heap });
       ({ recent } = done);
       if (!done.stop) return ended;
       log(
@@ -1984,17 +2004,18 @@ export const run = async (options: RunOptions): Promise<number> => {
       return { before, waitedS: quiet.waitedS };
     };
     /**
-     * Whether nothing of a round follows a cell: the last group of the last engine still in the
-     * run.
+     * Whether nothing of a round follows a group cell: the last group of the last engine still in
+     * the run.
      */
-    const lastCell = (at: number, group: string): boolean =>
+    const lastGroupCell = (at: number, group: string): boolean =>
       group === groups.at(-1) && engines.slice(at + 1).every((later) => dropped.has(later));
     /**
-     * A round's cells in order (`runCell`): each one's "engine group" -> clean (`cellClean`),
-     * whether a gate ran out of the budget's time (the rest ran without gates or redos), and the
-     * stop its last cell gave; the stop alone (`cut`) when a cell cut the round.
+     * A round's group cells in order (`runGroupCell`): each one's "engine group" -> clean
+     * (`groupCellClean`), whether a gate ran out of the budget's time (the rest ran without gates
+     * or redos), and the stop its last group cell gave; the stop alone (`cut`) when a group cell
+     * cut the round.
      */
-    const runCells = async (
+    const runGroupCells = async (
       round: number,
       { need, roundStart, spent }: { need: number; roundStart: number; spent: RoundTally },
     ): Promise<{ ran: Map<string, boolean>; rushed: boolean; ended?: Stop } | { cut: Stop }> => {
@@ -2004,8 +2025,8 @@ export const run = async (options: RunOptions): Promise<number> => {
       for (const [at, engine] of engines.entries())
         for (const group of groups) {
           const from = procs.length;
-          const last = lastCell(at, group);
-          const stopped = await runCell({
+          const last = lastGroupCell(at, group);
+          const stopped = await runGroupCell({
             round,
             engine,
             group,
@@ -2018,17 +2039,17 @@ export const run = async (options: RunOptions): Promise<number> => {
           if (stopped !== undefined && "rush" in stopped) rushed = true;
           else if (stopped?.cut) return { cut: stopped.stop };
           else ended = stopped?.stop;
-          const clean = cellClean(procs.slice(from), heapGroups.has(group), cleanMax);
+          const clean = groupCellClean(procs.slice(from), heapGroups.has(group), cleanMax);
           if (clean !== undefined) ran.set(`${engine} ${group}`, clean);
         }
       return { ran, rushed, ...(ended !== undefined && { ended }) };
     };
     /**
-     * One round after `beginRound`: every engine, group and column (`runCells`: cells gated and
-     * redone after unclean passes, until a gate runs out of the budget's time), then its walls,
-     * load, energy, scheduling and machine state into the record; its time outside the plan (gates
-     * and redos) and the stop when its last cell stopped the run; the stop alone when a cell cut it
-     * (the round not counted); undefined when a signal cut it.
+     * One round after `beginRound`: every engine, group and column (`runGroupCells`: group cells
+     * gated and redone after unclean passes, until a gate runs out of the budget's time), then its
+     * walls, load, energy, scheduling and machine state into the record; its time outside the plan
+     * (gates and redos) and the stop when its last group cell stopped the run; the stop alone when
+     * a group cell cut it (the round not counted); undefined when a signal cut it.
      */
     const runRound = async (
       round: number,
@@ -2049,13 +2070,13 @@ export const run = async (options: RunOptions): Promise<number> => {
         cappedS: 0,
       };
       roundWall = [];
-      const cells = await runCells(round, { need, roundStart, spent });
-      if ("cut" in cells) {
+      const roundResult = await runGroupCells(round, { need, roundStart, spent });
+      if ("cut" in roundResult) {
         await energy?.();
         log(`round ${round + 1} cut: its samples are left out`);
-        return { stop: cells.cut };
+        return { stop: roundResult.cut };
       }
-      const { ran, rushed, ended } = cells;
+      const { ran, rushed, ended } = roundResult;
       // An interrupted round is not one: the signal's finish writes the record
       if (interrupted()) return undefined;
       const roundS = (Date.now() - roundStart) / 1000;

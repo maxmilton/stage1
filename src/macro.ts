@@ -13,24 +13,6 @@ import {
 } from "./macro/structure.ts";
 import type { InferRefs, RefKeys, Refs } from "./types.ts";
 
-/**
- * Valid ref name; lowercase because browsers normalise element attribute names
- * when rendering HTML, so a non-lowercase name would not survive a round trip.
- */
-const REF_NAME_RE = /^[a-z][a-z0-9_-]*$/u;
-
-/** Elements whose text content must be preserved verbatim. */
-const VERBATIM_TAGS: ReadonlySet<string> = new Set(["pre", "code", "textarea", "script", "style"]);
-
-/** Subset of `VERBATIM_TAGS` whose text must never be read as a ref. */
-const RAW_TAGS: ReadonlySet<string> = new Set(["script", "style"]);
-
-// End tags with no element open, which HTMLRewriter drops but the parser turns
-// into elements; also matches at the end of a run of text, where a comment or
-// tag ends with the ">"
-const P_END = /<\/p(?![^\s/>])/giu;
-const BR_END = /<\/br(?![^\s/>])/giu;
-
 // Named to match: keepSpaces, keepEndTags
 // oxlint-disable-next-line oxclippy/struct-field-names
 export interface CompileOptions {
@@ -52,7 +34,7 @@ export interface CompileOptions {
 
 export interface CompileResult<R> {
   html: string;
-  /** Array of ref key names. */
+  /** Ref keys in template order. */
   k: readonly string[];
   /**
    * Array of distances from previous ref node or template root, for the legacy
@@ -60,13 +42,31 @@ export interface CompileResult<R> {
    * build differently.
    */
   d: readonly number[] & InferRefs<R>;
-  /** Ref count then steps from previous ref node or template root, see `collect()`. */
+  /** Encoded ref walk: ref count then traversal steps, see `collect()`. */
   p: string & InferRefs<R>;
-  /** Object mapping ref key names to their indices in the `k` array. */
+  /** Maps ref keys to their numeric indices in template order. */
   ref: RefKeys<R>;
   /** Whether the template was successfully compiled without any errors. */
   success: boolean;
 }
+
+/**
+ * Valid ref name; lowercase because browsers normalise element attribute names
+ * when rendering HTML, so a non-lowercase name would not survive a round trip.
+ */
+const REF_NAME_RE = /^[a-z][a-z0-9_-]*$/u;
+
+/** Elements whose text content must be preserved verbatim. */
+const VERBATIM_TAGS: ReadonlySet<string> = new Set(["pre", "code", "textarea", "script", "style"]);
+
+/** Subset of `VERBATIM_TAGS` whose text must never be read as a ref. */
+const RAW_TAGS: ReadonlySet<string> = new Set(["script", "style"]);
+
+// End tags with no element open, which HTMLRewriter drops but the parser turns
+// into elements; also matches at the end of a run of text, where a comment or
+// tag ends with the ">"
+const P_END = /<\/p(?![^\s/>])/giu;
+const BR_END = /<\/br(?![^\s/>])/giu;
 
 /**
  * Bun macro to compile a template string at build-time into a format that can

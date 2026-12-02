@@ -5,7 +5,7 @@
 // picks its names from the characters of all the code it bundles, dead code too.
 //
 // Sections: `report`, which every check reports through, and `valueName`; checkers each tier calls
-// with what is private to it (`checkReturn`, `checkCycle`, `checkNaN`), and the events' (`checkClick`);
+// with what is private to it (`checkCleanupResult`, `checkCycle`, `checkNaN`), and the events' (`checkClick`);
 // the row seam, the full core's warning about what a list's create or update makes (`watchRows`,
 // `checkRow`, `unwatched`); the list guard (`checkItems`, `recheckItems`).
 // `v` is the full core's field name, generics are named as in ./reconcile.ts, and the row seam keeps
@@ -43,12 +43,12 @@ export const valueName = (value: unknown): string => {
 // ── Checkers ─────────────────────────────────────────────────────────────────
 
 /**
- * Full core (`start`, `run`): throws if a runner's fn (an effect's or scope's) returned neither a
- * function, its cleanup, nor undefined; clears that value first.
+ * Full core (`startNode`, `run`): throws if an effect's or scope's body returned neither
+ * a function, its cleanup, nor undefined; clears that value first.
  */
-export const checkReturn = (runner: { v: unknown }): void => {
-  if (runner.v !== undefined && typeof runner.v !== "function") {
-    runner.v = undefined;
+export const checkCleanupResult = (node: { v: unknown }): void => {
+  if (node.v !== undefined && typeof node.v !== "function") {
+    node.v = undefined;
     report("critical", "an effect or scope returned neither a function nor undefined");
   }
 };
@@ -63,7 +63,7 @@ export const checkCycle = (count: number, message: string): void => {
 };
 
 /** The effects whose run is a task's: `abortable` may give those a promise. */
-export const taskRuns = /* @__PURE__ */ new WeakSet<object>();
+export const taskRunners = /* @__PURE__ */ new WeakSet<object>();
 
 /** Signals `checkNaN` has warned about. */
 const warned = /* @__PURE__ */ new WeakSet<object>();
@@ -119,7 +119,7 @@ export const checkClick = (event: Event, node: Node): void => {
 // ── Row seam ─────────────────────────────────────────────────────────────────
 // The full core (./signal.ts) warns about what a list's create or update makes outside a scope of
 // the row's own: the list's wiring owns it, not the row. The list (./reconcile.ts) wraps its create
-// and update with `watchRows`, which sets `watched` around each call, and the core's `create` calls
+// and update with `watchRows`, which sets `watched` around each call, and the core's `createNode` calls
 // `checkRow` for each node it makes; the core's `within` runs its fn `unwatched`. Lite cores never
 // call `checkRow`.
 
@@ -139,14 +139,14 @@ let watched: RowWatch | undefined;
 
 /** Runs `fn`, a create or (`update`) an update of the list `state` belongs to, as `watched`. */
 const watch = <R>(state: RowWatch, update: boolean, fn: () => R): R => {
-  const prev = watched;
+  const prevWatch = watched;
   state.owner = state;
   state.update = update;
   watched = state;
   try {
     return fn();
   } finally {
-    watched = prev;
+    watched = prevWatch;
   }
 };
 
@@ -157,15 +157,15 @@ const watch = <R>(state: RowWatch, update: boolean, fn: () => R): R => {
  */
 export const watchRows = <T, N>(
   create: (item: T) => N,
-  update: (node: N, item: T) => void,
-  drop: unknown,
-): [(item: T) => N, (node: N, item: T) => void] => {
+  update: (row: N, item: T) => void,
+  drop: ((row: N) => void) | undefined,
+): [(item: T) => N, (row: N, item: T) => void] => {
   const state: RowWatch = { owner: undefined, update: false, warned: drop ? 1 : 0 };
   return [
     (item) => watch(state, false, () => create(item)),
-    (node, item) => {
+    (row, item) => {
       watch(state, true, () => {
-        update(node, item);
+        update(row, item);
       });
     },
   ];
@@ -176,18 +176,18 @@ export const watchRows = <T, N>(
  * chose, so the row checks skip it.
  */
 export const unwatched = <R>(fn: () => R): R => {
-  const prev = watched;
+  const prevWatch = watched;
   watched = undefined;
   try {
     return fn();
   } finally {
-    watched = prev;
+    watched = prevWatch;
   }
 };
 
 /**
- * Full core (`create`): for a node made under `owner` while a list call runs, warns once per list
- * when its create makes it `unscoped` (an effect, sub, computed, or cleanup straight under a
+ * Full core (`createNode`): for a node made under `owner` while a list call runs, warns once per
+ * list when its create makes it `unscoped` (an effect, sub, computed, or cleanup straight under a
  * re-running wiring, not in a scope of the row's own), and once per list when its update makes
  * anything straight under whatever runs it (never the row's).
  */
@@ -251,42 +251,42 @@ const checkCopy = (
 };
 
 /**
- * Before a reconcile: throws if `data`, the array the list holds, changed; then copies `next`.
- * Returns the copy of `data`, for `recheckItems`.
+ * Before a reconcile: throws if `items`, the array the list holds, changed; then copies `next`.
+ * Returns the copy of `items`, for `recheckItems`.
  */
 export const checkItems = (
   list: object,
-  data: readonly unknown[],
+  items: readonly unknown[],
   next: readonly unknown[],
 ): readonly unknown[] => {
   // None on a list's first call (it holds its own empty array)
-  const old = copies.get(list) ?? [];
-  checkCopy(data, old);
+  const prevCopy = copies.get(list) ?? [];
+  checkCopy(items, prevCopy);
   copies.set(list, [...next]);
-  return old;
+  return prevCopy;
 };
 
 /**
- * After the reconcile threw `cause`: puts back `old`, the copy of `data` (which the list still
- * holds), then throws the guard's error if either array changed during the reconcile.
+ * After the reconcile threw `cause`: puts back `prevCopy`, the copy of `items` (which the list
+ * still holds), then throws the guard's error if either array changed during the reconcile.
  */
 export const recheckItems = (
   list: object,
-  data: readonly unknown[],
+  items: readonly unknown[],
   next: readonly unknown[],
-  old: readonly unknown[],
+  prevCopy: readonly unknown[],
   cause: unknown,
 ): void => {
   // oxlint-disable-next-line typescript/no-non-null-assertion -- checkItems sets it before each reconcile
   const copy = copies.get(list)!;
-  copies.set(list, old);
+  copies.set(list, prevCopy);
   checkCopy(next, copy, { cause });
-  checkCopy(data, old, { cause });
+  checkCopy(items, prevCopy, { cause });
 };
 
 /** Development checks common to the full and lite keyed lists. */
 export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
-  let data: readonly T[] = [];
+  let items: readonly T[] = [];
   let busy = false;
   // oxlint-disable-next-line oxclippy/let-and-return -- the array guard keys its state by apply
   const apply = (next: readonly T[]): void => {
@@ -298,13 +298,13 @@ export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
     }
     // After the busy check: a call made during a reconcile must not check or replace the guard's
     // copy, which is of `next` until the reconcile ends
-    const old = checkItems(apply, data, next);
+    const prevCopy = checkItems(apply, items, next);
     busy = true;
     try {
       run(next);
     } catch (error) {
       // The guard's error instead if an items array changed during the reconcile
-      recheckItems(apply, data, next, old, error);
+      recheckItems(apply, items, next, prevCopy, error);
       report(
         "critical",
         "a list's create, update, or drop threw; its rows no longer match its items",
@@ -313,7 +313,7 @@ export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
     } finally {
       busy = false;
     }
-    data = next;
+    items = next;
   };
   return apply;
 };

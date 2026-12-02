@@ -9,18 +9,17 @@
 // oxlint-disable id-length no-multi-assign node/no-process-env typescript/non-nullable-type-assertion-style
 // oxlint-disable typescript/method-signature-style
 
-import { batch, set, type Signal } from "../signal.ts";
+import { batch, type ReadonlySignal, set, type Signal } from "../signal.ts";
 // After the core, so a bundle orders the two as the tier's index does (test/unit/dist.test.ts)
 // oxfmt-ignore
-import { checkResult, Stage } from "../../composables/transaction-stage.ts";
+import { checkSyncResult, type Sync, TransactionStage } from "../../composables/transaction-stage.ts";
 
-/** `R`, or `never` for a promise: a transaction's callback must return synchronously. */
-export type Sync<R> = R extends PromiseLike<unknown> ? never : R;
+export type { Sync } from "../../composables/transaction-stage.ts";
 
 /** A transaction's handle: stages writes and reads them back. */
 export interface Transaction {
-  /** The value staged for `signal` here or in an enclosing savepoint's transaction, else `.v`. */
-  get<T>(signal: Signal<T>): T;
+  /** The value staged for `source` here or in an enclosing savepoint's transaction, else `.v`. */
+  get<T>(source: ReadonlySignal<T>): T;
   /** Stages `value` for `signal`, replacing a value staged for it before. */
   set<T>(signal: Signal<T>, value: NoInfer<T>): void;
   /**
@@ -35,24 +34,25 @@ export interface Transaction {
  * discarded if it throws; returns what `fn` returns.
  */
 export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
-  const k: Signal<unknown>[] = [];
-  const t = new Stage(k, []);
+  const k: ReadonlySignal<unknown>[] = [];
+  const tx = new TransactionStage(k, []);
   let v: unknown[];
-  let r: R;
+  let result: R;
   try {
-    r = fn(t as never);
-    if (process.env.NODE_ENV !== "production") checkResult(r);
+    result = fn(tx as unknown as Transaction);
+    if (process.env.NODE_ENV !== "production") checkSyncResult(result);
   } finally {
     // A returned savepoint may have replaced the values array: read it from the handle
-    v = t.v as unknown[];
-    t.k = t.v = undefined;
+    v = tx.v as unknown[];
+    tx.k = tx.v = undefined;
   }
-  if (k.length === 1) set(k[0], v[0]);
+  // Only tx.set adds keys, paired with values of their own type; erase that type for publication.
+  if (k.length === 1) set(k[0] as Signal<unknown>, v[0]);
   // oxlint-disable-next-line unicorn/explicit-length-check
   else if (k.length) {
     batch(() => {
-      for (let i = 0; i < k.length; i++) set(k[i], v[i]);
+      for (let i = 0; i < k.length; i++) set(k[i] as Signal<unknown>, v[i]);
     });
   }
-  return r;
+  return result;
 };

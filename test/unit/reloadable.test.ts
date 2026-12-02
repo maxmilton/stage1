@@ -70,6 +70,7 @@ describe("reloadable", () => {
 
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<Reloadable<"a">>().toExtend<Reloadable<string>>();
     expectTypeOf(() => reloadable(() => 1)).returns.toEqualTypeOf<Reloadable<number>>();
     expectTypeOf(() => task(reloadable(() => Promise.resolve(1)))).returns.toEqualTypeOf<
       Task<number>
@@ -155,7 +156,7 @@ describe("reloadable", () => {
     const fn = reloadable(() => (ready ? 1 : IDLE));
     let t!: Task<number>;
     const sc = scope(() => {
-      t = task(fn);
+      t = task<number>(fn);
     });
     ready = true;
     fn.reload();

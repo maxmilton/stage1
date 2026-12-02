@@ -24,16 +24,16 @@ export const h = <T extends Node = Element>(html: string): ChildNode & T => {
  * Collects node refs from a compiled template.
  *
  * @param root - Root node.
- * @param p - Ref count plus 48 as a character, then one character per step,
- *   48 plus: 0 root, 1 nextSibling, 2 firstChild, 3 parentNode, 4 lastChild, 5
- *   previousSibling; plus 8 to also save the node reached as the next ref.
+ * @param paths - Compiler-generated ref path encodings. Ref count plus 48 as a character,
+ *   then one character per step, 48 plus: 0 root, 1 nextSibling, 2 firstChild, 3 parentNode,
+ *   4 lastChild, 5 previousSibling; plus 8 to also save the node reached as the next ref.
  * @returns An array of ref nodes in template order.
  */
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R>>(
   root: Node,
-  p: string & InferRefs<R>,
+  paths: string & InferRefs<R>,
 ): FlatRefs<R> => {
-  const count = p.charCodeAt(0) - 48;
+  const count = paths.charCodeAt(0) - 48;
   const refs = new Array<Node>(count);
   let index = 1;
   let slot = 0;
@@ -45,7 +45,7 @@ export const collect = /*@__NOINLINE__*/ <R extends Refs<R>>(
   // Char codes over one-char strings, which compare far slower; the last step
   // saves the last ref
   while (slot < count) {
-    char = p.charCodeAt(index++);
+    char = paths.charCodeAt(index++);
     step = char & 7;
     // Codes 1 to 5 go from the most common step to the least; root (0) is
     // the fallback

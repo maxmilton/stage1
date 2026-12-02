@@ -6,12 +6,13 @@ import { describe, expect, test } from "bun:test";
 import { cacheFile, hashOf, traceOf, unknownIn } from "./checks.ts";
 import { CHECKS, GATE_MS } from "./config.ts";
 import {
-  armNotes,
   canonical,
   capsProblems,
-  type Check,
   DEFAULT_ENGINES,
   type Engine,
+  type EngineCheck,
+  type EngineCheckData,
+  engineNotes,
   ENGINES,
   flagProblems,
   gateProblems,
@@ -21,8 +22,7 @@ import {
   NO_THREADS,
   pageProblems,
   PROBE_FLAG,
-  type Raw,
-  type Tier,
+  type TierProbeResult,
   timedProblems,
   traceProblems,
   unflaggedNote,
@@ -205,15 +205,15 @@ describe("pageProblems", () => {
   });
 });
 
-describe("armNotes", () => {
+describe("engineNotes", () => {
   // Its check suite may never reach the gate page (no usable path, a failed launch)
   test("notes on every WebKit check, gated or not, that samples include setup garbage", () => {
     expect.assertions(1);
-    expect(armNotes(ENGINES["webkit"])).toContain(NO_GC_NOTE);
+    expect(engineNotes(ENGINES["webkit"])).toContain(NO_GC_NOTE);
   });
   test("adds no note to a Firefox check", () => {
     expect.assertions(1);
-    expect(armNotes(ENGINES["firefox"])).toEqual([]);
+    expect(engineNotes(ENGINES["firefox"])).toEqual([]);
   });
 });
 
@@ -448,7 +448,7 @@ describe("gateProblems", () => {
 });
 
 /** The Codex task's passing chrome version gate (2026-11-29), its timed browser judged against it. */
-const CODEX_CHROME: Check = {
+const CODEX_CHROME: EngineCheck = {
   label: ENGINES["chrome"].label,
   role: "judged",
   version: "Google Chrome for Testing 159.0.8154.6 headless shell (Playwright 1.65.1)",
@@ -541,7 +541,7 @@ describe("judge", () => {
 });
 
 /** chrome-maglev's passing Chrome 158 checks (the judge characterization) with `tier`'s times. */
-const maglevRaw = (tier: Tier, active = "maglev"): Raw => ({
+const maglevRaw = (tier: TierProbeResult, active = "maglev"): EngineCheckData => ({
   flags: MAGLEV_DUMPS,
   unknown: [PROBE_FLAG],
   tier: { ...tier, wrapMs: 35.8, efficiency: false },
@@ -550,7 +550,9 @@ const maglevRaw = (tier: Tier, active = "maglev"): Raw => ({
 });
 
 /** A fake check suite: each run returns the next of `raws`, then the last one, at most 10 runs. */
-const fakeSuite = (...raws: Raw[]): { runs: () => number; run: () => Raw } => {
+const fakeSuite = (
+  ...raws: EngineCheckData[]
+): { runs: () => number; run: () => EngineCheckData } => {
   let runs = 0;
   return {
     runs: () => runs,

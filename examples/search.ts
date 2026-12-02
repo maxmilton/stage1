@@ -6,17 +6,17 @@
 //
 //   const query = signal("");
 //   input.oninput = () => set(query, input.value);
-//   const search = Search(panel, query, (text, signal) =>
-//     fetch(`/search?q=${encodeURIComponent(text)}`, { signal }).then((r) => r.json()),
+//   const search = Search(panel, query, (text, abort) =>
+//     fetch(`/search?q=${encodeURIComponent(text)}`, { signal: abort }).then((r) => r.json()),
 //   );
 import {
   effect,
   get,
   list,
+  type ReadonlySignal,
   type Scope,
   scope,
   set,
-  type Signal,
   signal,
   sub,
   untracked,
@@ -31,8 +31,8 @@ const NONE: readonly Hit[] = [];
 
 export const Search = (
   parent: Element,
-  query: Signal<string>,
-  search: (query: string, signal: AbortSignal) => Promise<readonly Hit[]>,
+  query: ReadonlySignal<string>,
+  search: (query: string, abort: AbortSignal) => Promise<readonly Hit[]>,
 ): { scope: Scope; refresh: () => void } => {
   // refresh(): a tick the effect reads (README "Mutable data")
   const tick = signal(0);
@@ -81,7 +81,7 @@ export const Search = (
           }
         };
         // Keeps the hits, shows the error; also swallows a superseded search's AbortError
-        const fail = (error: unknown): void => {
+        const err = (error: unknown): void => {
           if (live) {
             live = false;
             show(hits.v, `error: ${String(error)}`);
@@ -90,10 +90,10 @@ export const Search = (
         try {
           // untracked: what search reads synchronously must not re-run this effect. then(ok, err),
           // not .catch: an error a list callback throws during `set` stays reported (an unhandled
-          // rejection); .catch would hand it to fail, which drops it (ok has cleared `live`)
-          untracked(() => search(text, ac.signal)).then(ok, fail);
+          // rejection); .catch would hand it to err, which drops it (ok has cleared `live`)
+          untracked(() => search(text, ac.signal)).then(ok, err);
         } catch (error) {
-          fail(error);
+          err(error);
         }
         // Before the next run and on disposal: drop and abort a search still in flight (a settled
         // one is left alone: aborting costs an event and a DOMException)

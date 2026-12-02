@@ -6,12 +6,12 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { TOOL } from "./config.ts";
-import type { Check } from "./engines.ts";
+import type { EngineCheck } from "./engines.ts";
 import { codeHash } from "./env.ts";
 import {
   estimate,
   fitRounds,
-  type Loaded,
+  type LoadedRunRecord,
   parseTarget,
   planText,
   roundsFor,
@@ -368,7 +368,7 @@ describe("fitRounds", () => {
 });
 
 /** A one-round bun record of `signals` whose `read` group took `seconds` (smoke: as its estimate). */
-const walled = (smoke: boolean, cases: string, seconds: number): Loaded => ({
+const walled = (smoke: boolean, cases: string, seconds: number): LoadedRunRecord => ({
   file: `/records/store/${smoke ? "smoke" : "full"}.json`,
   run: {
     date: "2026-11-26T00:00:00.000Z",
@@ -429,7 +429,7 @@ describe("wallOf", () => {
 });
 
 /** Whether `estimate` calls the walls of `runs` rough, planning bun `signals` on `cases`. */
-const rough = (runs: Loaded[], cases: string): boolean =>
+const rough = (runs: LoadedRunRecord[], cases: string): boolean =>
   estimate({ runs, columns: ["signals"], engines: ["bun"], cases, groups: 1, pageEngines: 0 })
     .rough;
 
@@ -450,7 +450,7 @@ describe("estimate", () => {
 });
 
 /** A 6-round bun A/A record (`signals` and `signals~aa`, two cases) of `cases`, dated `date`. */
-const aaRun = (name: string, date: string, cases: string): Loaded => {
+const aaRun = (name: string, date: string, cases: string): LoadedRunRecord => {
   const base = { ops: 1000, rounds: rounds(10, 10, 10, 10, 10, 10) };
   const twin = { ops: 1000, rounds: rounds(10, 10.2, 9.8, 10.3, 9.9, 10) };
   const result = { suite: "read", columns: { signals: base, "signals~aa": twin } };
@@ -594,7 +594,7 @@ describe("codeHash", () => {
 });
 
 /** A cell of `count` rounds around `centre`. */
-const cell = (centre: number, count = 10): { ops: number; rounds: number[][] } => ({
+const resultCell = (centre: number, count = 10): { ops: number; rounds: number[][] } => ({
   ops: 1000,
   rounds: rounds(...Array.from({ length: count }, () => centre)),
 });
@@ -616,16 +616,16 @@ const record = (cases: Record<string, [number, number, number]>): RunRecord => (
   wall: {},
   results: {
     bun: Object.fromEntries(
-      Object.entries(cases).map(([kase, [base, aa, next]]) => {
-        const count = kase.startsWith("mem") ? 1 : 10;
+      Object.entries(cases).map(([caseName, [base, aa, next]]) => {
+        const count = caseName.startsWith("mem") ? 1 : 10;
         return [
-          kase,
+          caseName,
           {
             suite: "g",
             columns: {
-              base: cell(base, count),
-              "base~aa": cell(aa, count),
-              next: cell(next, count),
+              base: resultCell(base, count),
+              "base~aa": resultCell(aa, count),
+              next: resultCell(next, count),
             },
           },
         ];
@@ -709,16 +709,16 @@ const loud = (run: RunRecord, at: number[]): RunRecord => ({
   busyMax: 1,
   procs: at.map((round) => busyProc(round)),
 });
-/** `run` with `column`'s samples of `kase` × `factor` in the rounds `at`. */
+/** `run` with `column`'s samples of `caseName` × `factor` in the rounds `at`. */
 const scaled = (
   run: RunRecord,
-  kase: string,
+  caseName: string,
   column: string,
   at: number[],
   factor: number,
 ): RunRecord => {
-  const target = run.results["bun"][kase].columns[column];
-  if (!target) throw new Error(`no ${kase} ${column}`);
+  const target = run.results["bun"][caseName].columns[column];
+  if (!target) throw new Error(`no ${caseName} ${column}`);
   for (const round of at) target.rounds[round] = target.rounds[round].map((ms) => ms * factor);
   return run;
 };
@@ -806,8 +806,8 @@ describe("noStarText", () => {
     expect.assertions(1);
     // 5 and 6 clean rounds: the median 5.5 is no round count `*` could use
     const run = { ...record(SLOWER), columns: ["base", "next"] };
-    const empty = (kase: string, holes: number[]): void => {
-      const { base } = run.results["bun"][kase].columns;
+    const empty = (caseName: string, holes: number[]): void => {
+      const { base } = run.results["bun"][caseName].columns;
       for (const round of holes) if (base) base.rounds[round] = [];
     };
     empty("slower", [0, 1, 2, 3, 4]);
@@ -930,7 +930,7 @@ describe("resolvingLine", () => {
 /** SLOWER's record as if run on `chrome` under an arm the registry no longer describes. */
 const recorded = (): RunRecord => {
   const run = record(SLOWER);
-  const check: Check = {
+  const check: EngineCheck = {
     label: "chrome (as recorded)",
     role: "information",
     version: "158",
@@ -1077,9 +1077,9 @@ test("unequal work suppresses the speed ratio and retains each per-op duration",
   expect.assertions(2);
   const run = record({ probe: [2, 2, 7] });
   const cells = run.results["bun"]["probe"].columns;
-  cells["base"] = cell(2, 10);
+  cells["base"] = resultCell(2, 10);
   cells["base"].ops = 2;
-  cells["next"] = cell(7, 10);
+  cells["next"] = resultCell(7, 10);
   cells["next"].ops = 7;
   const stat = analyse(run).summary["bun"]["probe"]["next"];
   expect(stat?.ratioMedian).toBeUndefined();
@@ -1090,7 +1090,7 @@ test("a 5 µs clock flags a 35 µs candidate sample at the case floor", () => {
   expect.assertions(1);
   const run = record({ fast: [3, 3, 0.035] });
   run.checks = {
-    bun: { gate: { quantumUs: 5 }, flags: {}, problems: [], notes: [] } as unknown as Check,
+    bun: { gate: { quantumUs: 5 }, flags: {}, problems: [], notes: [] } as unknown as EngineCheck,
   };
   expect(render(run, analyse(run), { cases: true })).toContain(
     "next 0.0350 (timer step ≥ target change)",

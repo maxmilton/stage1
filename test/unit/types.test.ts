@@ -19,7 +19,9 @@ describe("InferRefs", () => {
     expectTypeOf<InferRefs<{ foo: Text }>>().toEqualTypeOf<{
       readonly "~refs"?: { foo: Text } | undefined;
     }>();
-    // Optional, so a plain array still satisfies a typed `d` parameter.
+    expectTypeOf<InferRefs<{ foo: Text }>>().toExtend<InferRefs<{ foo: Node }>>();
+    // Optional, so plain metadata still satisfies typed parameters.
+    expectTypeOf<string>().toExtend<string & InferRefs<{ foo: Text }>>();
     expectTypeOf<readonly number[]>().toExtend<readonly number[] & InferRefs<{ foo: Text }>>();
   });
 });

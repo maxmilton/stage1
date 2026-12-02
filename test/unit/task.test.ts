@@ -25,6 +25,7 @@ import {
   dispose,
   effect,
   get,
+  type ReadonlySignal,
   scope,
   set,
   type Signal,
@@ -59,7 +60,7 @@ describe("task", () => {
   };
 
   /** Each state a reader effect of `t` sees, as "status:value". */
-  const seen = (t: Signal<TaskState<unknown>>): string[] => {
+  const seen = (t: ReadonlySignal<TaskState<unknown>>): string[] => {
     const log: string[] = [];
     effect(() => {
       const s = get(t);
@@ -1149,6 +1150,8 @@ describe("task", () => {
     // What task returns, by name
     expectTypeOf<Task<number>>().toEqualTypeOf<Signal<TaskState<number>>>();
     expectTypeOf<Task<number, string>>().toEqualTypeOf<Signal<TaskState<number, string>>>();
+    expectTypeOf<Task<"a">>().toExtend<ReadonlySignal<TaskState<string>>>();
+    expectTypeOf<Task<"a">>().not.toExtend<Task<string>>();
     // The four members are a status's only values
     expectTypeOf<TaskStatus>().toEqualTypeOf<
       TaskStatus.Pending | TaskStatus.Ready | TaskStatus.Error | TaskStatus.Idle

@@ -479,7 +479,7 @@ describe("after the disposal", () => {
     let t!: Task<string>;
     scope(() => {
       const at = owner() as Scope;
-      t = task(() => {
+      t = task<string>(() => {
         dispose(at);
         throw new Error("x");
       });

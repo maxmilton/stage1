@@ -26,19 +26,19 @@ const findGreatestIndexLEQ = (seq: readonly number[], n: number) => {
 
 // Return an array of the indices of ns that comprise the longest increasing subsequence within ns
 // https://github.com/adamhaile/surplus/blob/master/src/runtime/content.ts#L368C10-L368C46
-const longestPositiveIncreasingSubsequence = (ns: readonly number[], newStart: number) => {
+const longestPositiveIncreasingSubsequence = (ns: readonly number[], nextStart: number) => {
   const seq: number[] = [];
   const is: number[] = [];
-  const pre = new Array<number>(ns.length);
+  const predecessors = new Array<number>(ns.length);
   const len = ns.length;
-  let i = newStart;
+  let i = nextStart;
   let l = -1;
 
   for (; i < len; i++) {
     const n = ns[i];
     if (n < 0) continue;
     const j = findGreatestIndexLEQ(seq, n);
-    if (j !== -1) pre[i] = is[j];
+    if (j !== -1) predecessors[i] = is[j];
     if (j === l) {
       l++;
       seq[l] = n;
@@ -49,7 +49,7 @@ const longestPositiveIncreasingSubsequence = (ns: readonly number[], newStart: n
     }
   }
 
-  for (i = is[l]; l >= 0; i = pre[i], l--) {
+  for (i = is[l]; l >= 0; i = predecessors[i], l--) {
     seq[l] = i;
   }
 
@@ -62,30 +62,30 @@ const longestPositiveIncreasingSubsequence = (ns: readonly number[], newStart: n
 // With some fast paths from Surplus implementation:
 // https://github.com/adamhaile/surplus/blob/master/src/runtime/content.ts#L86
 //
-// How this implementation differs from others, is that it's working with data directly,
+// How this implementation differs from others, is that it's working directly with items,
 // without maintaining nodes arrays, and uses dom props firstChild/lastChild/nextSibling
 // for markers moving.
 export const reconcile = <T, N extends Node>(
   parent: Element,
-  renderedData: readonly T[],
-  data: readonly T[],
-  createFn: (itemData: T) => N,
-  updateFn: (node: N, itemData: T) => void = noop,
+  prevItems: readonly T[],
+  nextItems: readonly T[],
+  create: (item: T) => N,
+  update: (row: N, item: T) => void = noop,
   beforeNode?: Node,
   afterNode?: Node | null,
 ): void => {
   // Fast path for clear
-  if (data.length === 0) {
+  if (nextItems.length === 0) {
     if (beforeNode !== undefined || afterNode !== undefined) {
       let node = beforeNode === undefined ? parent.firstChild : beforeNode.nextSibling;
-      let tmp: ChildNode | null;
+      let nextNode: ChildNode | null;
 
       if (afterNode === undefined) afterNode = null;
 
       while (node !== afterNode) {
-        tmp = node!.nextSibling;
+        nextNode = node!.nextSibling;
         node!.remove();
-        node = tmp;
+        node = nextNode;
       }
     } else {
       parent.textContent = "";
@@ -94,11 +94,11 @@ export const reconcile = <T, N extends Node>(
   }
 
   // Fast path for create
-  if (renderedData.length === 0) {
+  if (prevItems.length === 0) {
     let node: Node;
     const mode = afterNode === undefined ? 0 : 1;
-    for (let i = 0, len = data.length; i < len; i++) {
-      node = createFn(data[i]);
+    for (let i = 0, len = nextItems.length; i < len; i++) {
+      node = create(nextItems[i]);
       if (mode) {
         parent.insertBefore(node, afterNode!);
       } else {
@@ -109,14 +109,14 @@ export const reconcile = <T, N extends Node>(
   }
 
   let prevStart = 0;
-  let newStart = 0;
+  let nextStart = 0;
   let shouldLoop = true;
-  let prevEnd = renderedData.length - 1;
-  let newEnd = data.length - 1;
+  let prevEnd = prevItems.length - 1;
+  let nextEnd = nextItems.length - 1;
   let a: T;
   let b: T;
   let prevStartNode: Node | null = beforeNode ? beforeNode.nextSibling : parent.firstChild;
-  let newStartNode = prevStartNode;
+  let nextStartNode = prevStartNode;
   let prevEndNode: Node | null = afterNode ? afterNode.previousSibling : parent.lastChild;
 
   fixes: while (shouldLoop) {
@@ -124,68 +124,68 @@ export const reconcile = <T, N extends Node>(
     let tmpNode: ChildNode | null;
 
     // Skip prefix
-    a = renderedData[prevStart];
-    b = data[newStart];
+    a = prevItems[prevStart];
+    b = nextItems[nextStart];
     while (a === b) {
-      updateFn(prevStartNode as N, b);
+      update(prevStartNode as N, b);
       prevStart++;
-      newStart++;
-      newStartNode = prevStartNode = prevStartNode!.nextSibling;
-      if (prevEnd < prevStart || newEnd < newStart) break fixes;
-      a = renderedData[prevStart];
-      b = data[newStart];
+      nextStart++;
+      nextStartNode = prevStartNode = prevStartNode!.nextSibling;
+      if (prevEnd < prevStart || nextEnd < nextStart) break fixes;
+      a = prevItems[prevStart];
+      b = nextItems[nextStart];
     }
 
     // Skip suffix
-    a = renderedData[prevEnd];
-    b = data[newEnd];
+    a = prevItems[prevEnd];
+    b = nextItems[nextEnd];
     while (a === b) {
-      updateFn(prevEndNode as N, b);
+      update(prevEndNode as N, b);
       prevEnd--;
-      newEnd--;
+      nextEnd--;
       afterNode = prevEndNode;
       prevEndNode = prevEndNode!.previousSibling;
-      if (prevEnd < prevStart || newEnd < newStart) break fixes;
-      a = renderedData[prevEnd];
-      b = data[newEnd];
+      if (prevEnd < prevStart || nextEnd < nextStart) break fixes;
+      a = prevItems[prevEnd];
+      b = nextItems[nextEnd];
     }
 
     // Fast path to swap backward
-    a = renderedData[prevEnd];
-    b = data[newStart];
+    a = prevItems[prevEnd];
+    b = nextItems[nextStart];
     while (a === b) {
       shouldLoop = true;
-      updateFn(prevEndNode as N, b);
+      update(prevEndNode as N, b);
       tmpNode = prevEndNode!.previousSibling;
-      parent.insertBefore(prevEndNode!, newStartNode);
+      parent.insertBefore(prevEndNode!, nextStartNode);
       prevEndNode = tmpNode;
-      newStart++;
+      nextStart++;
       prevEnd--;
-      if (prevEnd < prevStart || newEnd < newStart) break fixes;
-      a = renderedData[prevEnd];
-      b = data[newStart];
+      if (prevEnd < prevStart || nextEnd < nextStart) break fixes;
+      a = prevItems[prevEnd];
+      b = nextItems[nextStart];
     }
 
     // Fast path to swap forward
-    a = renderedData[prevStart];
-    b = data[newEnd];
+    a = prevItems[prevStart];
+    b = nextItems[nextEnd];
     while (a === b) {
       shouldLoop = true;
-      updateFn(prevStartNode as N, b);
+      update(prevStartNode as N, b);
       tmpNode = prevStartNode!.nextSibling;
       parent.insertBefore(prevStartNode!, afterNode!);
       prevStart++;
       afterNode = prevStartNode;
       prevStartNode = tmpNode;
-      newEnd--;
-      if (prevEnd < prevStart || newEnd < newStart) break fixes;
-      a = renderedData[prevStart];
-      b = data[newEnd];
+      nextEnd--;
+      if (prevEnd < prevStart || nextEnd < nextStart) break fixes;
+      a = prevItems[prevStart];
+      b = nextItems[nextEnd];
     }
   }
 
   // Fast path for shrink
-  if (newEnd < newStart) {
+  if (nextEnd < nextStart) {
     if (prevStart <= prevEnd) {
       let next: ChildNode | null;
       while (prevStart <= prevEnd) {
@@ -204,36 +204,36 @@ export const reconcile = <T, N extends Node>(
 
   // Fast path for add
   if (prevEnd < prevStart) {
-    if (newStart <= newEnd) {
+    if (nextStart <= nextEnd) {
       let node: Node;
       const mode = afterNode ? 1 : 0;
-      while (newStart <= newEnd) {
-        node = createFn(data[newStart]);
+      while (nextStart <= nextEnd) {
+        node = create(nextItems[nextStart]);
         if (mode) {
           parent.insertBefore(node, afterNode!);
         } else {
           parent.appendChild(node);
         }
-        newStart++;
+        nextStart++;
       }
     }
     return;
   }
 
   // Positions for reusing nodes from current DOM state
-  const P = new Array<number>(newEnd + 1 - newStart);
-  for (let i = newStart; i <= newEnd; i++) P[i] = -1;
+  const P = new Array<number>(nextEnd + 1 - nextStart);
+  for (let i = nextStart; i <= nextEnd; i++) P[i] = -1;
 
   // Index to resolve position from current to new
   const I = new Map();
-  for (let i = newStart; i <= newEnd; i++) I.set(data[i], i);
+  for (let i = nextStart; i <= nextEnd; i++) I.set(nextItems[i], i);
 
-  let reusingNodes = newStart + data.length - 1 - newEnd;
+  let reusingNodes = nextStart + nextItems.length - 1 - nextEnd;
   const toRemove: number[] = [];
 
   for (let i = prevStart; i <= prevEnd; i++) {
-    if (I.has(renderedData[i])) {
-      P[I.get(renderedData[i])] = i;
+    if (I.has(prevItems[i])) {
+      P[I.get(prevItems[i])] = i;
       reusingNodes++;
     } else {
       toRemove.push(i);
@@ -244,14 +244,14 @@ export const reconcile = <T, N extends Node>(
   if (reusingNodes === 0) {
     if (beforeNode !== undefined || afterNode !== undefined) {
       let node = beforeNode === undefined ? parent.firstChild : beforeNode.nextSibling;
-      let tmp: ChildNode | null;
+      let nextNode: ChildNode | null;
 
       if (afterNode === undefined) afterNode = null;
 
       while (node !== afterNode) {
-        tmp = node!.nextSibling;
+        nextNode = node!.nextSibling;
         node!.remove();
-        node = tmp;
+        node = nextNode;
         prevStart++;
       }
     } else {
@@ -260,8 +260,8 @@ export const reconcile = <T, N extends Node>(
 
     let node: Node;
     const mode = afterNode ? 1 : 0;
-    for (let i = newStart; i <= newEnd; i++) {
-      node = createFn(data[i]);
+    for (let i = nextStart; i <= nextEnd; i++) {
+      node = create(nextItems[i]);
       if (mode) {
         parent.insertBefore(node, afterNode!);
       } else {
@@ -273,7 +273,7 @@ export const reconcile = <T, N extends Node>(
   }
 
   // What else?
-  const longestSeq = longestPositiveIncreasingSubsequence(P, newStart);
+  const longestSeq = longestPositiveIncreasingSubsequence(P, nextStart);
 
   // Collect nodes to work with them
   const nodes: (Node | null)[] = [];
@@ -288,21 +288,21 @@ export const reconcile = <T, N extends Node>(
   }
 
   let lisIdx = longestSeq.length - 1;
-  let tmpD: Node;
-  for (let i = newEnd; i >= newStart; i--) {
+  let row: Node;
+  for (let i = nextEnd; i >= nextStart; i--) {
     if (longestSeq[lisIdx] === i) {
       afterNode = nodes[P[longestSeq[lisIdx]]];
-      updateFn(afterNode as N, data[i]);
+      update(afterNode as N, nextItems[i]);
       lisIdx--;
     } else {
       if (P[i] === -1) {
-        tmpD = createFn(data[i]);
+        row = create(nextItems[i]);
       } else {
-        tmpD = nodes[P[i]]!;
-        updateFn(tmpD as N, data[i]);
+        row = nodes[P[i]]!;
+        update(row as N, nextItems[i]);
       }
-      parent.insertBefore(tmpD, afterNode!);
-      afterNode = tmpD;
+      parent.insertBefore(row, afterNode!);
+      afterNode = row;
     }
   }
 };

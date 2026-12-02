@@ -231,7 +231,7 @@ describe("collect", () => {
     expectTypeOf(collect).not.toBeAny();
     expectTypeOf(collect).toBeFunction();
     expectTypeOf(collect).parameters.toEqualTypeOf<
-      [root: Node, k: readonly string[], d: readonly number[] & InferRefs<Refs>]
+      [root: Node, keys: readonly string[], distances: readonly number[] & InferRefs<Refs>]
     >();
     // Erased: `R` -> its constraint, never reaching `R`.
     expectTypeOf(collect).returns.not.toBeAny();
@@ -258,7 +258,7 @@ describe("collect", () => {
     // @ts-expect-error - regression: ref names must be strings; numeric keys were dropped
     expectTypeOf(collect<{ 1: Text }>);
     expectTypeOf(collect<FooBar>).parameters.toEqualTypeOf<
-      [root: Node, k: readonly string[], d: readonly number[] & InferRefs<FooBar>]
+      [root: Node, keys: readonly string[], distances: readonly number[] & InferRefs<FooBar>]
     >();
     expectTypeOf(collect<FooBar>).toBeCallableWith(document, ["foo", "bar"], [1, 1]);
 

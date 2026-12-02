@@ -195,7 +195,7 @@ describe("list", () => {
         parent: Element,
         key: never,
         create: (item: unknown) => ChildNode,
-        update?: ((node: ChildNode, item: unknown) => void) | undefined,
+        update?: ((row: ChildNode, item: unknown) => void) | undefined,
         drop?: ((row: ChildNode) => void) | undefined,
       ]
     >();
@@ -206,7 +206,7 @@ describe("list", () => {
         parent: Element,
         key: "id",
         create: (item: Item) => HTMLSpanElement,
-        update?: ((node: HTMLSpanElement, item: Item) => void) | undefined,
+        update?: ((row: HTMLSpanElement, item: Item) => void) | undefined,
         drop?: ((row: HTMLSpanElement) => void) | undefined,
       ]
     >();
@@ -255,7 +255,7 @@ interface Wiring {
   /** "one": a signal holds at most one live sub (a second is a dev error). */
   readonly subs: "many" | "one";
   readonly signal: <T>(value: T) => Source<T>;
-  readonly set: <T>(source: Source<T>, value: T) => void;
+  readonly set: <T>(signal: Source<T>, value: T) => void;
   /** Undefined on a tier with no batch: tests that batch skip it. */
   readonly batch: ((fn: () => void) => unknown) | undefined;
   /** Calls `fn` with the source's value now and after each change; the handle is for `dispose`. */

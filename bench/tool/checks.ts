@@ -1,27 +1,27 @@
 // The version gate. Before any timing, each engine looks up CHECKS/<engine>-<version>-<hash>.json,
-// where the hash covers the arm (flags, field trials, tier, effective gate limit), the full version
+// where the hash covers the engine (flags, field trials, tier, effective gate limit), the full version
 // (bun revision, V8, Playwright), the executable, the hosts' fixed environment and cwd (config.ts
 // HOST_ENV, HOST_CWD: every launch here gets them too), and this check code. When it is absent (an
 // unseen version, flag set, environment or check code), the check suite runs; a passing result is
 // cached:
 // - flag availability: the engine reports unknown flags at all (PROBE_FLAG, passed last; Chrome 158's
 //   V8 reports one on stderr and parses on, node exits with "bad option") and names none of the
-//   arm's, and every arm flag shows in the dump;
+//   engine's, and every engine flag shows in the dump;
 // - the effective flag dump (--print-flag-values; Chromium: every renderer's, read from launchServer's
 //   stdout) against engines.ts wantedFlags;
 // - tier caps (CAPS_JS) and the Smi-safe gate with the call-tiered `| 0` witness (TIER_JS), in one
 //   natives launch;
 // - the compiler proof, in a separate trace launch: --trace-turbo-inlining names the witness only
 //   under TurboFan, --print-turbolev-inline-functions only under Turbolev.
-// bun: the gate and a DFG compile. Chromium arms with --no-turbolev also record, from one more
+// bun: the gate and a DFG compile. Chromium engines with --no-turbolev also record, from one more
 // launch's flag dumps, which compiler the same Chrome runs without it (a note). Firefox and WebKit
 // (hosts/browsers.ts): the identity is the selected path (host build, or image Id) at the client's
 // pinned revision, and the suite is one launch on that path and its gate page (engines.ts
-// pageProblems); with no usable path the arm is unsupported. A suite that fails on the gate's time
+// pageProblems); with no usable path the engine is unsupported. A suite that fails on the gate's time
 // alone runs again, up to config.ts GATE_RERUNS times (engines.ts judgeRuns: host contention passes
 // in seconds and only adds time, and the limits stay absolute), each earlier reading kept as a
 // note. A failing suite is not cached (load or efficiency mode can be transient): the run drops the
-// arm as unsupported and the next run checks it again.
+// engine as unsupported and the next run checks it again.
 
 // oxlint-disable node/no-sync -- one-off reads at run start
 
@@ -30,26 +30,26 @@ import { basename } from "node:path";
 import { sha } from "./bundle.ts";
 import { CHECKS, GATE_MS, HOST_CWD, HOST_ENV, TOOL } from "./config.ts";
 import {
-  armNotes,
   browserName,
-  type Caps,
-  type Check,
+  type CapsProbeResult,
   type Engine,
+  type EngineCheck,
+  type EngineCheckData,
+  engineNotes,
   ENGINES,
   hostArgv,
   judgeRuns,
   pageFamily,
   PROBE_FLAG,
-  type Raw,
-  type Tier,
-  type Trace,
+  type TierProbeResult,
+  type TierTraceCounts,
   type VersionCheck,
 } from "./engines.ts";
 import {
   type BrowserName,
   gatePage,
   identityOf,
-  launchArm,
+  launchBrowserEngine,
   type Selection,
   selectPath,
 } from "./hosts/browsers.ts";
@@ -68,7 +68,7 @@ import { bins } from "./lock.ts";
 
 const TRACE_FLAGS = ["--trace-turbo-inlining", "--print-turbolev-inline-functions"];
 /** Trace lines naming the witness, per compiler (Chrome 158 and Node 26 formats). */
-const TRACE_LINES: Readonly<Record<keyof Trace, RegExp>> = {
+const TRACE_LINES: Readonly<Record<keyof TierTraceCounts, RegExp>> = {
   turbofan: /(?:Considering|Inlining) .*<SharedFunctionInfo stage1Leaf>/u,
   turbolev: /Functions inlined into .*<SharedFunctionInfo stage1Work>/u,
   maglev: /compiling method stage1Work using Maglev/u,
@@ -85,7 +85,7 @@ const CODE = [
   "hosts/pw-server.mjs",
 ];
 
-export const traceOf = (text: string): Trace => {
+export const traceOf = (text: string): TierTraceCounts => {
   const lines = text.split("\n");
   const count = (pattern: RegExp): number => lines.filter((line) => pattern.test(line)).length;
   return {
@@ -160,8 +160,8 @@ export const cacheFile = (name: string, version: string, hash: string): string =
   `${CHECKS}/${name}-${/\d+(?:\.\d+)+/u.exec(version)?.[0] ?? "unknown"}-${hash}.json`;
 
 /**
- * The cache key. It holds the arm's effective gate limit: an arm relying on config.ts GATE_MS kept
- * its cached pass when GATE_MS changed.
+ * The cache key. It holds the engine's effective gate limit: an engine relying on config.ts GATE_MS
+ * kept its cached pass when GATE_MS changed.
  */
 export const hashOf = (engine: Engine, version: string, exe: string): string =>
   sha(
@@ -175,7 +175,7 @@ export const hashOf = (engine: Engine, version: string, exe: string): string =>
     }),
   );
 
-interface Gathered extends Raw {
+interface GatheredEngineCheckData extends EngineCheckData {
   launches: string[];
   /** The full flag dumps (the run's .flags.txt). */
   dump: string;
@@ -186,13 +186,13 @@ const NODE_NATIVES = `${TIER_JS};${CAPS_JS};const measured = tier();caps().then(
 const PAGE_NATIVES = `0;${TIER_JS};${CAPS_JS};(async () => ({ ...tier(), caps: await caps() }))()`;
 const RUN_CAPS = `0;${CAPS_JS};caps().then(() => 0)`;
 
-/** bun: the gate; node arms: probe, flag dump, natives (gate + caps), trace (separate spawns). */
-const processSuite = (engine: Engine): Gathered => {
+/** bun: the gate; node engines: probe, flag dump, natives (gate + caps), trace (separate spawns). */
+const processSuite = (engine: Engine): GatheredEngineCheckData => {
   const { bun, node } = bins();
   if (engine.family === "bun") {
     return {
       flags: {},
-      tier: JSON.parse(spawnText([bun, "-e", PRINT_TIER])) as Tier,
+      tier: JSON.parse(spawnText([bun, "-e", PRINT_TIER])) as TierProbeResult,
       launches: [`${bun} -e <tier.js>`],
       dump: "bun: no flags (the hosts' fixed environment has no BUN_JSC_* options)",
     };
@@ -203,7 +203,7 @@ const processSuite = (engine: Engine): Gathered => {
   const traced = spawn([...base, ...TRACE_FLAGS, "-e", RUN_CAPS]);
   const { caps, ...tier } = JSON.parse(
     spawnText([...base, "--allow-natives-syntax", "-e", NODE_NATIVES]),
-  ) as Tier & { caps: Caps };
+  ) as TierProbeResult & { caps: CapsProbeResult };
   return {
     flags: tierLines(dump.stdout),
     unknown: [
@@ -225,8 +225,8 @@ const processSuite = (engine: Engine): Gathered => {
   };
 };
 
-/** Chromium arms: one natives launch (flags, probe, gate, caps), then one trace launch. */
-const pageSuite = async (engine: Engine): Promise<Gathered> => {
+/** Chromium engines: one natives launch (flags, probe, gate, caps), then one trace launch. */
+const pageSuite = async (engine: Engine): Promise<GatheredEngineCheckData> => {
   const fieldTrials = engine.fieldTrials ?? false;
   const natives = await launchChrome({
     fieldTrials,
@@ -234,9 +234,12 @@ const pageSuite = async (engine: Engine): Promise<Gathered> => {
     last: [PROBE_FLAG],
     keep: true,
   });
-  let measured: Tier & { caps: Caps };
+  let measured: TierProbeResult & { caps: CapsProbeResult };
   try {
-    measured = await evaluateIn<Tier & { caps: Caps }>(natives.browser, PAGE_NATIVES);
+    measured = await evaluateIn<TierProbeResult & { caps: CapsProbeResult }>(
+      natives.browser,
+      PAGE_NATIVES,
+    );
   } finally {
     await natives.close();
   }
@@ -251,7 +254,7 @@ const pageSuite = async (engine: Engine): Promise<Gathered> => {
     await traced.close();
   }
   const { caps, ...tier } = measured;
-  // The same Chrome without --no-turbolev (field trials as the arm has them): its compiler
+  // The same Chrome without --no-turbolev (field trials as the engine has them): its compiler
   let plain: Chrome | undefined;
   if (engine.v8Flags.includes("--no-turbolev")) {
     plain = await launchChrome({
@@ -290,8 +293,8 @@ const browserSuite = async (
   name: BrowserName,
   engine: Engine,
   browser: Selection,
-): Promise<Gathered> => {
-  const launched = await launchArm(name, browser, engine.prefs);
+): Promise<GatheredEngineCheckData> => {
+  const launched = await launchBrowserEngine(name, browser, engine.prefs);
   try {
     const page = await gatePage(launched, name, engine.sizes ?? "bun", browser);
     return {
@@ -307,7 +310,10 @@ const browserSuite = async (
 };
 
 /** The suite of an engine's family. */
-const gather = (engine: Engine, browser: Selection | undefined): Promise<Gathered> | Gathered => {
+const gather = (
+  engine: Engine,
+  browser: Selection | undefined,
+): Promise<GatheredEngineCheckData> | GatheredEngineCheckData => {
   const name = browserName(engine.family);
   if (name === undefined)
     return engine.family === "chromium" ? pageSuite(engine) : processSuite(engine);
@@ -362,13 +368,13 @@ export const versionGate = async (
 };
 
 /**
- * The engine's check before timing: its version gate (an arm that fails it is unsupported); a page
- * arm's timed browser is checked later (engines.ts launchTimed, recheckFlags).
+ * The engine's check before timing: its version gate (an engine that fails it is unsupported); a
+ * page engine's timed browser is checked later (engines.ts launchTimed, recheckFlags).
  */
 export const verify = async (
   name: string,
   options: { recheck?: boolean; dump?: (text: string) => void } = {},
-): Promise<Check> => {
+): Promise<EngineCheck> => {
   const engine = ENGINES[name];
   const { check: suite, dump, browser } = await versionGate(name, options.recheck);
   options.dump?.(dump);
@@ -384,7 +390,7 @@ export const verify = async (
     problems: suite.problems.map((text) => `unsupported: ${text}`),
     notes: [
       ...(browser?.path === undefined ? [] : browser.skipped.map((text) => `skipped ${text}`)),
-      ...armNotes(engine),
+      ...engineNotes(engine),
       ...(engine.family === "chromium" ? chromiumNotes() : []),
       ...suite.notes,
     ],

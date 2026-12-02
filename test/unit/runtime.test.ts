@@ -231,7 +231,7 @@ describe("collect", () => {
     expect.assertions(0);
     expectTypeOf(collect).not.toBeAny();
     expectTypeOf(collect).toBeFunction();
-    expectTypeOf(collect).parameters.toEqualTypeOf<[root: Node, p: string & InferRefs<Refs>]>();
+    expectTypeOf(collect).parameters.toEqualTypeOf<[root: Node, paths: string & InferRefs<Refs>]>();
     // Erased: `R` -> its constraint ∴ `FlatRefs<Refs>`, never reaching `R`.
     expectTypeOf(collect).returns.not.toBeAny();
     expectTypeOf(collect).returns.not.toBeNever();
@@ -262,7 +262,7 @@ describe("collect", () => {
     expectTypeOf<FooBarRefs[FooBarRef["bar"]]>().toEqualTypeOf<Text>();
     expectTypeOf<FooBarRefs[0]>().toEqualTypeOf<Node>();
     expectTypeOf(collect<FooBar>).parameters.toEqualTypeOf<
-      [root: Node, p: string & InferRefs<FooBar>]
+      [root: Node, paths: string & InferRefs<FooBar>]
     >();
     expectTypeOf(collect<FooBar>).toBeCallableWith(document, "2:1:");
 

@@ -30,7 +30,7 @@ import { report } from "../dev.ts";
 import { get, set, type Signal, signal } from "../signal.ts";
 
 /** What `reloadable` returns: `fn`, and what runs its readers again. */
-export interface Reloadable<T> {
+export interface Reloadable<out T> {
   (): T;
   readonly reload: () => void;
 }
@@ -57,17 +57,17 @@ const reload =
     set(tick, tick.v + 1);
   };
 
-// ── Dev Builds ───────────────────────────────────────────────────────────────
+// ── Development checks ───────────────────────────────────────────────────────────────
 
 /** Dev builds only: the ticks of what was called, and whether any call of it was tracked. */
 const calls = /* @__PURE__ */ new WeakMap<Signal<number>, boolean>();
 
 /** Dev builds only: notes a call, which has just read its `tick`. */
 const checkCall = (tick: Signal<number>): void => {
-  // The core's node: `s` is its newest subscriber, the caller if its reads are tracked
+  // The core's node: `s` is the first subscriber link; a nonempty list is evidence of a tracked read
   // oxlint-disable-next-line id-length
-  const { s: reader } = tick as unknown as { readonly s: unknown };
-  calls.set(tick, (calls.get(tick) ?? false) || reader !== undefined);
+  const { s: firstLink } = tick as unknown as { readonly s: unknown };
+  calls.set(tick, (calls.get(tick) ?? false) || firstLink !== undefined);
 };
 
 /**

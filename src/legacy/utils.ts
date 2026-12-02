@@ -1,3 +1,8 @@
+interface Create {
+  <K extends keyof HTMLElementTagNameMap>(tagName: K): HTMLElementTagNameMap[K];
+  (tagName: `${string}-${string}`): HTMLElement;
+}
+
 export const noop = (): void => {
   /* empty */
 };
@@ -6,10 +11,6 @@ export const noop = (): void => {
 
 export const fragment = (): DocumentFragment => document.createDocumentFragment();
 export const text = (data: string): Text => document.createTextNode(data);
-interface Create {
-  <K extends keyof HTMLElementTagNameMap>(tagName: K): HTMLElementTagNameMap[K];
-  (tagName: `${string}-${string}`): HTMLElement;
-}
 export const create: Create = (tagName: keyof HTMLElementTagNameMap | `${string}-${string}`) =>
   document.createElement(tagName);
 /** Clone a node, including all its descendants. */

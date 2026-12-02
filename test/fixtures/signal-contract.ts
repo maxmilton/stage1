@@ -14,7 +14,7 @@ interface Source<T> {
 export interface BasicAPI {
   signal: <T>(value: T) => Source<T>;
   get: <T>(source: Source<T>) => T;
-  set: <T>(source: Source<T>, value: T) => void;
+  set: <T>(signal: Source<T>, value: T) => void;
   sub: <T>(source: Source<T>, fn: (value: T) => void) => unknown;
   dispose: (handle: unknown) => void;
 }

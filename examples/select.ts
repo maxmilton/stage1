@@ -10,7 +10,7 @@
 //   const picker = Picker(ul, items, selected);
 //   set(selected, 2); // row 2 gets "on", now or when it is made
 //   dispose(picker);
-import { list, type Scope, scope, type Signal, sub } from "stage1";
+import { list, type ReadonlySignal, type Scope, scope, sub } from "stage1";
 
 export interface Item {
   readonly id: number;
@@ -23,8 +23,8 @@ const paint = (li: HTMLLIElement, on: boolean): void => {
 
 export const Picker = (
   ul: HTMLUListElement,
-  items: Signal<readonly Item[]>,
-  selected: Signal<number>,
+  items: ReadonlySignal<readonly Item[]>,
+  selected: ReadonlySignal<number>,
 ): Scope =>
   scope(() => {
     // The id last shown and its row. Its own copy, not `selected.v`: a batch that writes both

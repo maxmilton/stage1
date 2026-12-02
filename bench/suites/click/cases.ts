@@ -23,7 +23,7 @@ import { list } from "stage1/src/reconcile.ts";
 import { defer, dispose, type Scope, scope, set, signal, sub } from "stage1/src/signal.ts";
 import { measure, measureParts, n, SAMPLES, WARMUP } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { ClickApi, Handler, Want } from "./groups.ts";
+import type { CaseFilter, ClickApi, Handler } from "./groups.ts";
 
 let calls = 0;
 const hit: Handler = () => {
@@ -142,7 +142,7 @@ const walkCase = (api: ClickApi, name: string, shape: Shape, ops: number): Row =
 };
 
 /** The dispatcher alone, on plain event-like objects: ops = calls. */
-export const walkSuite = (api: ClickApi, want: Want): Row[] => {
+export const walkSuite = (api: ClickApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   seeShapes(api);
   const run = (name: string, shape: Shape, ops: number): void => {
@@ -170,7 +170,7 @@ const eventCase = (api: ClickApi, name: string, shape: Shape): Row => {
 };
 
 /** A click constructed and dispatched through the page: ops = clicks. */
-export const eventSuite = (api: ClickApi, want: Want): Row[] => {
+export const eventSuite = (api: ClickApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   seeShapes(api);
   if (want("event_hit0")) rows.push(eventCase(api, "event_hit0", SHAPES.hit0));
@@ -300,7 +300,7 @@ const componentCase = (api: ClickApi, name: string, count: number, ops: number):
 };
 
 /** Setting handlers, and what holds them made and taken down (no clicks). */
-export const mountSuite = (api: ClickApi, want: Want): Row[] => {
+export const mountSuite = (api: ClickApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   seeShapes(api);
   // On elements that have none: ops = handlers
@@ -379,7 +379,7 @@ const LINE =
   "<li><span>item</span><b>1</b><button>+</button><button>-</button><button>x</button></li>";
 
 /** Components whole, their clicks included. */
-export const appSuite = (api: ClickApi, want: Want): Row[] => {
+export const appSuite = (api: ClickApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   seeShapes(api);
   // A shopping cart: a keyed list of 200 lines with three handlers each, 100 clicks that write the

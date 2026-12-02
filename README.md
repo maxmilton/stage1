@@ -27,7 +27,7 @@ An app imports its signals from one of three tiers, each with its own core:
 
 All three export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
 
-The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation.
+The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology and [code conventions](docs/conventions.md) when contributing.
 
 ```ts
 import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code
@@ -125,10 +125,34 @@ sub(selected, (next) => {
 
 - It keeps its own copies of the key and the items because a batch that writes both signals may run either sub first: `lit` stays the row for `id`, and the scan matches the rows in the DOM.
 - A selection change scans the items: O(n), about 1 µs per thousand rows in Chromium's optimising tiers and 12 µs without a JIT, against nothing per row created or removed. To select often in a large list, or in a parent that holds other elements, keep a `Map` from key to row instead (`set` in `create`, `delete` in `drop`): every row created and removed then pays for it.
-- Keys compare with `===`, as the list matches them. Several selections over one list (selected, focused) are independent subs.
+- This selection recipe compares keys with `===`; use stable keys that also compare the same in a Map (not NaN). Several selections over one list (selected, focused) are independent subs.
 - On `stage1/ultralite`, a write to the selection from a list callback runs its sub inside the reconcile, against rows that are half done: unsupported.
 
 [`examples/select.ts`](examples/select.ts) is this composition, tested.
+
+### Signal types
+
+`Signal<T>` is writable through `set` and invariant in `T`: create a signal with the full value
+type you intend to write, such as `signal<"idle" | "ready">("idle")`. A narrower signal cannot be
+widened to a writable alias. `ReadonlySignal<T>` is a covariant, type-only view of the same signal;
+read it with `.v`, `get`, `sub` or `scheduledSub` where available, but not `set` or `trigger`.
+
+```ts
+import { get, type ReadonlySignal, set, signal } from "stage1";
+
+const status = signal<"idle" | "ready">("idle");
+const view: ReadonlySignal<string> = status;
+set(status, "ready");
+get(view);
+```
+
+Use `ReadonlySignal<unknown>` for heterogeneous read-only collections. A union of differently typed
+writable signals must be narrowed before writing; `trigger` accepts such a union because it does not
+supply a replacement value. Readonly views do not freeze objects or restrict access at runtime.
+
+In the full tier, a union mixing signals and computeds of different value types may need an
+explicit value type for `get`, `sub` or `scheduledSub`, e.g. `get<number | string>(source)`.
+The APIs keep a single value type parameter rather than separate inference overloads.
 
 ### Computed values (`stage1`)
 
@@ -144,15 +168,15 @@ Cleanup reads are untracked. A cleanup runs under the rerunning effect during th
 
 To dispose a root with `using` (`using app = scope(() => …)`: disposed when the block ends), run the init code in [`examples/disposable/disposable.ts`](examples/disposable/disposable.ts) (tested, not exported; copy it) once at startup. It sets `Symbol.dispose` once on the prototype every node shares, so it costs nothing per node; a property on each node would change its shape and slow the core. Its `declare module "stage1"` augmentation types every effect, sub, scope and computed as `Disposable`, in the whole TypeScript program that includes it.
 
-Code that runs later (an event handler, a timer, a promise callback) runs with no owner, so a scope made there is a root. To make it the component's, keep `const parent = owner()` while the component's body runs and create inside `within(parent, fn)` later:
+Code that runs later (an event handler, a timer, a promise callback) runs with no owner, so a scope made there is a root. To make it the component's, keep the owner handle while the component's body runs and create inside `within(parentOwner, fn)` later:
 
 ```ts
 import { defer, listen, owner, scope, within } from "stage1";
 
 scope(() => {
-  const parent = owner()!;
+  const parentOwner = owner()!;
   const onClick = () => {
-    within(parent, () => {
+    within(parentOwner, () => {
       scope(() => mountDialog());
     });
   };
@@ -224,7 +248,7 @@ scope(() => {
 - Provide before making children: a value provided first is still registered while those children's cleanups run (newest first), one provided after them is already gone.
 - `inject` and `provide` inside a computed's getter are errors (development builds throw): a computed has no owner of its own, so resolve outside it and read the result inside.
 - Cost: nothing when unused (an app that does not import them ships none of it). The first `provide` on an owner adds a cleanup and a small entry; a replace is a lookup and a field write. `inject` does one `WeakMap` lookup per owner it climbs, and owners keep their children newest first with no parent pointer, so climbing from an owner also steps over every sibling made after it. While a tree is built each owner is its owner's newest child, so inject during building is cheap. Later, from an old owner with many newer siblings, it is not: `within` the first of 10,000 rows steps over the other 9,999 (tens of microseconds even in optimized code).
-- `ownerOf(node)` returns the owner of an effect, sub, scope or computed, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
+- `ownerOf(handle)` returns the owner of an effect, sub, scope or computed, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
 - Context needs `WeakMap` (Chrome 36, Edge 12, Firefox 6, Safari 8).
 
 ### Events
@@ -511,7 +535,7 @@ const total = transaction((tx) => {
 - **Savepoints**: `tx.savepoint(fn)` runs `fn` with a nested handle that reads the staged values around it. When it returns, its writes join the parent's (published only with the outermost transaction); when it throws, only its own writes are discarded. Use `inner` while it runs: the parent handle throws until it ends. A `transaction` called inside another's `fn` is independent, not a savepoint: it publishes when it returns.
 - **Reads**: `tx.get` is untracked. `get`, `.v` and computeds see committed values only, so derive from a reader: `const amount = (r: { get: Transaction["get"] }) => r.get(qty) * r.get(price);` gives `amount(tx)` inside a transaction and, with `const committed = { get };` made once, `computed(() => amount(committed))` outside. Its methods are prototype methods: pass `tx`, not `tx.get`.
 - **What it does not undo**: a plain `set` inside `fn` (written at once, and kept on a throw), a value changed in place (stage a new one: `tx.set(items, [...tx.get(items), item])`), effects, subs and scopes created in `fn`, the DOM, requests. A reader that throws once the writes are published throws out of `transaction`, and the writes stay.
-- **Synchronous only**: the types reject a callback that returns a promise, and development builds throw before publishing; a handle used after its transaction ends throws.
+- **Synchronous only**: the types reject statically known callable `then` results, and development builds throw before publishing any thenable. Explicitly erasing a callback’s return type to `void` or `unknown` can bypass the type check; the synchronous contract still applies. A handle used after its transaction ends throws.
 - **Not isolated from other writers**: an unstaged `tx.get` reads the signal's current value.
 - **When not to use it**: values that can be computed and checked before any write need only `batch(() => { set(a, nextA); set(b, nextB); })`, which is faster. A transaction earns its place with a dynamic set of writes, staging code split across functions, read-your-writes, or savepoints. It also turns repeated writes to one signal into one `set`: with many readers that beats a `batch` (1024 writes to a signal with 32 effects: 4–8 µs against 73–90 µs on current V8 and JSC).
 

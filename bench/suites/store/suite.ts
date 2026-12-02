@@ -7,8 +7,8 @@
 // as that harness's bundles were.
 
 import { TREE } from "../../tool/config.ts";
-import type { Loaded, Suite } from "../../tool/suite.ts";
-import { SUITES } from "./groups.ts";
+import type { LoadedVariant, Suite } from "../../tool/suite.ts";
+import { GROUPS } from "./groups.ts";
 import { sizeEntries, sizeSanity } from "./size.ts";
 import {
   ADAPTER,
@@ -25,7 +25,7 @@ const FORM_EXPORTS = ["readB", "writeA", "writeB", "writeC", "writeD"];
 /** The earlier store harness's entry source, unchanged but for the cases path. */
 const entry = (
   variant: string,
-  { meta }: Loaded,
+  { meta }: LoadedVariant,
   group: string,
   cases: string,
   na: string[],
@@ -71,7 +71,7 @@ const objects = (variant: string): string => {
 
 export const suite: Suite = {
   name: "store",
-  groups: Object.fromEntries(Object.entries(SUITES).map(([group, { cases }]) => [group, cases])),
+  groups: Object.fromEntries(Object.entries(GROUPS).map(([group, { cases }]) => [group, cases])),
   defaults: { columns: ["signals", "klass", "reactive"] },
   picks: [
     ["create", "create4"],

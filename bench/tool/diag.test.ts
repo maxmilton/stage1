@@ -521,7 +521,7 @@ const buildCases = async (dir: string) => {
     maps: [String(terser.map), bun.map],
     bases: [process.cwd(), dir],
     roots: [dir],
-    kase: "one",
+    caseName: "one",
     cases: ["one", "two"],
   });
   return {

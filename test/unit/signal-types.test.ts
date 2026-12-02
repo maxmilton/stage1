@@ -15,6 +15,7 @@ import {
   effect,
   get,
   owner,
+  type ReadonlySignal,
   scheduledEffect,
   scheduledSub,
   type Scheduler,
@@ -32,6 +33,24 @@ import {
 describe("signal", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<Signal<"a">>().toExtend<ReadonlySignal<"a" | "b">>();
+    expectTypeOf<ReadonlySignal<"a">>().not.toExtend<Signal<"a">>();
+    expectTypeOf((a: Signal<"a">, b: Signal<"b">, choose: boolean) => {
+      const source = choose ? a : b;
+      const view: ReadonlySignal<"a" | "b"> = source;
+      const sources: ReadonlySignal<unknown>[] = [a, signal(1)];
+      expectTypeOf(get(source)).toEqualTypeOf<"a" | "b">();
+      expectTypeOf(get(view)).toEqualTypeOf<"a" | "b">();
+      expectTypeOf(get(sources[0])).toBeUnknown();
+      sub(view, (value) => {
+        expectTypeOf(value).toEqualTypeOf<"a" | "b">();
+      });
+      sub(source, (_value: "a" | "b") => {});
+      // @ts-expect-error - a readonly view cannot be written
+      set(view, "b");
+      // @ts-expect-error - cannot write a union of differently typed writable signals
+      set(source, "a");
+    }).toBeFunction();
     expectTypeOf(signal).not.toBeAny();
     expectTypeOf(signal).toBeFunction();
     // Erased: `T` -> `unknown`.
@@ -62,7 +81,14 @@ describe("computed", () => {
     expectTypeOf(computed<number>).parameters.toEqualTypeOf<[fn: () => number]>();
     expectTypeOf(computed<number>).returns.toEqualTypeOf<Computed<number>>();
     expectTypeOf(() => computed(() => 1)).returns.toEqualTypeOf<Computed<number>>();
+    expectTypeOf<keyof Computed<number>>().toExtend<symbol>();
     expectTypeOf<Computed<number>>().not.toExtend<Computed<string>>();
+    expectTypeOf<Computed<"a">>().toExtend<Computed<string>>();
+    expectTypeOf((source: Computed<string>) => {
+      const alias: Omit<Computed<string>, "t"> = source;
+      // @ts-expect-error - omitting the type-only property must not allow reading the wrong type
+      get<number>(alias);
+    }).toBeFunction();
     expectTypeOf<Computed<number>>().not.toExtend<Signal<number>>();
   });
 });
@@ -73,12 +99,19 @@ describe("get", () => {
     expectTypeOf(get).not.toBeAny();
     expectTypeOf(get).toBeFunction();
     // Erased: `T` -> `unknown`.
-    expectTypeOf(get).parameters.toEqualTypeOf<[node: Signal<unknown> | Computed<unknown>]>();
+    expectTypeOf(get).parameters.toEqualTypeOf<
+      [source: ReadonlySignal<unknown> | Computed<unknown>]
+    >();
     expectTypeOf(get).returns.toBeUnknown();
-    expectTypeOf(get<number>).parameters.toEqualTypeOf<[node: Signal<number> | Computed<number>]>();
+    expectTypeOf(get<number>).parameters.toEqualTypeOf<
+      [source: ReadonlySignal<number> | Computed<number>]
+    >();
     expectTypeOf(get<number>).returns.toEqualTypeOf<number>();
     expectTypeOf((s: Signal<number>) => get(s)).returns.toEqualTypeOf<number>();
     expectTypeOf((c: Computed<string>) => get(c)).returns.toEqualTypeOf<string>();
+    expectTypeOf((source: ReadonlySignal<number> | Computed<string>) =>
+      get<number | string>(source),
+    ).returns.toEqualTypeOf<number | string>();
     expectTypeOf((e: Effect) => {
       // @ts-expect-error - an effect has no value
       get(e);
@@ -89,6 +122,16 @@ describe("get", () => {
 describe("set", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf((narrow: Signal<"a">) => {
+      // @ts-expect-error - a writable alias cannot widen the value type
+      const wide: Signal<"a" | "b"> = narrow;
+      set(wide, "b");
+      // @ts-expect-error - an explicit generic cannot widen the signal
+      set<"a" | "b">(narrow, "b");
+      // @ts-expect-error - a mapped type cannot bypass writable invariance
+      const structural: Pick<Signal<"a" | "b">, keyof Signal<"a" | "b">> = narrow;
+      set(structural, "b");
+    }).toBeFunction();
     expectTypeOf(set).not.toBeAny();
     expectTypeOf(set).toBeFunction();
     // Erased: `T` -> `unknown`.
@@ -127,10 +170,21 @@ describe("trigger", () => {
     expectTypeOf(trigger).not.toBeAny();
     expectTypeOf(trigger).toBeFunction();
     // Erased: `T` -> `unknown`.
-    expectTypeOf(trigger).parameters.toEqualTypeOf<[signal: Signal<unknown>]>();
+    expectTypeOf<Signal<number>>().toExtend<Parameters<typeof trigger>[0]>();
     expectTypeOf(trigger).returns.toBeVoid();
     expectTypeOf(trigger).returns.not.toBeUndefined();
-    expectTypeOf(trigger<number[]>).parameters.toEqualTypeOf<[signal: Signal<number[]>]>();
+    expectTypeOf<Signal<number[]>>().toExtend<Parameters<typeof trigger<number[]>>[0]>();
+    expectTypeOf<ReadonlySignal<number[]>>().not.toExtend<
+      Parameters<typeof trigger<number[]>>[0]
+    >();
+    expectTypeOf((source: Signal<"a"> | Signal<"b">, view: ReadonlySignal<"a" | "b">) => {
+      trigger(source);
+      trigger<"a" | "b">(source);
+      // @ts-expect-error - trigger needs the writable capability
+      trigger(view);
+      // @ts-expect-error - explicit trigger type must match the source value type
+      trigger<number>(source);
+    }).toBeFunction();
     expectTypeOf((s: Signal<number[]>, c: Computed<number[]>) => {
       trigger(s);
       // @ts-expect-error - a computed is not a signal: it is not written
@@ -197,11 +251,16 @@ describe("scheduledSub", () => {
   test("types", () => {
     expect.assertions(0);
     expectTypeOf(scheduledSub).not.toBeAny();
+    expectTypeOf((source: ReadonlySignal<number> | Computed<string>) => {
+      scheduledSub<number | string>(source, (value) => {
+        expectTypeOf(value).toEqualTypeOf<number | string>();
+      });
+    }).toBeFunction();
     expectTypeOf(scheduledSub).toBeFunction();
     // Erased: `T` -> `unknown`.
     expectTypeOf(scheduledSub).parameters.toEqualTypeOf<
       [
-        source: Signal<unknown> | Computed<unknown>,
+        source: ReadonlySignal<unknown> | Computed<unknown>,
         fn: (value: unknown) => void,
         schedule?: Scheduler | undefined,
       ]
@@ -209,12 +268,15 @@ describe("scheduledSub", () => {
     expectTypeOf(scheduledSub).returns.toEqualTypeOf<Effect>();
     expectTypeOf(scheduledSub<number>).parameters.toEqualTypeOf<
       [
-        source: Signal<number> | Computed<number>,
+        source: ReadonlySignal<number> | Computed<number>,
         fn: (value: number) => void,
         schedule?: Scheduler | undefined,
       ]
     >();
-    expectTypeOf((s: Signal<number>, c: Computed<string>) => {
+    expectTypeOf((s: Signal<number>, c: Computed<string>, view: ReadonlySignal<"a" | "b">) => {
+      scheduledSub(view, (value) => {
+        expectTypeOf(value).toEqualTypeOf<"a" | "b">();
+      });
       scheduledSub(s, (value) => {
         expectTypeOf(value).toEqualTypeOf<number>();
       });
@@ -256,15 +318,20 @@ describe("sub", () => {
   test("types", () => {
     expect.assertions(0);
     expectTypeOf(sub).not.toBeAny();
+    expectTypeOf((source: ReadonlySignal<number> | Computed<string>) => {
+      sub<number | string>(source, (value) => {
+        expectTypeOf(value).toEqualTypeOf<number | string>();
+      });
+    }).toBeFunction();
     expectTypeOf(sub).toBeFunction();
     // Erased: `T` -> `unknown`.
     expectTypeOf(sub).parameters.toEqualTypeOf<
-      [source: Signal<unknown> | Computed<unknown>, fn: (value: unknown) => void]
+      [source: ReadonlySignal<unknown> | Computed<unknown>, fn: (value: unknown) => void]
     >();
     // An effect's handle: dispose takes it
     expectTypeOf(sub).returns.toEqualTypeOf<Effect>();
     expectTypeOf(sub<number>).parameters.toEqualTypeOf<
-      [source: Signal<number> | Computed<number>, fn: (value: number) => void]
+      [source: ReadonlySignal<number> | Computed<number>, fn: (value: number) => void]
     >();
     expectTypeOf((s: Signal<number>, c: Computed<string>) => {
       sub(s, (value) => {
@@ -296,7 +363,7 @@ describe("dispose", () => {
     expect.assertions(0);
     expectTypeOf(dispose).not.toBeAny();
     expectTypeOf(dispose).toBeFunction();
-    expectTypeOf(dispose).parameters.toEqualTypeOf<[node: Effect | Scope | Computed<unknown>]>();
+    expectTypeOf(dispose).parameters.toEqualTypeOf<[handle: Effect | Scope | Computed<unknown>]>();
     expectTypeOf(dispose).returns.toBeVoid();
     expectTypeOf(dispose).returns.not.toBeUndefined();
     // Opt-in (examples/disposable, typed in a program of its own): handles are not Disposable

@@ -59,13 +59,13 @@
 //   Trigger invalidates every existing node record with private queue, temporarily does the same
 //   to source v, then restores through set. A new node does not inherit an earlier invalidation.
 // - I4 Handles: p names a newer node or source exactly while the node is live; undefined p means
-//   disposed. Dispose reads p once, repairs previous.s and the older node's p, repairs walk.n,
+//   disposed. Dispose reads p once, repairs newer.s and the older node's p, repairs walk.n,
 //   then clears v, s, g and p. Both neighbour kinds have s. A retained disposed handle reaches no
 //   source, neighbour, callback closure or historical value through its fields. Repeated disposal
 //   cannot affect a replacement; every later subscription gets its own node. Source s may be
 //   undefined before any sub, after disposal, or while the now-empty source is still pending.
-// - I5 Cursor: before testing each node's record, assign walk.n = x.s. After its callback, resume
-//   at that shared cursor because user code may have disposed x or a later node. Disposing the
+// - I5 Cursor: before testing each node's record, assign walk.n = n.s. After its callback, resume
+//   at that shared cursor because user code may have disposed n or a later node. Disposing the
 //   node named by walk.n advances it before clearing that node's links; repeated removals keep
 //   advancing it. Other removals repair only the ordinary links. Prepending nodes cannot move
 //   the continuation ahead of its suffix. Equal-record iterations make the same cursor update,
@@ -145,24 +145,50 @@
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
 // oxlint-disable typescript/no-unnecessary-boolean-literal-compare oxclippy/bool-comparison
 // oxlint-disable unicorn/explicit-length-check
-// oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
 
+// ── Types ──────────────────────────────────────────────────────────
+
 declare const brand: unique symbol;
-export interface Signal<T> {
-  /** The current value. Write through set. */
+declare const writable: unique symbol;
+
+/** A read-only view of a signal, with no additional runtime storage. */
+export interface ReadonlySignal<out T> {
+  /** The current value (an untracked read). */
   readonly v: T;
   readonly [brand]: "signal";
 }
 
-/** Independent subscription handle, returned by sub and scheduledSub. */
+/** A writable signal, invariant in its value type. */
+export interface Signal<in out T> extends ReadonlySignal<T> {
+  /** Type only: writable aliases cannot widen the value type. */
+  readonly [writable]: (value: T) => void;
+}
+
+/** Trigger needs the writable capability, not the type of a replacement value. */
+type TriggerableSignal<T> = ReadonlySignal<T> & {
+  readonly [writable]: (value: never) => void;
+};
+
+/** Independent sub handle, returned by sub and scheduledSub. */
 export interface Effect {
   readonly [brand]: "effect";
 }
 
+/**
+ * Arranges at most one later invocation of `run` per accepted request, outside every batch,
+ * reactive callback and computed evaluation. Submission must not throw or perform reactive
+ * operations. Return values and callback arguments are ignored. A disposed runner's request
+ * may be abandoned; repeated or stale invocations are unsupported.
+ * See SCHED-01 in docs/signal-semantics.md.
+ */
+export type Scheduler = (run: () => void) => unknown;
+
+// ── Representation ──────────────────────────────────────────────────────────
+
 /** Source only; every callback has an independent linked node. */
-interface Head {
+interface Source {
   /** Current value. */
   v: unknown;
   /** Newest live subscriber, or undefined even after a previously populated source empties. */
@@ -180,31 +206,38 @@ interface Node {
   /** Older subscriber, cleared on disposal. */
   s: Node | undefined;
   /** Live callback, cleared on disposal. */
-  g: Function | undefined;
+  g: ((value: unknown) => void) | undefined;
   /** Newer subscriber/source while live; undefined after disposal. */
-  p: Head | Node | undefined;
+  p: Source | Node | undefined;
 }
+
+// ── State ──────────────────────────────────────────────────────────
 
 /** True throughout a notification pass, initial sub call or batch. */
 let held = false;
+
 /** Pending sources (LIFO, distinct); also the private trigger and error sentinel. */
-const queue: Head[] = [];
+const queue: Source[] = [];
+
 /** Continuation for every node iteration; disposal repairs it before clearing links (I5). */
 const walk = { n: undefined as Node | undefined };
+
 /** Invalidated record of the notification about to begin; consumed before user code (I7). */
 let forced = false;
 
-// Exports are typed by annotation: internal shapes need no per-call alias.
+// Public annotations keep opaque types separate from erased parameters without runtime aliases.
+
+// ── Values ──────────────────────────────────────────────────────────
 
 /** Creates an unobserved writable value. Read .v or get; write through set. */
-export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
-  ({ v: value, s: undefined, q: false }) as never;
+export const signal = <T>(value: T): Signal<T> =>
+  ({ v: value, s: undefined, q: false }) as unknown as Signal<T>;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
+export const get: <T>(source: ReadonlySignal<T>) => T = ((s: Source): unknown => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
   return s.v;
-}) as never;
+}) as unknown as typeof get;
 
 /**
  * Stores a changed value (===). At rest delivers notifications and cascading writes before
@@ -212,7 +245,7 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * source until that holder ends. Multiple writes to a pending source coalesce.
  */
 export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
-  s: Head,
+  s: Source,
   value: unknown,
 ): void => {
   if (process.env.NODE_ENV !== "production") {
@@ -229,7 +262,21 @@ export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
       }
     }
   }
-}) as never;
+}) as unknown as typeof set;
+
+/**
+ * Notifies subs of a signal whose value was mutated in place (`s.v.push(1); trigger(s)`).
+ * Lists need a new array. Prefer the documented tick recipe for speed and size.
+ */
+export const trigger: <T>(signal: TriggerableSignal<T>) => void = ((s: Source): void => {
+  if (process.env.NODE_ENV !== "production") checkSignal(s, "trigger");
+  const value = s.v;
+  // Void every historical record and the source value, then restore it through set.
+  for (let n: Source | Node | undefined = s; n !== undefined; n = n.s) n.v = queue;
+  set(s as unknown as Signal<unknown>, value);
+}) as unknown as typeof trigger;
+
+// ── Runners and lifecycle ──────────────────────────────────────────────────────────
 
 /**
  * Calls fn now and after changes, until its handle is disposed. Writes made by the initial
@@ -237,139 +284,55 @@ export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
  * frame's end. If the initial call or its at-rest drain throws, dispose the sub before rethrowing
  * (no handle is returned). A throw in a later enclosing drain does not dispose the sub.
  */
-export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
-  s: Head,
-  fn: Function,
+export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
+  s: Source,
+  fn: (value: unknown) => void,
 ): Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "sub");
   // Every sub owns a fresh node; retaining an old handle cannot affect this insertion.
-  const next = s.s;
-  const x = (s.s = { v: s.v, s: next, g: fn, p: s });
-  if (next !== undefined) next.p = x;
+  const older = s.s;
+  const n = (s.s = { v: s.v, s: older, g: fn, p: s });
+  if (older !== undefined) older.p = n;
   // A successful initial call can still lose its handle if its drain throws: keep both
   // inside this try. On failure dispose before leave, so queued writes cannot call it again.
-  const was = held;
+  const prevHeld = held;
   held = true;
   try {
     fn(s.v);
-    leave(was);
+    leave(prevHeld);
   } catch (error) {
-    dispose(x as never);
-    leave(was);
+    dispose(n as unknown as Effect);
+    leave(prevHeld);
     throw error;
   }
-  return x;
-}) as never;
+  return n;
+}) as unknown as typeof sub;
 
 /** Stops a sub and clears every reference it owns. The handle stays independent. */
-export const dispose: (handle: Effect) => void = ((x: Node): void => {
-  if (process.env.NODE_ENV !== "production") checkHandle(x);
-  const previous = x.p;
-  if (previous !== undefined) {
+export const dispose: (handle: Effect) => void = ((n: Node): void => {
+  if (process.env.NODE_ENV !== "production") checkHandle(n);
+  const newer = n.p;
+  if (newer !== undefined) {
     // Repair the list and active continuation before releasing this node's references.
-    const next = (previous.s = x.s);
-    if (next !== undefined) next.p = previous;
-    if (walk.n === x) walk.n = next;
-    x.g = x.v = x.s = x.p = undefined;
+    const older = (newer.s = n.s);
+    if (older !== undefined) older.p = newer;
+    if (walk.n === n) walk.n = older;
+    n.g = n.v = n.s = n.p = undefined;
   }
-}) as never;
+}) as unknown as typeof dispose;
 
-// Outer-end drain shared without making batch depend on disposal. A failed sub disposes first.
-const leave = (was: boolean): void => {
-  held = was;
-  if (was === false && queue.length !== 0) flush(queue.pop()!);
-};
 /** Defers notifications to the end of the outermost batch (or enclosing callback). */
 export const batch = <T>(fn: () => T): T => {
-  const was = held;
+  const prevHeld = held;
   held = true;
   try {
     return fn();
   } finally {
-    leave(was);
+    leave(prevHeld);
   }
 };
 
-/**
- * Dev only: every source has q, even when empty; nodes do not. Full and ultralite shapes lack
- * q. This is a kind diagnostic, not validation of cross-copy runtime interoperability.
- */
-const checkSignal = (s: unknown, op: string): void => {
-  if (typeof s !== "object" || s === null || !("q" in s)) {
-    report(
-      "critical",
-      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a sub's handle)`,
-    );
-  }
-};
-
-/** Dev only: a node has p; a full-tier handle additionally has f. */
-const checkHandle = (x: unknown): void => {
-  if (typeof x === "object" && x !== null && "q" in x) {
-    report("critical", "dispose of a signal, not a stage1/lite sub's handle");
-  } else if (typeof x !== "object" || x === null || !("p" in x) || "f" in x) {
-    report(
-      "critical",
-      `dispose of ${valueName(x)}, not a stage1/lite sub's handle (a stage1 effect, sub, or scope is not one)`,
-    );
-  }
-};
-
-/** Dev only: callback attempts in the current pass, to bound endless write loops. */
-let calls = 0;
-
-/** Dev only: inside the delivery try so an over-limit pass drains before throwing. */
-const checkPass = (): void => {
-  checkCycle(++calls, "cycle: a pass called subs a million times");
-};
-
-// One pass handles every notified write and held drain, plus development's private
-// scheduled source. Holding the entire pass avoids per-callback flag changes.
-const flush = (s: Head): void => {
-  let error: unknown = queue;
-  if (process.env.NODE_ENV !== "production") calls = 0;
-  held = true;
-  for (;;) {
-    s.q = false;
-    // Set the continuation even for equal records. Using it as the update step makes
-    // normal termination imply walk.n === undefined, without a separate end-of-walk clear.
-    for (let x = s.s; x !== undefined; x = walk.n) {
-      walk.n = x.s;
-      if (x.v !== s.v) {
-        try {
-          if (process.env.NODE_ENV !== "production") checkPass();
-          forced = x.v === queue;
-          (void 0, x.g!)((x.v = s.v));
-        } catch (error_) {
-          error = error_;
-        }
-      }
-    }
-    if (queue.length === 0) break;
-    s = queue.pop()!;
-  }
-  held = false;
-  if (error !== queue) throw error;
-};
-
-/**
- * Notifies subs of a signal whose value was mutated in place (`s.v.push(1); trigger(s)`).
- * Lists need a new array. Prefer the documented tick recipe for speed and size.
- */
-export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
-  if (process.env.NODE_ENV !== "production") checkSignal(s, "trigger");
-  const value = s.v;
-  // Void every historical record and the source value, then restore it through set.
-  for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) x.v = queue;
-  set(s as never, value);
-}) as never;
-
-/**
- * Accepts at most one later invocation of run per request, outside callbacks and batches.
- * Submission must not throw or perform reactive operations; the return value is ignored. A
- * disposed job may be abandoned. Duplicate/stale invocation is outside SCHED-01.
- */
-export type Scheduler = (run: () => void) => unknown;
+// ── Scheduled ──────────────────────────────────────────────────────────
 
 /**
  * Calls fn now as sub does; later changes request schedule (queueMicrotask by default). Coalesces
@@ -379,10 +342,14 @@ export type Scheduler = (run: () => void) => unknown;
  * without cancelling its host request.
  */
 export const scheduledSub: <T>(
-  signal: Signal<T>,
+  source: ReadonlySignal<T>,
   fn: (value: T) => void,
   schedule?: Scheduler,
-) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Node => {
+) => Effect = ((
+  s: Source,
+  fn: (value: unknown) => void,
+  schedule: Scheduler = queueMicrotask,
+): Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "scheduledSub");
 
   // Last live delivery, invalidated by a forced core notification (I7).
@@ -405,13 +372,13 @@ export const scheduledSub: <T>(
     }
   };
 
-  // Production reuses batch(call), with no per-commit closure or synthetic head.
+  // Production reuses batch(call), with no per-commit closure or synthetic source.
   // Dev keeps a private source with one permanent node to count the first attempt too.
-  let p: Head;
+  let commitSource: Source;
   if (process.env.NODE_ENV !== "production") {
-    p = signal(queue) as never;
+    commitSource = signal(queue) as unknown as Source;
     // Neither private object escapes, so this node cannot be disposed or removed by user code.
-    p.s = { v: undefined, s: undefined, g: call, p };
+    commitSource.s = { v: undefined, s: undefined, g: call, p: commitSource };
   }
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production" && held === true) {
@@ -426,16 +393,88 @@ export const scheduledSub: <T>(
         if (process.env.NODE_ENV === "production") {
           if (last !== s.v) batch(call);
         } else {
-          p!.s!.v = last;
-          p!.v = s.v;
-          flush(p!);
+          commitSource!.s!.v = last;
+          commitSource!.v = s.v;
+          flush(commitSource!);
         }
       } finally {
         state = 0;
       }
     }
   };
-  const h: Node = sub(s as never, call as never) as never;
+  const h = sub(s as unknown as ReadonlySignal<unknown>, call) as unknown as Node;
   state = 0;
   return h;
-}) as never;
+}) as unknown as typeof scheduledSub;
+
+// ── Delivery ──────────────────────────────────────────────────────────
+
+// Outer-end drain shared without making batch depend on disposal. A failed sub disposes first.
+const leave = (prevHeld: boolean): void => {
+  held = prevHeld;
+  if (prevHeld === false && queue.length !== 0) flush(queue.pop()!);
+};
+
+// One pass handles every notified write and held drain, plus development's private
+// scheduled source. Holding the entire pass avoids per-callback flag changes.
+const flush = (s: Source): void => {
+  let error: unknown = queue;
+  if (process.env.NODE_ENV !== "production") attempts = 0;
+  held = true;
+  for (;;) {
+    s.q = false;
+    // Set the continuation even for equal records. Using it as the update step makes
+    // normal termination imply walk.n === undefined, without a separate end-of-walk clear.
+    for (let n = s.s; n !== undefined; n = walk.n) {
+      walk.n = n.s;
+      if (n.v !== s.v) {
+        try {
+          if (process.env.NODE_ENV !== "production") checkPass();
+          forced = n.v === queue;
+          (void 0, n.g!)((n.v = s.v));
+        } catch (error_) {
+          error = error_;
+        }
+      }
+    }
+    if (queue.length === 0) break;
+    s = queue.pop()!;
+  }
+  held = false;
+  if (error !== queue) throw error;
+};
+
+// ── Development checks ──────────────────────────────────────────────────────────
+
+/** Dev only: callback attempts in the current pass, to bound endless write loops. */
+let attempts = 0;
+
+/**
+ * Dev only: every source has q, even when empty; nodes do not. Full and ultralite shapes lack
+ * q. This is a kind diagnostic, not validation of cross-copy runtime interoperability.
+ */
+const checkSignal = (s: unknown, op: string): void => {
+  if (typeof s !== "object" || s === null || !("q" in s)) {
+    report(
+      "critical",
+      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a sub's handle)`,
+    );
+  }
+};
+
+/** Dev only: a node has p; a full-tier handle additionally has f. */
+const checkHandle = (n: unknown): void => {
+  if (typeof n === "object" && n !== null && "q" in n) {
+    report("critical", "dispose of a signal, not a stage1/lite sub's handle");
+  } else if (typeof n !== "object" || n === null || !("p" in n) || "f" in n) {
+    report(
+      "critical",
+      `dispose of ${valueName(n)}, not a stage1/lite sub's handle (a stage1 effect, sub, or scope is not one)`,
+    );
+  }
+};
+
+/** Dev only: inside the delivery try so an over-limit pass drains before throwing. */
+const checkPass = (): void => {
+  checkCycle(++attempts, "cycle: a pass called subs a million times");
+};

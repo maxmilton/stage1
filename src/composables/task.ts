@@ -156,7 +156,7 @@
 //   only at the next run would miss disposal; a record as the token makes a local `set` drop the
 //   load, or, put back, gives a superseded run its right again; a key as the token lets a key's
 //   first load land for its second.
-// - `then(ok, fail)`: with `.catch`, or an `await` in the `try`, what a reader throws becomes the
+// - `then(ok, err)`: with `.catch`, or an `await` in the `try`, what a reader throws becomes the
 //   task's error; with any wrapper (`new Promise`, an async function, one more `then`) a native
 //   promise lands a turn late, after those who await it. The intrinsic `then`: one that was set on
 //   the promise lands in the run, twice, or in the teardown (the old run's value under the next
@@ -201,7 +201,7 @@
 // ../signal.ts); then(ok, err) is deliberate (below):
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 
-import { report, taskRuns } from "../dev.ts";
+import { report, taskRunners } from "../dev.ts";
 import { effect, owner, set, type Signal, signal } from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 
@@ -262,7 +262,7 @@ export const task: {
       Fallback
     >,
   );
-  let watch: Watch;
+  let watch: TaskWatch;
   if (process.env.NODE_ENV !== "production") watch = checkCreate();
   effect(() =>
     process.env.NODE_ENV !== "production"
@@ -279,11 +279,11 @@ const runTask = <T, Fallback>(
   fn: () => T | Idle | PromiseLike<T | Idle>,
   state: Task<T, Fallback> | undefined,
   fallback: Fallback | undefined,
-  watch?: Watch,
+  watch?: TaskWatch,
 ): (() => void) | undefined => {
   if (process.env.NODE_ENV !== "production") {
-    checkRun(watch as Watch);
-    taskRuns.add(owner() as object);
+    checkRun(watch as TaskWatch);
+    taskRunners.add(owner() as object);
   }
   // Every outcome is told to one of the two: a plain value or a throw now, a promise's in a job
   const ok = (value: T | Idle): void => {
@@ -292,36 +292,36 @@ const runTask = <T, Fallback>(
         status: value === IDLE ? TaskStatus.Idle : TaskStatus.Ready,
         value: value === IDLE ? fallback : value,
       } as TaskState<T, Fallback>;
-      if (process.env.NODE_ENV !== "production") land(watch as Watch, state, next);
+      if (process.env.NODE_ENV !== "production") land(watch as TaskWatch, state, next);
       else set(state, next);
     }
   };
-  const fail = (error: unknown): void => {
+  const err = (error: unknown): void => {
     if (state) {
       // Written out twice, not held in a const: Bun would keep that const (it reads `state`)
       if (process.env.NODE_ENV !== "production") {
         checkError(error);
-        land(watch as Watch, state, { status: TaskStatus.Error, value: state.v.value, error });
+        land(watch as TaskWatch, state, { status: TaskStatus.Error, value: state.v.value, error });
       } else set(state, { status: TaskStatus.Error, value: state.v.value, error });
     }
   };
   try {
-    const out = fn();
-    if (process.env.NODE_ENV !== "production") checkOwn(watch as Watch);
-    const promise = loadPromise<T | Idle>(out);
+    const result = fn();
+    if (process.env.NODE_ENV !== "production") checkSelfWrite(watch as TaskWatch);
+    const promise = loadPromise<T | Idle>(result);
     if (promise) {
       // Already pending (the first run, or a load it supersedes): no write, no reader runs. `.v`,
       // not get: a tracked read of its own state would re-run it on every landing. Read after fn:
       // what fn wrote to it stays. Pending is zero; falsy. Cleanup is not registered yet.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- this run is still active
       if (state!.v.status) set(state!, { status: TaskStatus.Pending, value: state!.v.value });
-      if (process.env.NODE_ENV !== "production") (watch as Watch).loading = true;
+      if (process.env.NODE_ENV !== "production") (watch as TaskWatch).loading = true;
       // A thenable settles once, in a job, after any teardown cleared its run's slots. An ordinary
       // promise passes through without an extra tick or object (./_internal.ts). Reactions use the
-      // intrinsic then(ok, fail), not .catch: a reader's throw stays reported; an overwritten
+      // intrinsic then(ok, err), not .catch: a reader's throw stays reported; an overwritten
       // `then` on the promise cannot call back at once, twice, in a teardown, or never.
       // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
-      void Promise.prototype.then.call(promise, ok, fail);
+      void Promise.prototype.then.call(promise, ok, err);
       return () => {
         // oxlint-disable-next-line no-multi-assign no-param-reassign -- detach both retained slots
         state = fallback = undefined;
@@ -329,16 +329,16 @@ const runTask = <T, Fallback>(
         if (process.env.NODE_ENV !== "production") watch = undefined;
       };
     }
-    ok(out as T | Idle);
+    ok(result as T | Idle);
   } catch (error) {
-    fail(error);
+    err(error);
   }
   // Synchronous runs need no cleanup.
   return undefined;
 };
 /* oxlint-enable typescript/non-nullable-type-assertion-style */
 
-// ── Dev Builds ───────────────────────────────────────────────────────────────
+// ── Development checks ───────────────────────────────────────────────────────────────
 
 // This module's own dev state; `report` is shared (../dev.ts).
 
@@ -349,9 +349,9 @@ const runTask = <T, Fallback>(
  * superseded such a load. `warned` (that a landing it led to ran it again), `lost`, `own`, and
  * `starved`: what it warned of.
  */
-interface Watch {
+interface TaskWatch {
   chain: number;
-  by: Watch | undefined;
+  by: TaskWatch | undefined;
   loading: boolean;
   superseded: number;
   warned: boolean;
@@ -361,12 +361,12 @@ interface Watch {
 }
 
 /** Dev builds only: the task whose landing is being delivered, if any. */
-let landing: Watch | undefined;
+let landing: TaskWatch | undefined;
 
 /** Dev builds only: a new task's check state; warns at the 10th task in a chain of landings. */
-const checkCreate = (): Watch => {
+const checkCreate = (): TaskWatch => {
   const by = landing;
-  const watch: Watch = {
+  const watch: TaskWatch = {
     chain: by === undefined ? 0 : by.chain + 1,
     by: undefined,
     loading: false,
@@ -392,7 +392,7 @@ const checkCreate = (): Watch => {
  * a landing its own led to (A's landing ran B, and B's landing runs A: up to 11 tasks round), and
  * once at the 100th run in a row that supersedes a load in flight.
  */
-const checkRun = (watch: Watch): void => {
+const checkRun = (watch: TaskWatch): void => {
   watch.superseded = watch.loading ? watch.superseded + 1 : 0;
   watch.loading = false;
   if (watch.superseded === 100 && !watch.starved) {
@@ -421,20 +421,20 @@ const checkRun = (watch: Watch): void => {
  */
 // The core's field names:
 // oxlint-disable id-length
-const checkOwn = (watch: Watch): void => {
-  interface Read {
+const checkSelfWrite = (watch: TaskWatch): void => {
+  interface Link {
     readonly D: { readonly v: unknown };
     readonly v: unknown;
-    readonly d: Read | undefined;
+    readonly d: Link | undefined;
   }
   // The core's node: `d` its links, `v` its cursor
-  const run = owner() as unknown as { readonly d: Read | undefined; readonly v: Read | undefined };
-  const stale = new Set<Read["D"]>();
-  let read = run.v === undefined ? undefined : run.d;
-  while (read !== undefined) {
-    if (Object.is(read.v, read.D.v)) stale.delete(read.D);
-    else stale.add(read.D);
-    read = read === run.v ? undefined : read.d;
+  const r = owner() as unknown as { readonly d: Link | undefined; readonly v: Link | undefined };
+  const stale = new Set<Link["D"]>();
+  let l = r.v === undefined ? undefined : r.d;
+  while (l !== undefined) {
+    if (Object.is(l.v, l.D.v)) stale.delete(l.D);
+    else stale.add(l.D);
+    l = l === r.v ? undefined : l.d;
   }
   if (stale.size > 0 && !watch.own) {
     watch.own = true;
@@ -452,7 +452,7 @@ const checkOwn = (watch: Watch): void => {
  * load leaves a pending one).
  */
 const land = <T, Fallback>(
-  watch: Watch,
+  watch: TaskWatch,
   state: Task<T, Fallback>,
   next: TaskState<T, Fallback>,
 ): void => {
@@ -470,12 +470,12 @@ const land = <T, Fallback>(
   }
   watch.loading = false;
   // A reader of this landing may make, or run, a task whose plain value lands inside it
-  const prev = landing;
+  const prevLanding = landing;
   landing = watch;
   try {
     set(state, next);
   } finally {
-    landing = prev;
+    landing = prevLanding;
   }
 };
 

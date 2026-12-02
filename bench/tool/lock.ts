@@ -24,9 +24,9 @@
 // - `mark` / `loadSince`: the same counters read at each host process's (or page's) start and end,
 //   so a burst too short to move a round's mean is pinned to the process it hit (`peakOf`).
 // - `schedOf`: the nice and scheduling policy of every process of this run (5 = SCHED_IDLE), in all
-//   and per arm: its descendants and each browser arm's tree (`armTree`: a container's processes
-//   are conmon's, not the run's); `taskSched` judges a browser arm's threads, `resetArm` sets every
-//   task of a container arm back to SCHED_OTHER at nice 0.
+//   and per engine: its descendants and each browser engine's tree (`engineTree`: a container's processes
+//   are conmon's, not the run's); `taskSched` judges a browser engine's threads, `resetEngineSched` sets every
+//   task of a container engine back to SCHED_OTHER at nice 0.
 
 // procfs/sysfs reads; the lock marker is an env var; proc/procs read best
 // oxlint-disable node/no-sync node/no-process-env oxclippy/similar-names
@@ -74,7 +74,7 @@ export const link = (name: string, found: string): string => {
 export interface Bins {
   bun: string;
   node: string;
-  /** podman's link, when podman is on PATH (the container arms need it). */
+  /** podman's link, when podman is on PATH (the container engines need it). */
   podman?: string;
 }
 let made: Bins | undefined;
@@ -359,12 +359,12 @@ const scopePids = (): Set<number> => {
 };
 
 /**
- * An arm's processes among `procs`: the trees under each root's topmost ancestor that is in
+ * An engine's processes among `procs`: the trees under each root's topmost ancestor that is in
  * `scope` and is neither `self` nor one of `stop` (the run's ancestors). A container's root (its
  * server) climbs to conmon, whose parent is systemd --user; a host browser's stops at once, its
  * parent being the run itself.
  */
-export const armTree = (
+export const engineTree = (
   procs: readonly Proc[],
   self: number,
   stop: ReadonlySet<number>,
@@ -386,9 +386,9 @@ export const armTree = (
 };
 
 /**
- * This run's processes among `procs` and whose each is: an arm's (its roots' armTree), or the
+ * This run's processes among `procs` and whose each is: an engine's (its roots' engineTree), or the
  * run's own ("": `self` and its other descendants). Not every process in its scope or tree: the
- * crash handler a Chromium arm left there (tree accounting adopts it) runs SCHED_IDLE under
+ * crash handler a Chromium engine left there (tree accounting adopts it) runs SCHED_IDLE under
  * ananicy-cpp's rule for it, and it only waits for a crash; a zombie (in either accounting; in
  * tree accounting each adopted orphan that exited) runs nothing. Neither has children to leave out
  * with it.
@@ -398,15 +398,15 @@ export const ownersOf = (
   self: number,
   stop: ReadonlySet<number>,
   scope: ReadonlySet<number>,
-  arms: Readonly<Record<string, readonly number[]>>,
+  engineRoots: Readonly<Record<string, readonly number[]>>,
 ): Map<number, string> => {
   const running = procs.filter(
     ({ comm, state }) => state !== "Z" && !comm.startsWith("chrome_crashpad"),
   );
   const owners = new Map<number, string>();
-  for (const [arm, roots] of Object.entries(arms))
-    for (const pid of armTree(running, self, stop, scope, roots))
-      if (!owners.has(pid)) owners.set(pid, arm);
+  for (const [engine, roots] of Object.entries(engineRoots))
+    for (const pid of engineTree(running, self, stop, scope, roots))
+      if (!owners.has(pid)) owners.set(pid, engine);
   for (const pid of descendantsOf(running, [self])) if (!owners.has(pid)) owners.set(pid, "");
   return owners;
 };
@@ -632,16 +632,16 @@ export const resetSched = (): string => {
 };
 
 /**
- * resetSched for every task of a container arm (`roots`' armTree: conmon, init, its server and
- * browser), after its launch: they start under ananicy-cpp's rules for their names (node:
+ * resetSched for every task of a container engine (`roots`' engineTree: conmon, init, its server
+ * and browser), after its launch: they start under ananicy-cpp's rules for their names (node:
  * SCHED_IDLE at nice 16, bash: nice −4), and processes forked later (WebKit's web processes)
- * inherit the reset. Only the arm's: other arms' processes keep their own scheduling, whichever
- * arms a run lists. ananicy-cpp's rescans set processes it names back (Firefox's to nice −4: the
- * per-page checks record it). Returns the tasks reset.
+ * inherit the reset. Only the engine's: other engines' processes keep their own scheduling,
+ * whichever engines a run lists. ananicy-cpp's rescans set processes it names back (Firefox's to
+ * nice −4: the per-page checks record it). Returns the tasks reset.
  */
-export const resetArm = (roots: readonly number[]): number => {
+export const resetEngineSched = (roots: readonly number[]): number => {
   const procs = allProcs();
-  return reset([...armTree(procs, process.pid, ancestorsOf(), scopePids(), roots)]);
+  return reset([...engineTree(procs, process.pid, ancestorsOf(), scopePids(), roots)]);
 };
 
 export interface TaskSched {
@@ -657,7 +657,7 @@ export interface TaskSched {
   notes: string[];
 }
 
-/** A browser arm's threads judged: SCHED_IDLE and positive nice on SCHED_OTHER fail it. */
+/** A browser engine's threads judged: SCHED_IDLE and positive nice on SCHED_OTHER fail it. */
 export const taskSched = (tasks: readonly Pick<Proc, "comm" | "nice" | "policy">[]): TaskSched => {
   const counts = new Map<string, number>();
   const comms = new Map<string, Set<string>>();
@@ -681,7 +681,7 @@ export const taskSched = (tasks: readonly Pick<Proc, "comm" | "nice" | "policy">
   };
 };
 
-/** Every thread of `roots` and of their descendants: a browser arm's processes, judged. */
+/** Every thread of `roots` and of their descendants: a browser engine's processes, judged. */
 export const treeSched = (roots: readonly number[]): TaskSched =>
   taskSched([...descendantsOf(allProcs(), roots)].flatMap((pid) => tasksOf(pid)));
 
@@ -706,12 +706,12 @@ const counted = (): SchedCount & { counts: Map<string, number> } => ({
 });
 
 /**
- * This run's processes (ownersOf: its descendants and each arm's tree, `arms` naming each arm's
- * roots): their scheduling, in all and per arm.
+ * This run's processes (ownersOf: its descendants and each engine's tree, `engineRoots` naming each
+ * engine's roots): their scheduling, in all and per engine.
  */
 export const schedOf = (
-  arms: Readonly<Record<string, readonly number[]>> = {},
-): SchedCount & { arms: Record<string, SchedCount> } => {
+  engineRoots: Readonly<Record<string, readonly number[]>> = {},
+): SchedCount & { byEngine: Record<string, SchedCount> } => {
   const procs = allProcs();
   // Tree accounting: every process of the run is in its tree, so none is outside
   const mine = BY_TREE ? "" : cgroupOf("self");
@@ -719,9 +719,9 @@ export const schedOf = (
     if (!BY_TREE) return cgroupOf(pid);
     return readProc(pid) === undefined ? undefined : "";
   };
-  const owners = ownersOf(procs, process.pid, ancestorsOf(), scopePids(), arms);
+  const owners = ownersOf(procs, process.pid, ancestorsOf(), scopePids(), engineRoots);
   const all = counted();
-  const byArm = new Map<string, ReturnType<typeof counted>>();
+  const byEngine = new Map<string, ReturnType<typeof counted>>();
   // A process gone since the listing (a closed page's content process) is neither in nor out
   const live = procs.flatMap((proc) => {
     const owner = owners.get(proc.pid);
@@ -729,10 +729,10 @@ export const schedOf = (
     return owner === undefined || group === undefined ? [] : [{ proc, owner, group }];
   });
   for (const { proc, owner, group } of live) {
-    let own = byArm.get(owner);
+    let own = byEngine.get(owner);
     if (own === undefined) {
       own = counted();
-      byArm.set(owner, own);
+      byEngine.set(owner, own);
     }
     const idle = tasksOf(proc.pid).some(({ policy }) => policy === SCHED_IDLE);
     const key = `${proc.comm} ${proc.nice}/${proc.policy}`;
@@ -748,8 +748,8 @@ export const schedOf = (
   });
   return {
     ...done(all),
-    arms: Object.fromEntries(
-      [...byArm].filter(([owner]) => owner !== "").map(([owner, tally]) => [owner, done(tally)]),
+    byEngine: Object.fromEntries(
+      [...byEngine].filter(([owner]) => owner !== "").map(([owner, tally]) => [owner, done(tally)]),
     ),
   };
 };
