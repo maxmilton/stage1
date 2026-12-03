@@ -5,7 +5,7 @@
 // image supplies only the OS libraries and /ms-playwright. Prints {"ws", "exe"} (or {"error"}) as
 // its first stdout line; the browser's stderr goes to stderr. Closes the browser and exits on stdin
 // EOF (the orchestrator closed the pipe, or died) or SIGTERM. The token only marks this process for
-// the host (its command line), which finds the arm's processes under it.
+// the host (its command line), which finds the engine's processes under it.
 // A plain node script: it waits for the server it starts
 // oxlint-disable node/no-top-level-await node/no-process-env unicorn/no-process-exit typescript/no-unsafe-assignment typescript/no-unsafe-call typescript/no-unsafe-member-access typescript/no-unsafe-argument
 

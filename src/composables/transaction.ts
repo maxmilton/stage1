@@ -42,8 +42,8 @@
 // - Async callbacks: the callback must finish synchronously. The types reject results with a
 //   statically known callable `then` property; erasing the return type to void or unknown can
 //   bypass that check.
-//   Development builds throw before publishing any thenable result. A handle used after its
-//   transaction ends throws.
+//   Development builds reject a thenable result before publishing any staged writes. A handle used
+//   after its transaction ends throws.
 // - Detached methods: `tx.get` and friends are prototype methods; pass `tx`, not `tx.get`.
 //
 // Prefer plain code when it is enough: values that can be computed and validated before any write

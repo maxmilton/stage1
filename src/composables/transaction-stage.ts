@@ -46,19 +46,19 @@ export class Stage {
     this.v = v;
   }
   get(s: Readable): unknown {
-    if (process.env.NODE_ENV !== "production" && this.k === undefined) closed();
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
     const i = (this.k as Readable[]).indexOf(s);
     return i < 0 ? s.v : (this.v as unknown[])[i];
   }
   set(s: Readable, value: unknown): void {
-    if (process.env.NODE_ENV !== "production" && this.k === undefined) closed();
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
     const k = this.k as Readable[];
     const i = k.indexOf(s);
     // A new signal's value goes at the end: `k` and `v` are always the same length
     (this.v as unknown[])[i < 0 ? k.push(s) - 1 : i] = value;
   }
   savepoint(fn: (tx: Stage) => unknown): unknown {
-    if (process.env.NODE_ENV !== "production" && this.k === undefined) closed();
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
     const k = this.k as Readable[];
     const t = new Stage(k, (this.v as unknown[]).slice());
     this.k = undefined;
@@ -80,7 +80,7 @@ export class Stage {
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
 /** Dev builds only: a handle used after it closed, or while one of its savepoints runs. */
-const closed = (): never =>
+const checkClosed = (): never =>
   report(
     "critical",
     "a transaction handle used after its transaction or savepoint ended, or while one of its savepoints runs (use the savepoint's handle)",
@@ -95,7 +95,7 @@ export const checkResult = (r: unknown): void => {
   ) {
     report(
       "critical",
-      "a transaction or savepoint callback returned a promise; transactions are synchronous, so its staged writes were discarded",
+      "a transaction or savepoint callback returned a thenable (such as a promise); transactions are synchronous, so its staged writes were discarded",
     );
   }
 };

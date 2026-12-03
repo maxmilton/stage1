@@ -1159,7 +1159,7 @@ describe("transaction: development checks", () => {
   const CLOSED =
     "stage1: a transaction handle used after its transaction or savepoint ended, or while one of its savepoints runs (use the savepoint's handle)";
   const ASYNC =
-    "stage1: a transaction or savepoint callback returned a promise; transactions are synchronous, so its staged writes were discarded";
+    "stage1: a transaction or savepoint callback returned a thenable (such as a promise); transactions are synchronous, so its staged writes were discarded";
   const untyped = transaction as (fn: (tx: Transaction) => unknown) => unknown;
 
   test.if(DEV)("a handle used after its transaction ends throws the closed-handle error", () => {
@@ -1183,12 +1183,12 @@ describe("transaction: development checks", () => {
     });
   });
 
-  test.if(DEV)("a promise-returning callback throws the promise error", () => {
+  test.if(DEV)("a promise-returning callback throws the thenable error", () => {
     expect.assertions(1);
     expect(() => untyped(async () => {})).toThrow(ASYNC);
   });
 
-  test.if(DEV)("a callable then result is rejected before publishing", () => {
+  test.if(DEV)("a non-Promise thenable result is rejected before publishing", () => {
     expect.assertions(2);
     const a = signal(1);
     expect(() =>
@@ -1212,7 +1212,7 @@ describe("transaction: development checks", () => {
     expect(a.v).toBe(1);
   });
 
-  test.if(DEV)("a promise-returning savepoint callback throws the promise error", () => {
+  test.if(DEV)("a promise-returning savepoint callback throws the thenable error", () => {
     expect.assertions(1);
     expect(
       transaction((tx) => {
@@ -1265,7 +1265,7 @@ describe("transaction: development checks", () => {
 });
 
 describe("stage1/lite transaction", () => {
-  test.if(DEV)("a callable then result is rejected before publishing", () => {
+  test.if(DEV)("a non-Promise thenable result is rejected before publishing", () => {
     expect.assertions(2);
     const a = lite.signal(1);
     expect(() =>
@@ -1273,7 +1273,7 @@ describe("stage1/lite transaction", () => {
         tx.set(a, 10);
         return { then() {} };
       }),
-    ).toThrow("transactions are synchronous");
+    ).toThrow("returned a thenable (such as a promise); transactions are synchronous");
     expect(a.v).toBe(1);
   });
 
@@ -1524,7 +1524,7 @@ describe("transaction in an app's build", () => {
     expect.assertions(2);
     const code = await bundle("{ transaction }", INDEX, "production");
     expect(code).not.toContain("transaction handle used after");
-    expect(code).not.toContain("returned a promise");
+    expect(code).not.toContain("returned a thenable");
   });
 
   // Guards the test above: the strings find the checks when they are bundled
@@ -1532,6 +1532,6 @@ describe("transaction in an app's build", () => {
     expect.assertions(2);
     const code = await bundle("{ transaction }", INDEX, "development");
     expect(code).toContain("transaction handle used after");
-    expect(code).toContain("returned a promise");
+    expect(code).toContain("returned a thenable");
   });
 });

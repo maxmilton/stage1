@@ -1,7 +1,7 @@
 // Signals, computeds, effects, subscriptions and scopes: an ownership-first intrusive tree over a
 // single-colour, value-recording dependency graph. An effect, subscription or scope owns the
-// runners, computeds, scopes and cleanups (`defer`) its run, or a `within` it, creates: they are disposed,
-// newest first, when it is disposed, and an effect's also before it re-runs.
+// runners, computeds, scopes and deferred cleanups created during its run or a `within` call with
+// its handle. It disposes them newest first on disposal; an effect also does so before each rerun.
 //
 // Public contract and tier profiles: ../docs/signal-semantics.md.
 // Design rationale, testing policy and known limitations: ../docs/signal-design.md.

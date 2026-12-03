@@ -1,8 +1,8 @@
-// A suite: one harness's cases and columns as a config the runner calls (the only per-harness
-// code). suites/<name>/suite.ts exports `suite`. Bundles run in the hosts (hosts/*): an entry calls
-// the suite's prelude first (unless --no-prelude), imports the column's code and the group's cases,
-// sets `globalThis.benchLoaded`, and calls `globalThis.benchReport(rows, error)` once (rows:
-// hosts/globals.ts `Row`); cases size their work with hosts/common.ts (`n`, `measure`, SMOKE).
+// A suite declares a comparison's groups, cases and variants; suites/<name>/suite.ts exports
+// `suite`. An entry imports the column's variant and the group's cases. After its imports load, it
+// calls the optional prelude (unless --no-prelude), sets `globalThis.benchLoaded`, runs the cases and
+// calls `globalThis.benchReport(rows, error)` once (rows: hosts/globals.ts `Row`). Cases size their
+// work with hosts/common.ts (`n`, `measure`, SMOKE).
 
 import { realpath } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
@@ -133,13 +133,13 @@ export const parseColumns = (
   return { columns, sources };
 };
 
-/** `source` calling the suite's prelude first when `prelude` (every entry the tool bundles). */
+/** If enabled and present, adds the prelude call before the entry's body, after imports load. */
 export const withPrelude = (suite: Suite, prelude: boolean, source: string): string =>
   prelude && suite.prelude !== undefined
     ? `import { prelude as benchPrelude } from ${JSON.stringify(suite.prelude)};\nbenchPrelude();\n${source}`
     : source;
 
-/** The entry the runner bundles: the suite's, calling its prelude first when `prelude`. */
+/** The entry the runner bundles, with the suite's prelude when enabled. */
 export const entryOf = (
   suite: Suite,
   prelude: boolean,
