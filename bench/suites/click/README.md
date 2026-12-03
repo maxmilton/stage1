@@ -32,9 +32,9 @@ bun $T run click listen unbounded bounded bounded-lazy marked path --mode=confir
 
 `bun $T run click` runs `document root onclick listener` (timed modes add `document~aa`).
 
-**It needs a DOM**, the only suite that does: page engines only, and its default engines are `chrome`
-and `chrome-maglev` instead of the tool's four. On `bun` or `node` every group stops with an error.
-Firefox and WebKit run it as information engines.
+**It needs a DOM**: page engines only, and its default engines are `chrome` and `chrome-maglev` instead
+of the tool's four. On `bun` or `node` every group stops with an error. Firefox and WebKit run it as
+information engines.
 
 ## Groups and cases
 

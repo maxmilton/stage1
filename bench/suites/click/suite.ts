@@ -1,9 +1,9 @@
 // The click suite: what click handling costs through stage1's `handleClick` (src/events.ts) and
 // without it, from setting a handler to a click reaching it. Variants are defined in variants/*.ts
 // (variants/README.md): `document` (one listener on the page, as apps write it: the base), the other
-// places to listen, direct listeners, and the dispatchers weighed with stage1's. The only suite that
-// needs a DOM: page engines only, so it names its own default engines. Every src/ import resolves into
-// this tree, or into --root. Every bundle first calls prelude.ts (the app-state prelude).
+// places to listen, direct listeners, and the dispatchers weighed with stage1's. It needs a DOM:
+// page engines only, so it names its own default engines. Every src/ import resolves into this tree,
+// or into --root. Every bundle first calls prelude.ts (the app-state prelude).
 
 import { TREE } from "../../tool/config.ts";
 import type { LoadedVariant, Suite } from "../../tool/suite.ts";
