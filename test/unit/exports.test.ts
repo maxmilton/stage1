@@ -150,6 +150,7 @@ describe("lite", () => {
     expectTypeOf<liteExports.Effect>().toEqualTypeOf<LiteEffect>();
     expectTypeOf<liteExports.Scheduler>().toEqualTypeOf<LiteScheduler>();
     expectTypeOf<liteExports.Transaction>().toEqualTypeOf<LiteTransaction>();
+    expectTypeOf<liteExports.Sync<number>>().toEqualTypeOf<Sync<number>>();
   });
 
   const publicExports = [

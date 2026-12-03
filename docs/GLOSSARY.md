@@ -18,3 +18,11 @@ A lazily evaluated, cached reactive outcome derived from dependencies (full only
 
 **Context key**:
 The identity under which an owner can provide a value to itself and its descendants (full only).
+
+## Transactions
+
+**Transaction**:
+A synchronous operation whose staged signal writes are published together on successful completion.
+
+**Savepoint**:
+A nested staging boundary whose successful writes join its containing **Transaction** or savepoint.

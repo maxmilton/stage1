@@ -1,6 +1,9 @@
 // What transaction promises: src/composables/transaction.ts (header and JSDoc), its stage1/lite copy,
 // and README "Transactions". Run in both modes: `bun test` and `NODE_ENV=production bun test`.
 
+// Exercise callable and noncallable then properties.
+// oxlint-disable unicorn/no-thenable
+
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { type Sync, type Transaction, transaction } from "../../src/composables/transaction.ts";
 import {
@@ -427,6 +430,9 @@ describe("transaction", () => {
     expectTypeOf<Sync<number>>().toEqualTypeOf<number>();
     expectTypeOf<Sync<Promise<number>>>().toBeNever();
     expectTypeOf<Sync<PromiseLike<number> | number>>().toEqualTypeOf<number>();
+    expectTypeOf<Sync<{ then: () => void }>>().toBeNever();
+    expectTypeOf<Sync<{ then: (value: number) => void }>>().toBeNever();
+    expectTypeOf<Sync<{ then: string }>>().toEqualTypeOf<{ then: string }>();
     expectTypeOf<keyof Transaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
     expectTypeOf<Transaction["get"]>().toEqualTypeOf<<T>(signal: ReadonlySignal<T>) => T>();
     expectTypeOf<Transaction["set"]>().toEqualTypeOf<
@@ -482,6 +488,17 @@ describe("transaction", () => {
       });
       // @ts-expect-error - a transaction is synchronous
       void transaction(async () => {});
+      // @ts-expect-error - a callable then is unsupported, even without PromiseLike's signature
+      transaction(() => ({ then() {} }));
+      // @ts-expect-error - a result that may be a thenable is not synchronous
+      transaction(() => (Math.random() > 0.5 ? 1 : { then() {} }));
+      expectTypeOf(transaction(() => ({ then: "not callable" }))).toEqualTypeOf<{ then: string }>();
+      // oxlint-disable-next-line typescript/no-confusing-void-expression -- check inferred return type
+      expectTypeOf(() => transaction(() => {})).returns.toEqualTypeOf<ReturnType<() => void>>();
+      transaction((tx) => {
+        // @ts-expect-error - the same restriction applies to savepoints
+        tx.savepoint(() => ({ then() {} }));
+      });
       // @ts-expect-error - a transaction is synchronous
       void transaction(() => Promise.resolve(1));
     }).toBeFunction();
@@ -1171,6 +1188,18 @@ describe("transaction: development checks", () => {
     expect(() => untyped(async () => {})).toThrow(ASYNC);
   });
 
+  test.if(DEV)("a callable then result is rejected before publishing", () => {
+    expect.assertions(2);
+    const a = signal(1);
+    expect(() =>
+      transaction<unknown>((tx) => {
+        tx.set(a, 10);
+        return { then() {} };
+      }),
+    ).toThrow(ASYNC);
+    expect(a.v).toBe(1);
+  });
+
   test.if(DEV)("a promise-returning callback publishes nothing", () => {
     expect.assertions(1);
     const a = signal(1);
@@ -1236,6 +1265,18 @@ describe("transaction: development checks", () => {
 });
 
 describe("stage1/lite transaction", () => {
+  test.if(DEV)("a callable then result is rejected before publishing", () => {
+    expect.assertions(2);
+    const a = lite.signal(1);
+    expect(() =>
+      liteTransaction<unknown>((tx) => {
+        tx.set(a, 10);
+        return { then() {} };
+      }),
+    ).toThrow("transactions are synchronous");
+    expect(a.v).toBe(1);
+  });
+
   /** Disposes lite subs when `using` ends. */
   const disposing = (...handles: lite.Effect[]): Disposable => ({
     [Symbol.dispose]: () => {
@@ -1415,6 +1456,19 @@ describe("stage1/lite transaction", () => {
       });
       // @ts-expect-error - a transaction is synchronous
       void liteTransaction(async () => {});
+      // @ts-expect-error - a callable then is unsupported, even without PromiseLike's signature
+      liteTransaction(() => ({ then() {} }));
+      // @ts-expect-error - a result that may be a thenable is not synchronous
+      liteTransaction(() => (Math.random() > 0.5 ? 1 : { then() {} }));
+      expectTypeOf(liteTransaction(() => ({ then: "not callable" }))).toEqualTypeOf<{
+        then: string;
+      }>();
+      // oxlint-disable-next-line typescript/no-confusing-void-expression -- check inferred return type
+      expectTypeOf(() => liteTransaction(() => {})).returns.toEqualTypeOf<ReturnType<() => void>>();
+      liteTransaction((tx) => {
+        // @ts-expect-error - the same restriction applies to savepoints
+        tx.savepoint(() => ({ then() {} }));
+      });
     }).toBeFunction();
   });
 });

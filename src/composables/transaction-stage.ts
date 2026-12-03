@@ -27,6 +27,9 @@
 
 import { report } from "../dev.ts";
 
+/** Excludes statically known thenables; transaction callbacks must return synchronously. */
+export type Sync<R> = R extends { then: (...args: never[]) => unknown } ? never : R;
+
 /** A signal of either tier, as a handle reads it. */
 interface Readable {
   readonly v: unknown;

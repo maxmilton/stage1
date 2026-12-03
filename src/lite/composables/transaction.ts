@@ -12,10 +12,9 @@
 import { type AnySignal, batch, type ReadonlySignal, set, type Signal } from "../signal.ts";
 // After the core, so a bundle orders the two as the tier's index does (test/unit/dist.test.ts)
 // oxfmt-ignore
-import { checkResult, Stage } from "../../composables/transaction-stage.ts";
+import { checkResult, Stage, type Sync } from "../../composables/transaction-stage.ts";
 
-/** `R`, or `never` for a promise: a transaction's callback must return synchronously. */
-export type Sync<R> = R extends PromiseLike<unknown> ? never : R;
+export type { Sync } from "../../composables/transaction-stage.ts";
 
 /** A transaction's handle: stages writes and reads them back. */
 export interface Transaction {

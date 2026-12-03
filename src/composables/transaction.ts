@@ -38,9 +38,11 @@
 //   overflow) can leave some signals written.
 // - Isolation from other writers: an unstaged `tx.get` reads the signal's current value, which other
 //   code may change between two reads.
-// - Async callbacks: the callback must finish synchronously (the types reject a promise-returning
-//   one; development builds throw before publishing). A handle used after its transaction ends
-//   throws.
+// - Async callbacks: the callback must finish synchronously. The types reject results with a
+//   statically known callable `then` property; erasing the return type to void or unknown can
+//   bypass that check.
+//   Development builds throw before publishing any thenable result. A handle used after its
+//   transaction ends throws.
 // - Detached methods: `tx.get` and friends are prototype methods; pass `tx`, not `tx.get`.
 //
 // Prefer plain code when it is enough: values that can be computed and validated before any write
@@ -61,10 +63,9 @@
 // oxlint-disable typescript/method-signature-style
 
 import { type AnySignal, batch, type ReadonlySignal, set, type Signal } from "../signal.ts";
-import { checkResult, Stage } from "./transaction-stage.ts";
+import { checkResult, Stage, type Sync } from "./transaction-stage.ts";
 
-/** `R`, or `never` for a promise: a transaction's callback must return synchronously. */
-export type Sync<R> = R extends PromiseLike<unknown> ? never : R;
+export type { Sync } from "./transaction-stage.ts";
 
 /** A transaction's handle: stages writes and reads them back, untracked. */
 export interface Transaction {
