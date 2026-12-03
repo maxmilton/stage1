@@ -14,10 +14,10 @@ import {
 import type { InferRefs, RefKeys, Refs } from "./types.ts";
 
 /**
- * Valid ref name; lowercase because browsers normalise element attribute names
- * when rendering HTML, so a non-lowercase name would not survive a round trip.
+ * Valid ref key; lowercase because browsers normalise element attribute names
+ * when rendering HTML, so a non-lowercase key would not survive a round trip.
  */
-const REF_NAME_RE = /^[a-z][a-z0-9_-]*$/u;
+const REF_KEY_RE = /^[a-z][a-z0-9_-]*$/u;
 
 /** Elements whose text content must be preserved verbatim. */
 const VERBATIM_TAGS: ReadonlySet<string> = new Set(["pre", "code", "textarea", "script", "style"]);
@@ -52,17 +52,17 @@ export interface CompileOptions {
 
 export interface CompileResult<R> {
   html: string;
-  /** Array of ref key names. */
+  /** Ref keys in template order. */
   k: readonly string[];
   /**
-   * Array of distances from previous ref node or template root, for the legacy
+   * Ref distances in a depth-first walk from the previous ref or template root, for the legacy
    * runtime. Wrong for refs after a <select> with rich content, which parsers
    * build differently.
    */
   d: readonly number[] & InferRefs<R>;
-  /** Ref count then steps from previous ref node or template root, see `collect()`. */
+  /** Encoded ref walk: ref count then traversal steps, see `collect()`. */
   p: string & InferRefs<R>;
-  /** Object mapping ref key names to their indices in the `k` array. */
+  /** Maps ref keys to numeric indices in template order. */
   ref: RefKeys<R>;
   /** Whether the template was successfully compiled without any errors. */
   success: boolean;
@@ -135,10 +135,10 @@ export function compile<R extends Refs<R> = object>(
     stack.at(-1)?.children ?? 0,
   ];
 
-  const addRef = (name: string) => {
-    if (!REF_NAME_RE.test(name)) fail(`Invalid ref name "${name}"`);
-    if (k.includes(name)) fail(`Duplicate ref name "${name}"`);
-    k.push(name);
+  const addRef = (key: string) => {
+    if (!REF_KEY_RE.test(key)) fail(`Invalid ref key "${key}"`);
+    if (k.includes(key)) fail(`Duplicate ref key "${key}"`);
+    k.push(key);
     d.push(distance);
     distance = 0;
     refPaths.push(stack.length > 1 ? nextPath() : []);
@@ -354,7 +354,7 @@ export function compile<R extends Refs<R> = object>(
       frames && refPaths.length > 0
         ? encodePaths(refPaths, (key) => frames.get(key)?.children ?? 0, fail)
         : "0",
-    ref: Object.fromEntries(k.map((name, index) => [name, index])) as unknown as RefKeys<R>,
+    ref: Object.fromEntries(k.map((key, index) => [key, index])) as unknown as RefKeys<R>,
     success: !didFail,
   };
 }

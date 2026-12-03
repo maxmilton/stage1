@@ -18,23 +18,24 @@ interface View extends ChildNode {
 const compilerTemplate = /* @__PURE__ */ create("template");
 const treeWalker = /* @__PURE__ */ document.createTreeWalker(compilerTemplate);
 
-const collector = /*@__NOINLINE__*/ (node: Node): string | undefined => {
-  let str: string | null;
+/** Extracts the ref key and removes the marker from the node. */
+const extract = /*@__NOINLINE__*/ (node: Node): string | undefined => {
+  let marker: string | null;
   if (node.nodeType === Node.ELEMENT_NODE) {
     const attrs = (node as Element).attributes;
     let index = attrs.length;
     do {
       if (!index--) return undefined;
-      str = attrs[index].name;
-    } while (str[0] !== "@");
+      marker = attrs[index].name;
+    } while (marker[0] !== "@");
     // Attribute removal can synchronously reenter scan().
-    (node as Element).removeAttribute(str);
+    (node as Element).removeAttribute(marker);
   } else {
-    str = node.nodeValue;
-    if (!str || str[0] !== "@") return undefined;
+    marker = node.nodeValue;
+    if (!marker || marker[0] !== "@") return undefined;
     node.nodeValue = "";
   }
-  return str.slice(1);
+  return marker.slice(1);
 };
 
 /**
@@ -60,7 +61,7 @@ export const h = <T extends Node = Element>(template: string): View & T => {
   let key: string | undefined;
 
   while (current) {
-    if ((key = collector(current))) {
+    if ((key = extract(current))) {
       metadata.push(key, distance);
       distance = 0;
     }
@@ -81,7 +82,7 @@ export const html = <T extends Node = Element>(
  *
  * @param root - Root node.
  * @param view - Compiled template view.
- * @returns An object mapping ref nodes keyed by their ref name.
+ * @returns An object mapping ref keys to their nodes.
  */
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(root: Node, view: View): R => {
   const refs: Refs = {};
@@ -109,7 +110,7 @@ export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(root: Node, 
  * Only scan trusted markup.
  *
  * @param root - Root node.
- * @returns An object mapping ref nodes keyed by their ref name.
+ * @returns An object mapping ref keys to their nodes.
  */
 export const scan = <R extends Refs<R> = Refs>(root: Node): R => {
   const refs: Refs = {};
@@ -118,7 +119,7 @@ export const scan = <R extends Refs<R> = Refs>(root: Node): R => {
   let node: Node | null = root;
 
   do {
-    const key = collector(node);
+    const key = extract(node);
     if (key) refs[key] = node;
   } while ((node = walker.nextNode()));
 

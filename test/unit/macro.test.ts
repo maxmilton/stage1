@@ -66,11 +66,11 @@ describe("compile", () => {
     }>();
     // @ts-expect-error - ref values must be Nodes
     expectTypeOf(compileNoMacro<{ foo: string }>);
-    // @ts-expect-error - ref names must be lowercase; browsers normalise attribute names
+    // @ts-expect-error - ref keys must be lowercase; browsers normalise attribute names
     expectTypeOf(compileNoMacro<{ Foo: HTMLDivElement }>);
     // @ts-expect-error - regression: a lowercase twin key must not let an uppercase one pass
     expectTypeOf(compileNoMacro<{ foo: Text; Foo: Comment }>);
-    // @ts-expect-error - regression: ref names must be strings; numeric keys were dropped
+    // @ts-expect-error - regression: ref keys must be strings; numeric keys were dropped
     expectTypeOf(compileNoMacro<{ 1: Text }>);
   });
 
@@ -410,9 +410,9 @@ describe("compile", () => {
     expect(meta.html).toBe(/* html */ "<div></div>");
   });
 
-  // HTMLRewriter lowercases attribute names, so a node ref name can't be non-lowercase.
+  // HTMLRewriter lowercases attribute names, so a node ref key can't be non-lowercase.
   test.each([/* html */ "<div @Foo></div>", /* html */ "<div @fOo></div>"])(
-    "lowercases the node ref name in %j",
+    "lowercases the node ref key in %j",
     (template) => {
       expect.assertions(2);
       const meta = compileNoMacro(template);
@@ -421,21 +421,21 @@ describe("compile", () => {
     },
   );
 
-  const invalidRefNames = ["", "1", "_", "-", "@", "🙂"];
-  const validRefNames = ["a1", "a_", "a-", "a1_-"];
+  const invalidRefKeys = ["", "1", "_", "-", "@", "🙂"];
+  const validRefKeys = ["a1", "a_", "a-", "a1_-"];
 
   // Invalid names still compile fully, with success false, so the output can be debugged.
   // Serial: spies on the global console.error.
-  describe.serial.each(invalidRefNames)('invalid ref name "%s"', (refName) => {
+  describe.serial.each(invalidRefKeys)('invalid ref key "%s"', (refKey) => {
     test("collects node ref", () => {
       expect.assertions(5);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      const meta = compileNoMacro(/* html */ `<div @${refName}></div>`, { keepEndTags: true });
+      const meta = compileNoMacro(/* html */ `<div @${refKey}></div>`, { keepEndTags: true });
       expect(meta.success).toBeFalse();
-      expect(meta.k).toEqual([refName]);
+      expect(meta.k).toEqual([refKey]);
       expect(meta.d).toEqual([0]);
-      expect(meta.ref).toEqual({ [refName]: 0 });
+      expect(meta.ref).toEqual({ [refKey]: 0 });
       expect(meta.html).toBe(/* html */ "<div></div>");
     });
 
@@ -443,11 +443,11 @@ describe("compile", () => {
       expect.assertions(5);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      const meta = compileNoMacro(/* html */ `<div>@${refName}</div>`, { keepEndTags: true });
+      const meta = compileNoMacro(/* html */ `<div>@${refKey}</div>`, { keepEndTags: true });
       expect(meta.success).toBeFalse();
-      expect(meta.k).toEqual([refName]);
+      expect(meta.k).toEqual([refKey]);
       expect(meta.d).toEqual([1]);
-      expect(meta.ref).toEqual({ [refName]: 0 });
+      expect(meta.ref).toEqual({ [refKey]: 0 });
       expect(meta.html).toBe(/* html */ "<div> </div>");
     });
 
@@ -455,47 +455,47 @@ describe("compile", () => {
       expect.assertions(5);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
-      const meta = compileNoMacro(/* html */ `<div><!-- @${refName} --></div>`, {
+      const meta = compileNoMacro(/* html */ `<div><!-- @${refKey} --></div>`, {
         keepEndTags: true,
       });
       expect(meta.success).toBeFalse();
-      expect(meta.k).toEqual([refName]);
+      expect(meta.k).toEqual([refKey]);
       expect(meta.d).toEqual([1]);
-      expect(meta.ref).toEqual({ [refName]: 0 });
+      expect(meta.ref).toEqual({ [refKey]: 0 });
       expect(meta.html).toBe(/* html */ "<div><!></div>");
     });
   });
 
-  describe.each(validRefNames)('valid ref name "%s"', (refName) => {
+  describe.each(validRefKeys)('valid ref key "%s"', (refKey) => {
     test("collects node ref", () => {
       expect.assertions(5);
-      const meta = compileNoMacro(/* html */ `<div @${refName}></div>`, { keepEndTags: true });
+      const meta = compileNoMacro(/* html */ `<div @${refKey}></div>`, { keepEndTags: true });
       expect(meta.success).toBeTrue();
-      expect(meta.k).toEqual([refName]);
+      expect(meta.k).toEqual([refKey]);
       expect(meta.d).toEqual([0]);
-      expect(meta.ref).toEqual({ [refName]: 0 });
+      expect(meta.ref).toEqual({ [refKey]: 0 });
       expect(meta.html).toBe(/* html */ "<div></div>");
     });
 
     test("collects text ref", () => {
       expect.assertions(5);
-      const meta = compileNoMacro(/* html */ `<div>@${refName}</div>`, { keepEndTags: true });
+      const meta = compileNoMacro(/* html */ `<div>@${refKey}</div>`, { keepEndTags: true });
       expect(meta.success).toBeTrue();
-      expect(meta.k).toEqual([refName]);
+      expect(meta.k).toEqual([refKey]);
       expect(meta.d).toEqual([1]);
-      expect(meta.ref).toEqual({ [refName]: 0 });
+      expect(meta.ref).toEqual({ [refKey]: 0 });
       expect(meta.html).toBe(/* html */ "<div> </div>");
     });
 
     test("collects comment ref", () => {
       expect.assertions(5);
-      const meta = compileNoMacro(/* html */ `<div><!-- @${refName} --></div>`, {
+      const meta = compileNoMacro(/* html */ `<div><!-- @${refKey} --></div>`, {
         keepEndTags: true,
       });
       expect(meta.success).toBeTrue();
-      expect(meta.k).toEqual([refName]);
+      expect(meta.k).toEqual([refKey]);
       expect(meta.d).toEqual([1]);
-      expect(meta.ref).toEqual({ [refName]: 0 });
+      expect(meta.ref).toEqual({ [refKey]: 0 });
       expect(meta.html).toBe(/* html */ "<div><!></div>");
     });
   });
@@ -1652,7 +1652,7 @@ describe("compile", () => {
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       const template = /* html */ "<div><span>@a</span><span>@a</span></div>";
       compileNoMacro(template);
-      expect(consoleSpy).toHaveBeenCalledWith(`Duplicate ref name "a" in template:\n${template}`);
+      expect(consoleSpy).toHaveBeenCalledWith(`Duplicate ref key "a" in template:\n${template}`);
       expect(consoleSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -1661,9 +1661,9 @@ describe("compile", () => {
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       const template = /* html */ "<div>@a<span>@a</span><span @b-two></span><span>@a</span></div>";
       compileNoMacro(template);
-      expect(consoleSpy).toHaveBeenCalledWith(`Duplicate ref name "a" in template:\n${template}`);
+      expect(consoleSpy).toHaveBeenCalledWith(`Duplicate ref key "a" in template:\n${template}`);
       expect(consoleSpy).not.toHaveBeenCalledWith(
-        `Duplicate ref name "b-two" in template:\n${template}`,
+        `Duplicate ref key "b-two" in template:\n${template}`,
       );
       expect(consoleSpy).toHaveBeenCalledTimes(2);
     });
@@ -1786,17 +1786,15 @@ describe("compile", () => {
       [/* html */ "<!-- @🙂 -->", "🙂"],
     ];
 
-    test.each(invalidRefs)("logs error for invalid ref name in %j", (template, name) => {
+    test.each(invalidRefs)("logs error for invalid ref key in %j", (template, key) => {
       expect.assertions(2);
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       compileNoMacro(template);
-      expect(consoleSpy).toHaveBeenCalledWith(
-        `Invalid ref name "${name}" in template:\n${template}`,
-      );
+      expect(consoleSpy).toHaveBeenCalledWith(`Invalid ref key "${key}" in template:\n${template}`);
       expect(consoleSpy).toHaveBeenCalledTimes(1);
     });
 
-    test.each(invalidRefs)("returns success false for invalid ref name in %j", (template) => {
+    test.each(invalidRefs)("returns success false for invalid ref key in %j", (template) => {
       expect.assertions(1);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});

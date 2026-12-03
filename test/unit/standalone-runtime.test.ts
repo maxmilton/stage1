@@ -267,11 +267,11 @@ describe("collect", () => {
     expectTypeOf(collect<FooRefs>).returns.toEqualTypeOf<FooRefs>();
     // @ts-expect-error - ref values must be Nodes
     expectTypeOf(collect<{ foo: string }>);
-    // @ts-expect-error - ref names must be lowercase; browsers normalise attribute names
+    // @ts-expect-error - ref keys must be lowercase; browsers normalise attribute names
     expectTypeOf(collect<{ Foo: HTMLDivElement }>);
     // @ts-expect-error - regression: a lowercase twin key must not let an uppercase one pass
     expectTypeOf(collect<{ foo: Text; Foo: Comment }>);
-    // @ts-expect-error - regression: ref names must be strings; numeric keys were dropped
+    // @ts-expect-error - regression: ref keys must be strings; numeric keys were dropped
     expectTypeOf(collect<{ 1: Text }>);
   });
 
@@ -440,7 +440,7 @@ describe("collect", () => {
   });
 
   // Characterization: the parser doesn't lowercase text, so the key keeps a case `Refs<R>` can't type.
-  test("keeps the case of a text ref name", () => {
+  test("keeps the case of a text ref key", () => {
     expect.assertions(1);
     const view = h(/* html */ "<div>@Foo</div>");
     expect(Object.keys(collect(view, view))).toEqual(["Foo"]);
@@ -455,7 +455,7 @@ describe("collect", () => {
   });
 
   // Accepted tradeoff: live mode reads any text starting with "@" as a ref; guarding <style> costs bytes.
-  test("reads a style at-rule as a ref name", () => {
+  test("reads a style at-rule as a ref key", () => {
     expect.assertions(1);
     const view = h(/* html */ "<div><style>@media print{a{b:c}}</style></div>");
     expect(Object.keys(collect(view, view))).toEqual([/* css */ "media print{a{b:c}}"]);
@@ -545,11 +545,11 @@ describe("scan", () => {
     expectTypeOf(scan<FooRefs>).returns.toEqualTypeOf<FooRefs>();
     // @ts-expect-error - ref values must be Nodes
     expectTypeOf(scan<{ foo: string }>);
-    // @ts-expect-error - ref names must be lowercase; browsers normalise attribute names
+    // @ts-expect-error - ref keys must be lowercase; browsers normalise attribute names
     expectTypeOf(scan<{ Foo: HTMLDivElement }>);
     // @ts-expect-error - regression: a lowercase twin key must not let an uppercase one pass
     expectTypeOf(scan<{ foo: Text; Foo: Comment }>);
-    // @ts-expect-error - regression: ref names must be strings; numeric keys were dropped
+    // @ts-expect-error - regression: ref keys must be strings; numeric keys were dropped
     expectTypeOf(scan<{ 1: Text }>);
   });
 

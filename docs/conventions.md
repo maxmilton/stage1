@@ -23,6 +23,11 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
 - Use `fn` for the callback passed to `task`, `abortable` and `reloadable`. A load's result is
   the callback's immediate return (possibly a thenable); its outcome is the eventual value or
   error, including synchronous completion. Use `ok` and `err` for the outcome handlers.
+- In lists use item for data and row for its DOM node, `items` for the rendered array and `next`
+  for the incoming array. Distinguish their index ranges with `prev` and `next` prefixes.
+- Use ref key for the marker's key, ref index for its numeric position, ref path for a route from
+  the root, and ref walk for traversal across refs. Preserve the compiler's compact metadata:
+  `k` (ref keys), `d` (legacy walk distances), and `p` (encoded ref walk).
 
 ## Types
 

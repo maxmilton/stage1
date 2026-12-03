@@ -91,6 +91,41 @@ A reference-counted lifetime for a shared resource, acquired and released by its
 **Generation**:
 One lifetime of a resource managed by a **Lease**.
 
+## DOM lists and templates
+
+**Item**:
+A data value rendered as a **Row**.
+
+**Item key**:
+A value used to match an **Item** to its row across reconciliations.
+
+**Row**:
+The DOM node representing an **Item** in a list, not necessarily a table row.
+
+**List**:
+Ordered **Rows** under a dedicated DOM parent, kept in step with their items.
+
+**Reconciliation**:
+Updating a **List**'s rows to match its incoming items, preserving rows for surviving item keys.
+
+**Ref marker**:
+Template notation `@key` marking a DOM node for collection.
+
+**Ref**:
+A DOM node designated by a **Ref marker**.
+
+**Ref key**:
+The key specified by a **Ref marker**, identifying a **Ref**.
+
+**Ref index**:
+The zero-based position of a **Ref** in the flat array collected by the modern precompiled runtime.
+
+**Ref path**:
+The sequence of child indices from the template root to one **Ref**.
+
+**Ref walk**:
+The ordered DOM traversal steps that collect refs in template order.
+
 ## Transactions
 
 **Transaction**:

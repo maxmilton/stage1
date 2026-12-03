@@ -240,11 +240,11 @@ describe("collect", () => {
     expectTypeOf(collect).returns.toEqualTypeOf<Node[] & Record<`@${string}`, Node>>();
     // @ts-expect-error - ref values must be Nodes
     expectTypeOf(collect<{ foo: string }>);
-    // @ts-expect-error - ref names must be lowercase; browsers normalise attribute names
+    // @ts-expect-error - ref keys must be lowercase; browsers normalise attribute names
     expectTypeOf(collect<{ Foo: HTMLDivElement }>);
     // @ts-expect-error - regression: a lowercase twin key must not let an uppercase one pass
     expectTypeOf(collect<{ foo: Text; Foo: Comment }>);
-    // @ts-expect-error - regression: ref names must be strings; numeric keys were dropped
+    // @ts-expect-error - regression: ref keys must be strings; numeric keys were dropped
     expectTypeOf(collect<{ 1: Text }>);
 
     // Refs are keyed by name via compile()'s `ref`: `keyof R` order is a type ID in TS 6, alphabetical in TS 7.

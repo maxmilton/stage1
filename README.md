@@ -60,7 +60,7 @@ set(items, [
 ]);
 ```
 
-- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the node for each surviving key. The full tier minimizes DOM moves. Both lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
+- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the row for each surviving item key. The full tier minimizes DOM moves. Both lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
 - Use a parent dedicated to the list: building the rows can clear its children.
 - Dispose the subscription's handle, or its owner, to stop following the signal. The rows stay in the DOM.
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
@@ -950,7 +950,9 @@ SSR (server-side rendering) is not supported and is not the intended use of this
 
 The default precompiled mode runtime requires [Bun](https://bun.sh/) version 1.0.20 or above because [Bun macros](https://bun.com/docs/bundler/macros) are needed.
 
-The standalone mode (`stage1/standalone`) compiles templates at runtime, so it has no specific build requirements and can be used without any build step: the prebuilt `dist/standalone.js` exposes `window.stage1`.
+The compiler produces `html`, the encoded ref walk `p`, and `ref`, a mapping from ref keys (from `@key` markers) to their indices in the array returned by `collect(root, p)`. It also produces `k` (ref keys) and `d` (walk distances) for the legacy runtime.
+
+The standalone mode (`stage1/standalone`) compiles templates at runtime and collects refs as an object mapping ref keys to nodes. It has no specific build requirements and can be used without any build step: the prebuilt `dist/standalone.js` exposes `window.stage1`.
 
 ## Bugs
 

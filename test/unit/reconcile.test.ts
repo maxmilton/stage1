@@ -1859,7 +1859,7 @@ describe("dev row warnings", () => {
       expect(texts(warn)).toEqual(
         DEV
           ? [
-              "stage1: a list's create made an effect, sub, computed, or defer outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
+              "stage1: a list's create made an effect, subscription, computed, or cleanup outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
             ]
           : [],
       );
@@ -1957,7 +1957,7 @@ describe("dev row warnings", () => {
       expect(texts(warn)).toEqual(
         DEV
           ? [
-              "stage1: a list's update made an effect, sub, computed, scope, or defer: the list's wiring owns it, not the row; make it in create instead, in a scope the list's drop disposes",
+              "stage1: a list's update made an effect, subscription, computed, scope, or cleanup: the list's wiring owns it, not the row; make it in create instead, in a scope the list's drop disposes",
             ]
           : [],
       );

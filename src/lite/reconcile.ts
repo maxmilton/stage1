@@ -9,8 +9,8 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
   parent: Element,
   key: K,
   create: (item: T) => N,
-  update?: (node: N, item: T) => void,
-  drop?: (node: N) => void,
+  update?: (row: N, item: T) => void,
+  drop?: (row: N) => void,
 ): ((items: readonly T[]) => void) => {
   if (process.env.NODE_ENV !== "production") {
     // oxlint-disable-next-line no-param-reassign
@@ -19,13 +19,13 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
   let rows = new Map<T[K], [T, N]>();
   const reconcile = (next: readonly T[]): void => {
     if (rows.size === 0) parent.textContent = "";
-    const old = rows;
+    const prevRows = rows;
     rows = new Map();
     for (const item of next) {
       const id = item[key];
-      let entry = old.get(id);
+      let entry = prevRows.get(id);
       if (entry) {
-        old.delete(id);
+        prevRows.delete(id);
         if (entry[0] !== item) {
           update?.(entry[1], item);
           entry[0] = item;
@@ -34,7 +34,7 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
       rows.set(id, entry);
     }
     // Remove stale rows first so a deletion never makes surviving siblings move.
-    for (const [, row] of old.values()) {
+    for (const [, row] of prevRows.values()) {
       drop?.(row);
       row.remove();
     }

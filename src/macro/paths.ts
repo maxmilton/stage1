@@ -1,5 +1,4 @@
-// Plans the cheapest walk to each ref for collect(), and encodes it as path
-// steps.
+// Plans the cheapest ref walk for collect(), and encodes its steps as p.
 
 // Estimated cost of each move (ns, Chrome 153). Visiting a node for the first
 // time creates its JS wrapper, which costs more than the call itself; a
@@ -341,7 +340,7 @@ const write = (refCount: number, log: Chain<Entry>): string => {
       picks.set(entry.list, all.toReversed());
     }
   }
-  let out = String.fromCodePoint(refCount);
+  let encoded = String.fromCodePoint(refCount);
   for (const entry of entries.toReversed()) {
     if ("climb" in entry) {
       let steps = entry.climb;
@@ -352,14 +351,14 @@ const write = (refCount: number, log: Chain<Entry>): string => {
         steps += visitSteps(visit, how);
       }
       // oxlint-disable-next-line unicorn/prefer-code-point -- each step is one ASCII digit
-      out += steps.slice(0, -1) + String.fromCharCode(steps.charCodeAt(steps.length - 1) + 8);
+      encoded += steps.slice(0, -1) + String.fromCharCode(steps.charCodeAt(steps.length - 1) + 8);
     }
   }
-  return out;
+  return encoded;
 };
 
 /**
- * Encodes ref node paths as a string for `collect()`: the ref count plus 48
+ * Plans and encodes a ref walk from the ref paths for `collect()`: the ref count plus 48
  * as a character, then one character per step, 48 plus:
  *
  * - 0 back to the root (R)

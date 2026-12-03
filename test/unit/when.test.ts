@@ -721,7 +721,7 @@ describe("when", () => {
         set(items, [{ id: 1 }]);
         dispose(handle);
         expect(warn.mock.calls.map((args) => String(args[0]))).toEqual([
-          "stage1: a list's create made an effect, sub, computed, or defer outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
+          "stage1: a list's create made an effect, subscription, computed, or cleanup outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
         ]);
       },
     );

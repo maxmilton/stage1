@@ -24,7 +24,7 @@ export const h = <T extends Node = Element>(html: string): ChildNode & T => {
  * Collects node refs from a compiled template.
  *
  * @param root - Root node.
- * @param p - Ref count plus 48 as a character, then one character per step,
+ * @param p - Encoded ref walk: ref count plus 48 as a character, then one character per step,
  *   48 plus: 0 root, 1 nextSibling, 2 firstChild, 3 parentNode, 4 lastChild, 5
  *   previousSibling; plus 8 to also save the node reached as the next ref.
  * @returns An array of ref nodes in template order.

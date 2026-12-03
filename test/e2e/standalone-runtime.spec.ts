@@ -118,14 +118,14 @@ test.describe("collect", () => {
 
   const CASES: Case[] = [
     {
-      name: "lowercases element attribute ref names",
+      name: "lowercases element attribute ref keys",
       // The browser lowercases attribute names while parsing, which is why `Refs<R>` requires lowercase.
       template: /* html */ "<div @Foo></div>",
       field: "keys",
       expected: ["foo"],
     },
     {
-      name: "keeps the case of text ref names",
+      name: "keeps the case of text ref keys",
       // Characterization: the parser doesn't lowercase text, so the key keeps a case `Refs<R>` can't type.
       template: /* html */ "<div>@Foo</div>",
       field: "keys",
@@ -153,7 +153,7 @@ test.describe("collect", () => {
       expected: ["c"],
     },
     {
-      name: "reads a style at-rule as a ref name",
+      name: "reads a style at-rule as a ref key",
       // Accepted tradeoff: live mode reads any text starting with "@" as a ref; guarding <style> costs bytes.
       template: /* html */ "<div><style>@media print{a{b:c}}</style></div>",
       field: "keys",
@@ -311,7 +311,7 @@ test.describe("scan", () => {
     expect(result).toEqual(["b"]);
   });
 
-  test("lowercases element attribute ref names", async ({ page }) => {
+  test("lowercases element attribute ref keys", async ({ page }) => {
     await page.setContent(/* html */ "<div id=root @Foo></div>");
     await page.addScriptTag({ path: jsPath });
     const result = await page.evaluate(() =>

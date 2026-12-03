@@ -158,15 +158,15 @@ const watch = <R>(state: RowWatch, update: boolean, fn: () => R): R => {
  */
 export const watchRows = <T, N>(
   create: (item: T) => N,
-  update: (node: N, item: T) => void,
-  drop: unknown,
-): [(item: T) => N, (node: N, item: T) => void] => {
+  update: (row: N, item: T) => void,
+  drop: ((row: N) => void) | undefined,
+): [(item: T) => N, (row: N, item: T) => void] => {
   const state: RowWatch = { owner: undefined, update: false, warned: drop ? 1 : 0 };
   return [
     (item) => watch(state, false, () => create(item)),
-    (node, item) => {
+    (row, item) => {
       watch(state, true, () => {
-        update(node, item);
+        update(row, item);
       });
     },
   ];
@@ -203,14 +203,14 @@ export const checkRow = (owner: unknown, unscoped: boolean): void => {
       state.warned |= 2;
       report(
         "warn",
-        "a list's update made an effect, sub, computed, scope, or defer: the list's wiring owns it, not the row; make it in create instead, in a scope the list's drop disposes",
+        "a list's update made an effect, subscription, computed, scope, or cleanup: the list's wiring owns it, not the row; make it in create instead, in a scope the list's drop disposes",
       );
     }
   } else if (!(state.warned & 1) && unscoped) {
     state.warned |= 1;
     report(
       "warn",
-      "a list's create made an effect, sub, computed, or defer outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
+      "a list's create made an effect, subscription, computed, or cleanup outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
     );
   }
 };
@@ -252,42 +252,42 @@ const checkCopy = (
 };
 
 /**
- * Before a reconcile: throws if `data`, the array the list holds, changed; then copies `next`.
- * Returns the copy of `data`, for `recheckItems`.
+ * Before a reconcile: throws if `items`, the array the list holds, changed; then copies `next`.
+ * Returns the copy of `items`, for `recheckItems`.
  */
 export const checkItems = (
   list: object,
-  data: readonly unknown[],
+  items: readonly unknown[],
   next: readonly unknown[],
 ): readonly unknown[] => {
   // None on a list's first call (it holds its own empty array)
-  const old = copies.get(list) ?? [];
-  checkCopy(data, old);
+  const prevCopy = copies.get(list) ?? [];
+  checkCopy(items, prevCopy);
   copies.set(list, [...next]);
-  return old;
+  return prevCopy;
 };
 
 /**
- * After the reconcile threw `cause`: puts back `old`, the copy of `data` (which the list still
- * holds), then throws the guard's error if either array changed during the reconcile.
+ * After the reconcile threw `cause`: puts back `prevCopy`, the copy of `items` (which the list
+ * still holds), then throws the guard's error if either array changed during the reconcile.
  */
 export const recheckItems = (
   list: object,
-  data: readonly unknown[],
+  items: readonly unknown[],
   next: readonly unknown[],
-  old: readonly unknown[],
+  prevCopy: readonly unknown[],
   cause: unknown,
 ): void => {
   // oxlint-disable-next-line typescript/no-non-null-assertion -- checkItems sets it before each reconcile
   const copy = copies.get(list)!;
-  copies.set(list, old);
+  copies.set(list, prevCopy);
   checkCopy(next, copy, { cause });
-  checkCopy(data, old, { cause });
+  checkCopy(items, prevCopy, { cause });
 };
 
 /** Development checks common to the full and lite keyed lists. */
 export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
-  let data: readonly T[] = [];
+  let items: readonly T[] = [];
   let busy = false;
   // oxlint-disable-next-line oxclippy/let-and-return -- the array guard keys its state by apply
   const apply = (next: readonly T[]): void => {
@@ -299,13 +299,13 @@ export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
     }
     // After the busy check: a call made during a reconcile must not check or replace the guard's
     // copy, which is of `next` until the reconcile ends
-    const old = checkItems(apply, data, next);
+    const prevCopy = checkItems(apply, items, next);
     busy = true;
     try {
       run(next);
     } catch (error) {
       // The guard's error instead if an items array changed during the reconcile
-      recheckItems(apply, data, next, old, error);
+      recheckItems(apply, items, next, prevCopy, error);
       report(
         "critical",
         "a list's create, update, or drop threw; its rows no longer match its items",
@@ -314,7 +314,7 @@ export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
     } finally {
       busy = false;
     }
-    data = next;
+    items = next;
   };
   return apply;
 };
