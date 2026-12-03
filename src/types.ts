@@ -7,8 +7,8 @@ export type Refs<T = Record<string, Node>> = {
       : never;
 };
 
-/** Carries ref types for inference; absent at runtime. */
-export interface InferRefs<R> {
+/** Carries ref types for inference; optional so raw metadata is accepted, absent at runtime. */
+export interface InferRefs<out R> {
   readonly "~refs"?: R | undefined;
 }
 

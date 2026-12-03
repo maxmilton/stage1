@@ -39,7 +39,7 @@ export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
   let v: unknown[];
   let r: R;
   try {
-    r = fn(t as never);
+    r = fn(t as unknown as Transaction);
     if (process.env.NODE_ENV !== "production") checkResult(r);
   } finally {
     // A returned savepoint may have replaced the values array: read it from the handle

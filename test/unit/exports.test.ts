@@ -1,5 +1,9 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
-import type { Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
+import type * as publishedLegacy from "stage1/legacy";
+import type * as publishedMacro from "stage1/macro";
+import type * as publishedStandalone from "stage1/standalone";
+import type { Reloadable } from "../../src/composables/reloadable.ts";
+import type { Idle, Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
 import type { Sync, Transaction } from "../../src/composables/transaction.ts";
 import * as indexExports from "../../src/index.ts";
 import * as legacyExports from "../../src/legacy/index.ts";
@@ -59,6 +63,8 @@ describe("index", () => {
       TaskState<number, string>
     >();
     expectTypeOf<indexExports.TaskStatus>().toEqualTypeOf<TaskStatus>();
+    expectTypeOf<indexExports.Idle>().toEqualTypeOf<Idle>();
+    expectTypeOf<indexExports.Reloadable<number>>().toEqualTypeOf<Reloadable<number>>();
     expectTypeOf<indexExports.Transaction>().toEqualTypeOf<Transaction>();
     expectTypeOf<indexExports.Sync<number>>().toEqualTypeOf<Sync<number>>();
   });
@@ -290,6 +296,14 @@ describe("ultralite", () => {
 });
 
 describe("macro", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<publishedMacro.CompileOptions>().toEqualTypeOf<macroExports.CompileOptions>();
+    expectTypeOf<publishedMacro.CompileResult<{ foo: Text }>>().toEqualTypeOf<
+      macroExports.CompileResult<{ foo: Text }>
+    >();
+  });
+
   const publicExports = [["compile", "Function"]] as const;
 
   test.each(publicExports)('exports public "%s" %s', (name, type) => {
@@ -322,6 +336,16 @@ describe("standalone", () => {
     expectTypeOf<standaloneExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<standaloneExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<standaloneExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<publishedStandalone.Refs>().toEqualTypeOf<Refs>();
+    expectTypeOf<publishedStandalone.InferRefs<{ foo: Text }>>().toEqualTypeOf<
+      InferRefs<{ foo: Text }>
+    >();
+    expectTypeOf<publishedStandalone.RefKeys<{ foo: Text }>>().toEqualTypeOf<
+      RefKeys<{ foo: Text }>
+    >();
+    expectTypeOf<publishedStandalone.FlatRefs<{ foo: Text }>>().toEqualTypeOf<
+      FlatRefs<{ foo: Text }>
+    >();
   });
 
   const publicExports = [
@@ -369,6 +393,14 @@ describe("legacy", () => {
     expectTypeOf<legacyExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<legacyExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<legacyExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<publishedLegacy.Refs>().toEqualTypeOf<Refs>();
+    expectTypeOf<publishedLegacy.InferRefs<{ foo: Text }>>().toEqualTypeOf<
+      InferRefs<{ foo: Text }>
+    >();
+    expectTypeOf<publishedLegacy.RefKeys<{ foo: Text }>>().toEqualTypeOf<RefKeys<{ foo: Text }>>();
+    expectTypeOf<publishedLegacy.FlatRefs<{ foo: Text }>>().toEqualTypeOf<
+      FlatRefs<{ foo: Text }>
+    >();
   });
 
   const publicExports = [

@@ -145,7 +145,6 @@
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
 // oxlint-disable typescript/no-unnecessary-boolean-literal-compare oxclippy/bool-comparison
 // oxlint-disable unicorn/explicit-length-check
-// oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
 
@@ -194,7 +193,7 @@ interface Node {
   /** Older subscriber, cleared on disposal. */
   s: Node | undefined;
   /** Live callback, cleared on disposal. */
-  g: Function | undefined;
+  g: ((value: unknown) => void) | undefined;
   /** Newer subscriber/source while live; undefined after disposal. */
   p: Head | Node | undefined;
 }
@@ -208,11 +207,11 @@ const walk = { n: undefined as Node | undefined };
 /** Invalidated record of the notification about to begin; consumed before user code (I7). */
 let forced = false;
 
-// Exports are typed by annotation: internal shapes need no per-call alias.
+// Annotated exports let their bodies take internal shapes without per-call aliases.
 
 /** Creates an unobserved writable value. Read .v or get; write through set. */
-export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
-  ({ v: value, s: undefined, q: false }) as never;
+export const signal = <T>(value: T): Signal<T> =>
+  ({ v: value, s: undefined, q: false }) satisfies Head as unknown as Signal<T>;
 
 /** Reads a signal; same as `.v`. */
 export const get: <T>(signal: ReadonlySignal<T>) => T = ((s: Head): unknown => {
@@ -253,7 +252,7 @@ export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void 
  */
 export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
-  fn: Function,
+  fn: (value: unknown) => void,
 ): Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "sub");
   // Every sub owns a fresh node; retaining an old handle cannot affect this insertion.
@@ -268,7 +267,7 @@ export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effe
     fn(s.v);
     leave(was);
   } catch (error) {
-    dispose(x as never);
+    dispose(x as unknown as Effect);
     leave(was);
     throw error;
   }
@@ -375,7 +374,7 @@ export const trigger: <T>(signal: AnySignal<T>) => void = ((s: Head): void => {
   const value = s.v;
   // Void every historical record and the source value, then restore it through set.
   for (let x: Head | Node | undefined = s; x !== undefined; x = x.s) x.v = queue;
-  set(s as never, value);
+  set(s as unknown as Signal<unknown>, value);
 }) as never;
 
 /**
@@ -396,7 +395,11 @@ export const scheduledSub: <T>(
   signal: ReadonlySignal<T>,
   fn: (value: T) => void,
   schedule?: Scheduler,
-) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Node => {
+) => Effect = ((
+  s: Head,
+  fn: (value: unknown) => void,
+  schedule: Scheduler = queueMicrotask,
+): Node => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "scheduledSub");
 
   // Last live delivery, invalidated by a forced core notification (I7).
@@ -423,7 +426,7 @@ export const scheduledSub: <T>(
   // Dev keeps a private source with one permanent node to count the first attempt too.
   let p: Head;
   if (process.env.NODE_ENV !== "production") {
-    p = signal(queue) as never;
+    p = signal(queue) as unknown as Head;
     // Neither private object escapes, so this node cannot be disposed or removed by user code.
     p.s = { v: undefined, s: undefined, g: call, p };
   }
@@ -449,7 +452,7 @@ export const scheduledSub: <T>(
       }
     }
   };
-  const h: Node = sub(s as never, call as never) as never;
+  const h = sub(s as unknown as ReadonlySignal<unknown>, call) as unknown as Node;
   state = 0;
   return h;
 }) as never;

@@ -30,7 +30,7 @@ import { report } from "../dev.ts";
 import { get, set, type Signal, signal } from "../signal.ts";
 
 /** What `reloadable` returns: `fn`, and what runs its readers again. */
-export interface Reloadable<T> {
+export interface Reloadable<out T> {
   (): T;
   readonly reload: () => void;
 }

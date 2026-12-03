@@ -27,7 +27,7 @@ An app imports its signals from one of three tiers, each with its own core:
 
 All three export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
 
-The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology.
+The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology and [code conventions](docs/conventions.md) for contributing.
 
 ```ts
 import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code

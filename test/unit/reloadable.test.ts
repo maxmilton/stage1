@@ -70,6 +70,8 @@ describe("reloadable", () => {
 
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<Reloadable<"a">>().toExtend<Reloadable<string>>();
+    expectTypeOf<Reloadable<string>>().not.toExtend<Reloadable<"a">>();
     expectTypeOf(() => reloadable(() => 1)).returns.toEqualTypeOf<Reloadable<number>>();
     expectTypeOf(() => task(reloadable(() => Promise.resolve(1)))).returns.toEqualTypeOf<
       Task<number>

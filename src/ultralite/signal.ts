@@ -44,9 +44,7 @@
 // on older TVs) inlines a compare with undefined but sends one with a boolean through a compare
 // stub, so writes that call a sub measured 14-20% slower there.
 //
-// Callbacks are typed Function.
 // oxlint-disable id-length node/no-process-env
-// oxlint-disable typescript/no-unsafe-function-type typescript/no-unsafe-call typescript/ban-types
 
 import { checkNaN, report, valueName } from "../dev.ts";
 
@@ -81,7 +79,7 @@ interface Head {
   /** The current value. */
   v: unknown;
   /** The sub's callback; undefined while there is none. */
-  g: Function | undefined;
+  g: ((value: unknown) => void) | undefined;
 }
 
 /**
@@ -99,11 +97,11 @@ const checkSignal = (s: unknown, op: string): void => {
   }
 };
 
-// The exports are typed by annotation, so their bodies take signals with no local alias
+// Annotated exports let their bodies take internal shapes without per-call aliases.
 
 /** A writable value, with no sub yet. */
-export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
-  ({ v: value, g: undefined }) as never;
+export const signal = <T>(value: T): Signal<T> =>
+  ({ v: value, g: undefined }) satisfies Head as unknown as Signal<T>;
 
 /** Reads a signal; same as `.v`. */
 export const get: <T>(signal: ReadonlySignal<T>) => T = ((s: Head): unknown => {
@@ -136,7 +134,7 @@ export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void 
  */
 export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
-  fn: Function,
+  fn: (value: unknown) => void,
 ): Head => {
   if (process.env.NODE_ENV !== "production") {
     checkSignal(s, "sub");
