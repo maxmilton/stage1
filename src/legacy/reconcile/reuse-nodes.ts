@@ -4,41 +4,41 @@ import { noop } from "../utils.ts";
 
 export const reconcile = <T, N extends Node>(
   parent: Element,
-  renderedData: readonly T[],
-  data: readonly T[],
-  createFn: (itemData: T) => N,
-  updateFn: (node: N, itemData: T) => void = noop,
+  items: readonly T[],
+  next: readonly T[],
+  create: (item: T) => N,
+  update: (row: N, item: T) => void = noop,
   beforeNode?: Node,
   afterNode?: Node | null,
 ): void => {
-  const len = data.length;
+  const len = next.length;
   if (len === 0) {
     if (beforeNode !== undefined || afterNode !== undefined) {
       let node = beforeNode === undefined ? parent.firstChild : beforeNode.nextSibling;
-      let tmp: ChildNode | null;
+      let nextNode: ChildNode | null;
 
       // oxlint-disable-next-line no-param-reassign
       if (afterNode === undefined) afterNode = null;
 
       while (node !== afterNode) {
-        tmp = node!.nextSibling;
+        nextNode = node!.nextSibling;
         node!.remove();
-        node = tmp;
+        node = nextNode;
       }
     } else {
       parent.textContent = "";
     }
     return;
   }
-  if (renderedData.length > len) {
-    let index = renderedData.length;
+  if (items.length > len) {
+    let index = items.length;
     // oxlint-disable-next-line no-eq-null
     let tail = afterNode == null ? parent.lastChild : afterNode.previousSibling;
-    let tmp: ChildNode | null;
+    let prevNode: ChildNode | null;
     while (index > len) {
-      tmp = tail!.previousSibling;
+      prevNode = tail!.previousSibling;
       tail!.remove();
-      tail = tmp;
+      tail = prevNode;
       index--;
     }
   }
@@ -50,11 +50,11 @@ export const reconcile = <T, N extends Node>(
   let index = 0;
   let item: T;
   for (; index < len; index++) {
-    item = data[index];
+    item = next[index];
     if (head) {
-      updateFn(head as N, item);
+      update(head as N, item);
     } else {
-      head = createFn(item);
+      head = create(item);
       if (mode) {
         parent.insertBefore(head, afterNode!);
       } else {

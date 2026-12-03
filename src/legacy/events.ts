@@ -1,8 +1,10 @@
 export const ONCLICK = Symbol();
 
+type ClickNode = Node & { [ONCLICK]?: (event: Event) => false | undefined };
+
 // oxlint-disable-next-line typescript/consistent-return
 export const handleClick = (event: Event): false | undefined => {
-  let node = event.target as (Node & { [ONCLICK]?: (event: Event) => false | undefined }) | null;
+  let node = event.target as ClickNode | null;
 
   while (node) {
     if (node[ONCLICK]) {

@@ -22,9 +22,9 @@ export const h = <T extends Node = Element>(html: string): ChildNode & T => {
  * differently, so the distances miss. The default runtime is not affected.
  *
  * @param root - Root node.
- * @param k - Ref key names.
- * @param d - Distances from previous ref node or root.
- * @returns An object mapping ref nodes keyed by their ref name.
+ * @param k - Ref keys in template order.
+ * @param d - Depth-first walk distances from the previous ref or template root.
+ * @returns An object mapping ref keys to their nodes.
  */
 export const collect = /*@__NOINLINE__*/ <R extends Refs<R>>(
   root: Node,

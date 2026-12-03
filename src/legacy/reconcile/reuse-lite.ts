@@ -2,24 +2,24 @@ import { noop } from "../utils.ts";
 
 export const reconcile = <T, N extends Node>(
   parent: Element,
-  data: readonly T[],
-  createFn: (itemData: T) => N,
-  updateFn: (node: N, itemData: T) => void = noop,
+  next: readonly T[],
+  create: (item: T) => N,
+  update: (row: N, item: T) => void = noop,
 ): void => {
-  let node: Node | null = parent.firstChild;
-  let next: Node | null;
+  let row: Node | null = parent.firstChild;
+  let nextRow: Node | null;
   // oxlint-disable-next-line typescript/prefer-for-of
-  for (let index = 0; index < data.length; index++) {
-    if (node) {
-      updateFn(node as N, data[index]);
-      node = node.nextSibling;
+  for (let index = 0; index < next.length; index++) {
+    if (row) {
+      update(row as N, next[index]);
+      row = row.nextSibling;
     } else {
-      parent.appendChild(createFn(data[index]));
+      parent.appendChild(create(next[index]));
     }
   }
-  while (node) {
-    next = node.nextSibling;
-    parent.removeChild(node);
-    node = next;
+  while (row) {
+    nextRow = row.nextSibling;
+    parent.removeChild(row);
+    row = nextRow;
   }
 };

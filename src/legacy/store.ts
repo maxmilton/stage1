@@ -1,9 +1,9 @@
 type Key<T> = Extract<keyof T, string | symbol>;
-type Handler<T> = (value: T, prev: Readonly<T>) => void;
+type Handler<T> = (value: T, prevValue: Readonly<T>) => void;
 type Store<T> = T & {
   readonly on: <K extends Key<T>>(
     key: K,
-    callback: Handler<T[K]>,
+    fn: Handler<T[K]>,
   ) => /**
    * off
    *
@@ -15,9 +15,9 @@ type Store<T> = T & {
  * Create a reactive data store.
  *
  * @param initialState - An initial store state object. It must not have an `on`
- *   property because that is used to register callback functions.
- * @returns A proxied state object that triggers registered callback handler
- *   functions when its properties are set.
+ *   property because that is used to register handlers.
+ * @returns A proxied state object that calls a property's registered handlers with
+ *   the new and previous values before assigning it.
  */
 export const store = <T extends Record<string | symbol, unknown>>(
   initialState: Readonly<T> & { on?: never },
@@ -29,10 +29,10 @@ export const store = <T extends Record<string | symbol, unknown>>(
       // Shallow copy to prevent mutating the initial state object
       ...initialState,
       on(key, fn) {
-        let list = handlers.get(key);
-        if (!list) handlers.set(key, (list = new Set()));
-        list.add(fn);
-        return () => list.delete(fn);
+        let callbacks = handlers.get(key);
+        if (!callbacks) handlers.set(key, (callbacks = new Set()));
+        callbacks.add(fn);
+        return () => callbacks.delete(fn);
       },
     },
     {

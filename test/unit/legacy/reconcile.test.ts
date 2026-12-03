@@ -76,10 +76,10 @@ describe("keyed", () => {
       [
         key: never,
         parent: Element,
-        renderedData: readonly unknown[],
-        data: readonly unknown[],
-        createFn: (itemData: unknown) => Node,
-        updateFn?: ((node: Node, itemData: unknown) => void) | undefined,
+        items: readonly unknown[],
+        next: readonly unknown[],
+        create: (item: unknown) => Node,
+        update?: ((row: Node, item: unknown) => void) | undefined,
         beforeNode?: Node | undefined,
         afterNode?: Node | null | undefined,
       ]
@@ -91,17 +91,17 @@ describe("keyed", () => {
       [
         key: keyof Item,
         parent: Element,
-        renderedData: readonly Item[],
-        data: readonly Item[],
-        createFn: (itemData: Item) => HTMLSpanElement,
-        updateFn?: ((node: HTMLSpanElement, itemData: Item) => void) | undefined,
+        items: readonly Item[],
+        next: readonly Item[],
+        create: (item: Item) => HTMLSpanElement,
+        update?: ((row: HTMLSpanElement, item: Item) => void) | undefined,
         beforeNode?: Node | undefined,
         afterNode?: Node | null | undefined,
       ]
     >();
     expectTypeOf(reconcileKeyed<Item, HTMLSpanElement>).returns.toBeVoid();
     expectTypeOf(reconcileKeyed<Item, HTMLSpanElement>).returns.not.toBeUndefined();
-    // Unannotated callbacks infer the item type from the data and the node type from createFn.
+    // Unannotated callbacks infer the item type from the items and the row type from create.
     expectTypeOf((parent: Element, items: readonly Item[]) => {
       reconcileKeyed(
         "id",
@@ -413,10 +413,10 @@ describe("non-keyed", () => {
     expectTypeOf(reconcileNonKeyed).parameters.toEqualTypeOf<
       [
         parent: Element,
-        renderedData: readonly unknown[],
-        data: readonly unknown[],
-        createFn: (itemData: unknown) => Node,
-        updateFn?: ((node: Node, itemData: unknown) => void) | undefined,
+        items: readonly unknown[],
+        next: readonly unknown[],
+        create: (item: unknown) => Node,
+        update?: ((row: Node, item: unknown) => void) | undefined,
         beforeNode?: Node | undefined,
         afterNode?: Node | null | undefined,
       ]
@@ -428,17 +428,17 @@ describe("non-keyed", () => {
     expectTypeOf(reconcileNonKeyed<Item, HTMLSpanElement>).parameters.toEqualTypeOf<
       [
         parent: Element,
-        renderedData: readonly Item[],
-        data: readonly Item[],
-        createFn: (itemData: Item) => HTMLSpanElement,
-        updateFn?: ((node: HTMLSpanElement, itemData: Item) => void) | undefined,
+        items: readonly Item[],
+        next: readonly Item[],
+        create: (item: Item) => HTMLSpanElement,
+        update?: ((row: HTMLSpanElement, item: Item) => void) | undefined,
         beforeNode?: Node | undefined,
         afterNode?: Node | null | undefined,
       ]
     >();
     expectTypeOf(reconcileNonKeyed<Item, HTMLSpanElement>).returns.toBeVoid();
     expectTypeOf(reconcileNonKeyed<Item, HTMLSpanElement>).returns.not.toBeUndefined();
-    // Unannotated callbacks infer the item type from the data and the node type from createFn.
+    // Unannotated callbacks infer the item type from the items and the row type from create.
     expectTypeOf((parent: Element, items: readonly Item[]) => {
       reconcileNonKeyed(
         parent,
@@ -708,10 +708,10 @@ describe("reuse-nodes", () => {
     expectTypeOf(reconcileReuseNodes).parameters.toEqualTypeOf<
       [
         parent: Element,
-        renderedData: readonly unknown[],
-        data: readonly unknown[],
-        createFn: (itemData: unknown) => Node,
-        updateFn?: ((node: Node, itemData: unknown) => void) | undefined,
+        items: readonly unknown[],
+        next: readonly unknown[],
+        create: (item: unknown) => Node,
+        update?: ((row: Node, item: unknown) => void) | undefined,
         beforeNode?: Node | undefined,
         afterNode?: Node | null | undefined,
       ]
@@ -723,17 +723,17 @@ describe("reuse-nodes", () => {
     expectTypeOf(reconcileReuseNodes<Item, HTMLSpanElement>).parameters.toEqualTypeOf<
       [
         parent: Element,
-        renderedData: readonly Item[],
-        data: readonly Item[],
-        createFn: (itemData: Item) => HTMLSpanElement,
-        updateFn?: ((node: HTMLSpanElement, itemData: Item) => void) | undefined,
+        items: readonly Item[],
+        next: readonly Item[],
+        create: (item: Item) => HTMLSpanElement,
+        update?: ((row: HTMLSpanElement, item: Item) => void) | undefined,
         beforeNode?: Node | undefined,
         afterNode?: Node | null | undefined,
       ]
     >();
     expectTypeOf(reconcileReuseNodes<Item, HTMLSpanElement>).returns.toBeVoid();
     expectTypeOf(reconcileReuseNodes<Item, HTMLSpanElement>).returns.not.toBeUndefined();
-    // Unannotated callbacks infer the item type from the data and the node type from createFn.
+    // Unannotated callbacks infer the item type from the items and the row type from create.
     expectTypeOf((parent: Element, items: readonly Item[]) => {
       reconcileReuseNodes(
         parent,
@@ -938,9 +938,9 @@ describe("reuse-lite", () => {
     expectTypeOf(reconcileReuseLite).parameters.toEqualTypeOf<
       [
         parent: Element,
-        data: readonly unknown[],
-        createFn: (itemData: unknown) => Node,
-        updateFn?: ((node: Node, itemData: unknown) => void) | undefined,
+        next: readonly unknown[],
+        create: (item: unknown) => Node,
+        update?: ((row: Node, item: unknown) => void) | undefined,
       ]
     >();
     expectTypeOf(reconcileReuseLite).returns.not.toBeAny();
@@ -950,14 +950,14 @@ describe("reuse-lite", () => {
     expectTypeOf(reconcileReuseLite<Item, HTMLSpanElement>).parameters.toEqualTypeOf<
       [
         parent: Element,
-        data: readonly Item[],
-        createFn: (itemData: Item) => HTMLSpanElement,
-        updateFn?: ((node: HTMLSpanElement, itemData: Item) => void) | undefined,
+        next: readonly Item[],
+        create: (item: Item) => HTMLSpanElement,
+        update?: ((row: HTMLSpanElement, item: Item) => void) | undefined,
       ]
     >();
     expectTypeOf(reconcileReuseLite<Item, HTMLSpanElement>).returns.toBeVoid();
     expectTypeOf(reconcileReuseLite<Item, HTMLSpanElement>).returns.not.toBeUndefined();
-    // Unannotated callbacks infer the item type from the data and the node type from createFn.
+    // Unannotated callbacks infer the item type from the items and the row type from create.
     expectTypeOf((parent: Element, items: readonly Item[]) => {
       reconcileReuseLite(
         parent,

@@ -17,9 +17,9 @@ describe("store", () => {
       Record<string | symbol, unknown> & {
         readonly on: <K extends string | symbol>(
           key: K,
-          callback: (
+          fn: (
             value: Record<string | symbol, unknown>[K],
-            prev: Readonly<Record<string | symbol, unknown>[K]>,
+            prevValue: Readonly<Record<string | symbol, unknown>[K]>,
           ) => void,
         ) => /** off */ () => boolean;
       }
