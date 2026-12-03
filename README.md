@@ -173,6 +173,8 @@ The APIs keep a single value type parameter rather than separate inference overl
 
 ### Computed values (`stage1`)
 
+A `Computed<T>` is an opaque handle, covariant in its outcome type.
+
 `computed(fn)` is a lazy memo: its first `get` evaluates `fn`, and later reads reuse the cached result while its tracked observations remain valid. That includes object identity: two cached reads do not create two objects. A tracked dependency changing can require reevaluation, but an unchanged computed result stops downstream notification. Getters calculate values; writes, lifetime changes, ambient owner/context access and creating owned reactive nodes inside a getter are unsupported. See [COMP-01](docs/signal-semantics.md#comp-01).
 
 An untracked input (`signal.v`, or a read inside `untracked`) is a snapshot taken when the getter evaluates. Changing it alone does not refresh the memo. An invalid computed may also evaluate while a consumer validates its previously read dependencies, before that consumer's body runs. Permitted validation orders can therefore take different snapshots; see the [hide/change/show example](docs/signal-design.md#validation-demand-decisions). Use a plain function when each call should take a fresh snapshot, or track the input when its changes should invalidate the computed. Neither tracking nor ownership propagates across an `await`.
@@ -256,7 +258,7 @@ scope(() => {
 });
 ```
 
-- `context<T>()` makes a key: two keys never share values, whatever their `T`. `provide` makes no owner of its own: the value applies to the current owner, what it owns, and code run `within` it; not to its siblings or above it.
+- `context<T>()` makes a key: two keys never share values, whatever their `T`. A `Context<T>` is invariant in `T`: the same key is used to provide and inject values. `provide` makes no owner of its own: the value applies to the current owner, what it owns, and code run `within` it; not to its siblings or above it.
 - `provide` again on the same owner replaces the value for later injects (a sub's later calls do this without adding cleanups). An explicit `undefined` shadows an ancestor's value. The registration goes with the owner: at disposal, and for an effect before each re-run, so a re-run that provides again gives what it makes the new value. Outside an owner `provide` throws (development builds say so; production builds throw the `WeakMap`'s `TypeError`).
 - Not reactive: `inject` reads and subscribes nothing, and a later `provide` does not reach what already injected. To share a value that changes, provide a signal, as above, rather than providing again. Re-providing from an effect also costs its re-runs a cleanup and a `WeakMap` write each.
 - Resolve once and keep the result: `const s = inject(Service)!; effect(() => use(s));`, not `effect(() => use(inject(Service)!))`.

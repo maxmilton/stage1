@@ -185,6 +185,7 @@ class Node {
 
 declare const brand: unique symbol;
 declare const writable: unique symbol;
+declare const valueType: unique symbol;
 
 /** A read-only view of a signal, with no additional runtime storage. */
 export interface ReadonlySignal<out T> {
@@ -204,9 +205,10 @@ export interface Signal<in out T> extends ReadonlySignal<T> {
   readonly [writable]: (value: T) => void;
 }
 
-export interface Computed<T> {
+/** An opaque handle to a computed outcome. */
+export interface Computed<out T> {
   readonly [brand]: "computed";
-  readonly t?: T;
+  readonly [valueType]: T;
 }
 export interface Effect {
   readonly [brand]: "effect";
@@ -996,10 +998,10 @@ export const scheduledSub = <T>(
 // scope's or sub's at disposal. Weak: a key keeps no owner alive.
 
 /** A context key: `provide` registers a `T` by it, `inject` finds one. */
-export interface Context<T> {
+export interface Context<in out T> {
   readonly [brand]: "context";
   /** Type only: `T` is written and read, so a key is invariant in it. */
-  readonly t?: (value: T) => T;
+  readonly [valueType]: (value: T) => T;
 }
 type Registry = WeakMap<Node, { v: unknown }>;
 

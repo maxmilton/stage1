@@ -12,3 +12,9 @@ A read-only view of a **Signal**, permitting reads and subscriptions, but not re
 
 **Any signal**:
 A view of a **Signal** with separate bounds on the values it can hold and the replacement values it accepts.
+
+**Computed**:
+A lazily evaluated, cached reactive outcome derived from dependencies (full only).
+
+**Context key**:
+The identity under which an owner can provide a value to itself and its descendants (full only).

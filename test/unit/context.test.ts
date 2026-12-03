@@ -286,6 +286,7 @@ describe("context", () => {
     // Invariant: a key is written (provide) and read (inject)
     expectTypeOf<Context<"a">>().not.toExtend<Context<string>>();
     expectTypeOf<Context<string>>().not.toExtend<Context<"a">>();
+    expectTypeOf<keyof Context<number>>().toExtend<symbol>();
     expectTypeOf<Context<number>>().not.toExtend<WeakMap<object, unknown>>();
     expectTypeOf(() => {
       const theme = context<Signal<"dark" | "light">>();
@@ -297,6 +298,12 @@ describe("context", () => {
         signal("blue"),
       );
       const narrow = context<"a">();
+      const alias: Omit<Context<"a">, "t"> = narrow;
+      expectTypeOf(inject(alias)).toEqualTypeOf<"a" | undefined>();
+      // @ts-expect-error - omitting the old phantom property must not erase the provided type
+      provide<"a" | "b">(alias, "b");
+      // @ts-expect-error - nor the injected type
+      inject<number>(alias);
       provide(
         narrow,
         // @ts-expect-error - the key decides T: not widened to "a" | "b"

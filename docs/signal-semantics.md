@@ -30,8 +30,10 @@ reads and subscriptions but not writes or forced invalidation. `AnySignal<T, W>`
 the readable type `T` and contravariant in the writable type `W`, which must extend `T`. Writes
 through `set` (including a transaction's `set`) must conform to `W`. When `W` is omitted it
 defaults to `never`, so no replacement value is known to be safe; forced invalidation remains
-available where supported. These are type-only capabilities, not runtime access controls. Callback receivers (`this`), private fields, object layouts and handle allocation
-strategies are not contracts.
+available where supported. `Computed<T>` is covariant in its outcome type; `Context<T>`
+is invariant in the value type it identifies. Both are opaque handles. These are type-only
+capabilities, not runtime access controls. Callback receivers (`this`), private fields, object
+layouts and handle allocation strategies are not contracts.
 
 Effect, scheduled-effect and scope bodies return nothing or a cleanup function; an async body
 returning a promise is unsupported. Subscription callbacks' return values are ignored. Values

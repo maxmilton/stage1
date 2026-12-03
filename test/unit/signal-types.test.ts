@@ -102,6 +102,14 @@ describe("computed", () => {
     expectTypeOf(computed<number>).returns.toEqualTypeOf<Computed<number>>();
     expectTypeOf(() => computed(() => 1)).returns.toEqualTypeOf<Computed<number>>();
     expectTypeOf<Computed<number>>().not.toExtend<Computed<string>>();
+    expectTypeOf<Computed<"a">>().toExtend<Computed<string>>();
+    expectTypeOf<keyof Computed<number>>().toExtend<symbol>();
+    expectTypeOf((source: Computed<string>) => {
+      const alias: Omit<Computed<string>, "t"> = source;
+      expectTypeOf(get(alias)).toEqualTypeOf<string>();
+      // @ts-expect-error - omitting the old phantom property must not erase the outcome type
+      get<number>(alias);
+    }).toBeFunction();
     expectTypeOf<Computed<number>>().not.toExtend<Signal<number>>();
   });
 });
