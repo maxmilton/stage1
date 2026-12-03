@@ -39,7 +39,7 @@
 //   cleanup returns: the two overlap. A cleanup that throws after that leaves the new one running.
 // - Other leases may be acquired and released from `start` and the cleanup (a resource that uses
 //   another). A cycle (A's generation holds B, B's holds A) is never released, as with any count.
-//
+
 // Dev checks sit behind `process.env.NODE_ENV !== "production"` (../signal.ts): a production build
 // drops them, and this module's import of ../dev.ts with them.
 // oxlint-disable node/no-process-env no-param-reassign no-use-before-define

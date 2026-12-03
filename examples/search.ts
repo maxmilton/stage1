@@ -9,6 +9,7 @@
 //   const search = Search(panel, query, (text, abort) =>
 //     fetch(`/search?q=${encodeURIComponent(text)}`, { signal: abort }).then((r) => r.json()),
 //   );
+
 import {
   effect,
   get,

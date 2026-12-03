@@ -6,6 +6,7 @@
 // a file): this directory has its own tsconfig.json for that reason. Full tier (`stage1`) only.
 //
 //   using app = scope(() => { … }); // disposed when the block ends
+
 import { type Computed, dispose, type Effect, type Scope, signal } from "stage1";
 
 declare module "stage1" {

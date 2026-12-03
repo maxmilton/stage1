@@ -149,6 +149,30 @@
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
 
+/** The signal's storage; its subscriptions have independent targets. */
+interface Source {
+  /** Current value. */
+  v: unknown;
+  /** Newest live subscriber, or undefined even after a previously populated source empties. */
+  s: Target | undefined;
+  /** Distinct-source pending membership; also the development source discriminator. */
+  q: boolean;
+  /** Never set. */
+  p?: undefined;
+}
+
+/** A subscription node that is also its handle. */
+interface Target {
+  /** Last delivered value, invalidation sentinel, or undefined after disposal. */
+  v: unknown;
+  /** Older subscriber, cleared on disposal. */
+  s: Target | undefined;
+  /** Live callback, cleared on disposal. */
+  g: ((value: unknown) => void) | undefined;
+  /** Newer subscriber/source while live; undefined after disposal. */
+  p: Source | Target | undefined;
+}
+
 declare const brand: unique symbol;
 declare const writable: unique symbol;
 
@@ -173,30 +197,6 @@ export interface Signal<in out T> extends ReadonlySignal<T> {
 /** Independent subscription handle, returned by `sub()` and `scheduledSub()`. */
 export interface Effect {
   readonly [brand]: "effect";
-}
-
-/** The signal's storage; its subscriptions have independent targets. */
-interface Source {
-  /** Current value. */
-  v: unknown;
-  /** Newest live subscriber, or undefined even after a previously populated source empties. */
-  s: Target | undefined;
-  /** Distinct-source pending membership; also the development source discriminator. */
-  q: boolean;
-  /** Never set. */
-  p?: undefined;
-}
-
-/** A subscription node that is also its handle. */
-interface Target {
-  /** Last delivered value, invalidation sentinel, or undefined after disposal. */
-  v: unknown;
-  /** Older subscriber, cleared on disposal. */
-  s: Target | undefined;
-  /** Live callback, cleared on disposal. */
-  g: ((value: unknown) => void) | undefined;
-  /** Newer subscriber/source while live; undefined after disposal. */
-  p: Source | Target | undefined;
 }
 
 /** True throughout a notification pass, initial `sub` or `scheduledSub` callback, or batch. */
@@ -293,6 +293,7 @@ const leave = (wasHeld: boolean): void => {
   held = wasHeld;
   if (wasHeld === false && queue.length !== 0) flush(queue.pop()!);
 };
+
 /** Defers notifications to the end of the outermost batch (or enclosing callback). */
 export const batch = <T>(fn: () => T): T => {
   const wasHeld = held;
@@ -302,39 +303,6 @@ export const batch = <T>(fn: () => T): T => {
   } finally {
     leave(wasHeld);
   }
-};
-
-/**
- * Dev only: every source has q, even when empty; targets do not. Full and ultralite shapes lack
- * q. This is a kind diagnostic, not validation of cross-copy runtime interoperability.
- */
-const checkSignal = (s: unknown, op: string): void => {
-  if (typeof s !== "object" || s === null || !("q" in s)) {
-    report(
-      "critical",
-      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a sub's handle)`,
-    );
-  }
-};
-
-/** Dev only: a target has p; a full-tier handle additionally has f. */
-const checkHandle = (x: unknown): void => {
-  if (typeof x === "object" && x !== null && "q" in x) {
-    report("critical", "dispose of a signal, not a stage1/lite sub's handle");
-  } else if (typeof x !== "object" || x === null || !("p" in x) || "f" in x) {
-    report(
-      "critical",
-      `dispose of ${valueName(x)}, not a stage1/lite sub's handle (a stage1 effect, sub, or scope is not one)`,
-    );
-  }
-};
-
-/** Dev only: callback attempts in the current pass, to bound endless write loops. */
-let attempts = 0;
-
-/** Dev only: inside the delivery try so an over-limit pass drains before throwing. */
-const checkPass = (): void => {
-  checkCycle(++attempts, "cycle: a pass ran sub callbacks a million times");
 };
 
 // One pass handles every notified write and held drain, plus development's private
@@ -457,3 +425,38 @@ export const scheduledSub: <T>(
   state = 0;
   return h;
 }) as never;
+
+// ── Dev Builds ───────────────────────────────────────────────────────────────
+
+/**
+ * Dev only: every source has q, even when empty; targets do not. Full and ultralite shapes lack
+ * q. This is a kind diagnostic, not validation of cross-copy runtime interoperability.
+ */
+const checkSignal = (s: unknown, op: string): void => {
+  if (typeof s !== "object" || s === null || !("q" in s)) {
+    report(
+      "critical",
+      `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a sub's handle)`,
+    );
+  }
+};
+
+/** Dev only: a target has p; a full-tier handle additionally has f. */
+const checkHandle = (x: unknown): void => {
+  if (typeof x === "object" && x !== null && "q" in x) {
+    report("critical", "dispose of a signal, not a stage1/lite sub's handle");
+  } else if (typeof x !== "object" || x === null || !("p" in x) || "f" in x) {
+    report(
+      "critical",
+      `dispose of ${valueName(x)}, not a stage1/lite sub's handle (a stage1 effect, sub, or scope is not one)`,
+    );
+  }
+};
+
+/** Dev only: callback attempts in the current pass, to bound endless write loops. */
+let attempts = 0;
+
+/** Dev only: inside the delivery try so an over-limit pass drains before throwing. */
+const checkPass = (): void => {
+  checkCycle(++attempts, "cycle: a pass ran sub callbacks a million times");
+};

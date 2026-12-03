@@ -63,7 +63,7 @@
 //   that closes and opens again in one turn would keep the last user's value.
 // - The `defer` comes first, before the controller (where there is none, the call still ends with
 //   its run) and `fn` (a load that ends its own run, or throws, is aborted).
-//
+
 // Dev checks read process.env, and their helpers sit after the code that uses them; the promise and
 // then(ok, err) are deliberate, and so is what they pass on (a load's own reason):
 // oxlint-disable node/no-process-env no-use-before-define promise/avoid-new

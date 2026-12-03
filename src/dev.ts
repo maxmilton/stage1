@@ -8,6 +8,7 @@
 // with what is private to it (`checkReturn`, `checkCycle`, `checkNaN`), and the events' (`checkClick`);
 // the row seam, the full core's warning about what a list's create or update makes (`watchRows`,
 // `checkRow`, `unwatched`); the list guard (`checkItems`, `recheckItems`).
+//
 // `v` is the full core's field name, generics are named as in ./reconcile.ts, and the row seam keeps
 // its warnings as bits:
 // oxlint-disable id-length no-bitwise
@@ -115,6 +116,17 @@ export const checkClick = (event: Event, node: Node): void => {
     );
   }
   clicked.set(event, { node, at });
+};
+
+// A scheduler must accept its request without throwing. The live callback runs later.
+export const checkedSchedule = (schedule: (run: () => void) => unknown, run: () => void): void => {
+  try {
+    schedule(run);
+  } catch (error) {
+    report("critical", "a scheduler threw during submission; schedulers must not throw", {
+      cause: error,
+    });
+  }
 };
 
 // ── Row seam ─────────────────────────────────────────────────────────────────
@@ -317,15 +329,4 @@ export const guardList = <T>(run: (next: readonly T[]) => void): typeof run => {
     items = next;
   };
   return apply;
-};
-
-// A scheduler must accept its request without throwing. The live callback runs later.
-export const checkedSchedule = (schedule: (run: () => void) => unknown, run: () => void): void => {
-  try {
-    schedule(run);
-  } catch (error) {
-    report("critical", "a scheduler threw during submission; schedulers must not throw", {
-      cause: error,
-    });
-  }
 };

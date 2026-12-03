@@ -13,12 +13,6 @@ import {
 } from "./macro/structure.ts";
 import type { InferRefs, RefKeys, Refs } from "./types.ts";
 
-/**
- * Valid ref key; lowercase because browsers normalise element attribute names
- * when rendering HTML, so a non-lowercase key would not survive a round trip.
- */
-const REF_KEY_RE = /^[a-z][a-z0-9_-]*$/u;
-
 /** Elements whose text content must be preserved verbatim. */
 const VERBATIM_TAGS: ReadonlySet<string> = new Set(["pre", "code", "textarea", "script", "style"]);
 
@@ -28,19 +22,18 @@ const RAW_TAGS: ReadonlySet<string> = new Set(["script", "style"]);
 // End tags with no element open, which HTMLRewriter drops but the parser turns
 // into elements; also matches at the end of a run of text, where a comment or
 // tag ends with the ">"
-const P_END = /<\/p(?![^\s/>])/giu;
-const BR_END = /<\/br(?![^\s/>])/giu;
+const P_END_RE = /<\/p(?![^\s/>])/giu;
+const BR_END_RE = /<\/br(?![^\s/>])/giu;
+
+/**
+ * Valid ref key; lowercase because browsers normalise element attribute names
+ * when rendering HTML, so a non-lowercase key would not survive a round trip.
+ */
+const REF_KEY_RE = /^[a-z][a-z0-9_-]*$/u;
 
 // Named to match: keepSpaces, keepEndTags
 // oxlint-disable-next-line oxclippy/struct-field-names
 export interface CompileOptions {
-  /**
-   * Whether to keep spaces adjacent to tags in output HTML. When keepSpaces
-   * is false, `<div> x </div>` becomes `<div>x</div>`.
-   *
-   * @default false
-   */
-  keepSpaces?: boolean;
   /**
    * Whether to keep end tags the HTML parser infers. When keepEndTags is
    * false, `<ul><li>a</li><li>b</li></ul>` becomes `<ul><li>a<li>b`.
@@ -48,6 +41,13 @@ export interface CompileOptions {
    * @default false
    */
   keepEndTags?: boolean;
+  /**
+   * Whether to keep spaces adjacent to tags in output HTML. When keepSpaces
+   * is false, `<div> x </div>` becomes `<div>x</div>`.
+   *
+   * @default false
+   */
+  keepSpaces?: boolean;
 }
 
 export interface CompileResult<R> {
@@ -55,9 +55,8 @@ export interface CompileResult<R> {
   /** Ref keys in template order. */
   k: readonly string[];
   /**
-   * Ref distances in a depth-first walk from the previous ref or template root, for the legacy
-   * runtime. Wrong for refs after a <select> with rich content, which parsers
-   * build differently.
+   * Ref distances in a depth-first walk from the previous ref or template root.
+   * Wrong for refs after a `<select>` with rich content, which parsers build differently.
    */
   d: readonly number[] & InferRefs<R>;
   /** Encoded ref walk: ref count then traversal steps, see `collect()`. */
@@ -77,7 +76,7 @@ export interface CompileResult<R> {
  */
 export function compile<R extends Refs<R> = object>(
   template: string,
-  { keepSpaces, keepEndTags }: CompileOptions = {},
+  { keepEndTags, keepSpaces }: CompileOptions = {},
 ): CompileResult<R> {
   if (typeof template !== "string") {
     throw new TypeError("Template must be a string literal");
@@ -104,11 +103,11 @@ export function compile<R extends Refs<R> = object>(
   // </p and </br in text, comments and attribute values, which are not end tags
   let inertP = 0;
   let inertBr = 0;
-  const totalP = template.match(P_END)?.length ?? 0;
-  const totalBr = template.match(BR_END)?.length ?? 0;
+  const totalP = template.match(P_END_RE)?.length ?? 0;
+  const totalBr = template.match(BR_END_RE)?.length ?? 0;
   const countInert = (text: string) => {
-    if (totalP) inertP += text.match(P_END)?.length ?? 0;
-    if (totalBr) inertBr += text.match(BR_END)?.length ?? 0;
+    if (totalP) inertP += text.match(P_END_RE)?.length ?? 0;
+    if (totalBr) inertBr += text.match(BR_END_RE)?.length ?? 0;
   };
   // Each end tag in the output, swapped for "\0index\0" until it is known
   // whether the parser can infer it

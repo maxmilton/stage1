@@ -17,7 +17,7 @@
 // Map is 1.3 to 3.3 times slower at 8). Lookups are linear, so staging n distinct signals costs
 // O(n²): a Map is faster from about 128 staged signals on V8, and from between 128 and 1024 on JSC
 // (bench/suites/transaction).
-//
+
 // Short names, `as` casts and a class without modifiers are deliberate (bytes), as in ../signal.ts;
 // slice() copies faster than a spread on old engines; `< 0` is shorter than `=== -1`; dev checks
 // read process.env and sit at the end:

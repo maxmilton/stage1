@@ -15,6 +15,7 @@
 //   later subscriptions get fresh handles.
 // - The same code runs on `stage1/ultralite` (import from it): there `source` must have no other
 //   subscription, and disposing this one frees the signal's one slot.
+
 import { dispose, type Effect, type ReadonlySignal, sub } from "stage1/lite";
 
 export const whenSource = <T>(

@@ -200,7 +200,7 @@
 // computed throw; a `defer` call after an `await` in `fn`, and a list's `create` that makes a task
 // outside a row scope (a list without `drop`), warn. Not caught: a plain value's landing (an endless loop
 // of those throws at the core's cycle bound); writes moved out of a landing (a microtask, a timer).
-//
+
 // Dev checks read process.env, and their helpers and state sit after the code that uses them (as in
 // ../signal.ts); then(ok, err) is deliberate (below):
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define

@@ -104,7 +104,6 @@ interface Handler<T, Ev> {
  * }
  * ```
  */
-// The string intersection keeps event-name completions without widening an explicit K.
 export const listen = <
   T extends EventTarget,
   K extends (keyof EventMap<T> & string) | (string & Record<never, never>),

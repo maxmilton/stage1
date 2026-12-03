@@ -56,7 +56,7 @@
 // staging n distinct signals is O(n²): fine for the few dozen a transaction usually stages; for
 // hundreds, a `batch` (or values staged in a Map of your own) is faster
 // (./transaction-stage.ts).
-//
+
 // Short names and `as` casts are deliberate (bytes), as in the core; dev checks read process.env.
 // The handle's members are method signatures: they are prototype methods, so linters flag a
 // detached `tx.get` (typescript/unbound-method).

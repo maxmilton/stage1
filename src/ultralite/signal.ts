@@ -44,10 +44,18 @@
 // (`!1`: 16 B less minified, none gzipped): V8 5.1's baseline compiler (Chrome 51-58 cold code, as
 // on older TVs) inlines a compare with undefined but sends one with a boolean through a compare
 // stub, so writes that call a subscription measured 14-20% slower there.
-//
-// oxlint-disable id-length node/no-process-env
+
+// oxlint-disable id-length node/no-process-env no-use-before-define
 
 import { checkNaN, report, valueName } from "../dev.ts";
+
+/** A source stores both the signal's value and its one subscription's callback. */
+interface Source {
+  /** The current value. */
+  v: unknown;
+  /** The subscription's callback; undefined while there is none. */
+  g: ((value: unknown) => void) | undefined;
+}
 
 declare const brand: unique symbol;
 declare const writable: unique symbol;
@@ -74,29 +82,6 @@ export interface Signal<in out T> extends ReadonlySignal<T> {
 export interface Effect {
   readonly [brand]: "effect";
 }
-
-/** A source stores both the signal's value and its one subscription's callback. */
-interface Source {
-  /** The current value. */
-  v: unknown;
-  /** The subscription's callback; undefined while there is none. */
-  g: ((value: unknown) => void) | undefined;
-}
-
-/**
- * Dev builds only: throws unless `s` is a signal of this tier (`sub` returns the signal as its
- * handle), told by its shape (I2): a `g` field and no `s` field, which a stage1 or stage1/lite
- * signal, node or handle has. A signal of another copy of this module passes (a shape check cannot
- * tell copies apart).
- */
-const checkSignal = (s: unknown, op: string): void => {
-  if (typeof s !== "object" || s === null || !("g" in s) || "s" in s) {
-    report(
-      "critical",
-      `${op} of ${valueName(s)}, not a stage1/ultralite signal (another tier's signal or handle is not one)`,
-    );
-  }
-};
 
 // Annotated exports let their bodies take internal shapes without per-call aliases.
 
@@ -163,3 +148,20 @@ export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effe
 export const dispose: (handle: Effect) => void = ((s: Source): void =>
   // oxlint-disable-next-line no-sequences -- see above
   (process.env.NODE_ENV !== "production" && checkSignal(s, "dispose"), (s.g = undefined))) as never;
+
+// ── Dev Builds ───────────────────────────────────────────────────────────────
+
+/**
+ * Dev builds only: throws unless `s` is a signal of this tier (`sub` returns the signal as its
+ * handle), told by its shape (I2): a `g` field and no `s` field, which a stage1 or stage1/lite
+ * signal, node or handle has. A signal of another copy of this module passes (a shape check cannot
+ * tell copies apart).
+ */
+const checkSignal = (s: unknown, op: string): void => {
+  if (typeof s !== "object" || s === null || !("g" in s) || "s" in s) {
+    report(
+      "critical",
+      `${op} of ${valueName(s)}, not a stage1/ultralite signal (another tier's signal or handle is not one)`,
+    );
+  }
+};

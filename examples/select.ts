@@ -10,6 +10,7 @@
 //   const picker = Picker(ul, items, selected);
 //   set(selected, 2); // row 2 gets "on", now or when it is made
 //   dispose(picker);
+
 import { list, type ReadonlySignal, type Scope, scope, sub } from "stage1";
 
 export interface Item {

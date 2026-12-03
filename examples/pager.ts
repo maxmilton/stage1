@@ -13,6 +13,7 @@
 //   sub(pager.$offset, (offset) => {
 //     history.replaceState(null, "", `?offset=${offset}`);
 //   });
+
 import { batch, type Computed, computed, get, set, type Signal, signal } from "stage1";
 
 export class Pager {

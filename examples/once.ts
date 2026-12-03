@@ -4,6 +4,7 @@
 //
 //   const card = Profile(document.body, () => fetch("/api/me").then((r) => r.json()));
 //   dispose(card); // e.g. on navigation
+
 import { type Scope, scope } from "stage1";
 
 export interface User {

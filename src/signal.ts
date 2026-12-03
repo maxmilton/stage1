@@ -109,7 +109,7 @@
 // - An owner disposed during `within`: what fn then makes under it lives on until that owner is
 //   disposed again (dev builds throw at the creation or when fn returns, even where an open run
 //   of that owner, or of an owner above it, would dispose it).
-//
+
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
 // Short names, `=== undefined` tests and chained assignments are deliberate (bytes; V8 speed), and
 // dev checks read process.env.
@@ -213,9 +213,11 @@ export interface Computed<out T> {
   readonly [brand]: "computed";
   readonly [valueType]: T;
 }
+
 export interface Effect {
   readonly [brand]: "effect";
 }
+
 export interface Scope {
   readonly [brand]: "scope";
 }
@@ -807,9 +809,8 @@ export { getOwner as owner };
  * if any: undefined for a root, and for a node disposed and detached. Teardown keeps it linked
  * until detachment, which reentrant disposal may finish before an outer cleanup returns. Unlike
  * the ancestor runner (`o`, I3), this includes scopes. Walks the newer siblings (I3: the owner
- * is the `p` whose newest child is the node walked
- * from), so it takes one step for its owner's newest child and one more per newer sibling, however
- * they were made.
+ * is the `p` whose newest child is the node walked from), so it takes one step for its owner's
+ * newest child and one more per newer sibling, however they were made.
  */
 export const ownerOf = (handle: Effect | Scope | Computed<unknown>): Effect | Scope | undefined => {
   let n = handle as unknown as Node;
@@ -884,8 +885,6 @@ export const trigger = <T>(signal: AnySignal<T>): void => {
   s.v = queue;
   set(signal as Signal<T>, value as T);
 };
-
-// ── Scheduled ────────────────────────────────────────────────────────────────
 
 /**
  * For each accepted request, calls `run` at most once, later, outside every batch, run and
@@ -1024,6 +1023,7 @@ export interface Context<in out T> {
   /** Type only: `T` is written and read, so a key is invariant in it. */
   readonly [valueType]: (value: T) => T;
 }
+
 type Registry = WeakMap<Node, { v: unknown }>;
 
 /** A new context key: two keys never share registrations, whatever their `T`. */
