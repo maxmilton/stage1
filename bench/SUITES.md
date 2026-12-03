@@ -1,41 +1,78 @@
 # Write a benchmark suite
 
-Start with a question and a unit. For a list deletion, decide whether one operation means deleting
-one row from an already mounted list or mounting and then deleting it. In the reconcile suite,
-setup restores each list before every sample, the timed callback performs only the forward edit,
-and a check verifies the resulting DOM order. This prevents a fast implementation that skips work
-from winning. See [the workload](suites/reconcile/cases.ts).
+Define one operation in terms of work the caller observes. In the reconcile suite's `frontDelete`
+case, one operation removes the first row of a mounted list. The case mounts a batch of lists once,
+restores their contents before each sample, and times one forward edit per list. After sampling, it
+checks the resulting DOM order on a representative list. The operation count is the number of lists
+edited. See [the reconcile workload](suites/reconcile/cases.ts).
 
-Export a `suite` implementing [Suite](tool/suite.ts) from a dedicated directory's `suite.ts`.
-Give it a stable name for its record history. Run any of these commands with a built-in suite name
-or a relative or absolute path to the external file:
+## Declare the comparison
+
+Export a named `suite` implementing [Suite](tool/suite.ts) from `suite.ts`. A built-in suite lives
+under `bench/suites/<name>/`. For an external study, pass the relative or absolute path to its
+`suite.ts` wherever the CLI takes a suite name. Choose a stable `suite.name` for its record
+directory.
+
+1. Give each case a unique name and put it in an ordered group. Each column runs the group's
+   selected cases in one fresh process or page per round. Cases later in the group inherit the JIT
+   state of earlier cases. For a DOM workload, select page engines in `defaults.engines`.
+2. Set `defaults.columns` with the baseline first and use `picks` for the cases to show beside the
+   geomean. Implement `variants()` to list available adapters. In `load(variant)`, check the adapter
+   and return its metadata and the set of cases it cannot run (`na`). The report shows these as n/a.
+   File-based suites such as [store](suites/store/variants/README.md) also accept external variants
+   through `BENCH_VARIANTS`.
+3. Give the suite a default Stage1 source `root`. Import the library under study through
+   `stage1/src/…` so the bundler can resolve it to the selected revision for each column. Keep the
+   cases and adapters with the suite.
+
+## Build and time the workload
+
+For a synchronous group that takes an adapter and a case predicate, use `adapterEntry` as in the
+[lease suite](suites/lease/suite.ts). A custom `entry` returns source code that sets
+`globalThis.benchLoaded = performance.now()` before the workload and calls
+`globalThis.benchReport(rows, error)` once when it finishes. Apply the case filter and skip the
+variant's `na` set.
+
+Return `[name, operationsPerSample, samples]` for each selected, runnable case. For timings, each
+sample is the elapsed milliseconds for that many operations. Use a positive integer count, the same
+for every column and round of a case on a given engine. The runner rejects a host response with a
+missing or duplicate row, unequal timing counts or an empty sample array.
+
+Use `measure(run, setup, teardown)` to reset inputs and check results outside the timed callback.
+Expose the result through a check or `benchSink`. If a loop sums reads solely to make them
+observable, bound the sum (for example, `sum = (sum + value) & 0xfffff`) so the cost of leaving
+the small-integer range cannot dominate the operation. Use `n()` for
+repetition counts that scale down in smoke mode. See the [sampling helpers](tool/hosts/common.ts).
+
+When application state affects the workload, supply a module exporting `prelude()` through
+`suite.prelude`. The generated entry calls it after imported modules load and before the first case.
+The store prelude writes several value types to a signal and runs an effect. It models a store that
+has already held mixed signal values when the timed numeric reads begin. Use `--no-prelude` to
+measure the effect of that setup explicitly. See the [store prelude](suites/store/prelude.ts).
+
+## Choose what enters the result
+
+- **Timings** enter the geomean by default. List a case in `excludeFromAggregate` when it answers a
+  separate question and should appear only as an individual timing.
+- **Heap measurements** belong to groups listed in `heapGroups`. Return samples in bytes per object
+  with an operation count of 1. Engines without heap readings skip these groups.
+- **Bundle size** needs its own consumer. Define `size.entries` for representative imports and
+  calls, then use `size` to see the minified and Brotli bytes. Timing the adapter does not measure
+  what an application ships.
+
+## Verify the suite
+
+Run these commands from the repository root with the path to your suite.
 
 ```sh
-bun bench/tool/bench.ts run ./study/suite.ts --mode=smoke
-bun bench/tool/bench.ts plan ./study/suite.ts
+bun run bench list ./study/suite.ts
+bun run bench run ./study/suite.ts --mode=smoke --keep
+bun run bench plan ./study/suite.ts
 ```
 
-1. **Describe the experiment.** Declare ordered case names in groups. A group runs in one fresh
-   process or page per column per round. Keep case names unique across groups. Choose baseline-first
-   default columns, headline cases in `picks`, and page engines for a DOM workload.
-2. **Supply variants.** List them in `variants()`. In `load()`, validate each adapter and return its
-   metadata and cases it cannot run. The tool records those cases as n/a. For suites with file-based adapters, `BENCH_VARIANTS` selects an external adapter directory. Use `stage1/src/…` imports
-   for the library under study so a different root can supply it.
-3. **Build an entry.** Synchronous adapter suites can use `adapterEntry` as in the
-   [lease suite](suites/lease/suite.ts). A custom entry sets `benchLoaded` and calls
-   `benchReport(rows, error)` once, after its work completes. Each row carries its name, operation
-   count per sample, and sample durations in milliseconds. Return every runnable case in the selected group exactly once. Use equal timing operation counts
-   across columns and rounds on each engine. Declare unsupported cases in the variant metadata. Use the shared [sampling helpers](tool/hosts/common.ts) to scale smoke runs and separate
-   setup and teardown from timed work.
-4. **Declare measurement semantics.** Timing cases contribute to the geomean by default. Put
-   heap measurements in `heapGroups` and report bytes per object. Engines without heap readings
-   skip those groups. Use `excludeFromAggregate` for timings that should appear individually but
-   would make a combined result misleading. Choose descriptive case names freely.
-5. **Reproduce application state.** If the library's hot code normally sees mixed signal values,
-   use a `prelude` module exporting `prelude()` to establish those types before each group. The
-   generated entry calls it explicitly. Add `size.entries` for representative consumer bundles
-   when shipped size matters.
-6. **Verify the workload.** Smoke both variants, check observable results, selected rows, operation
-   counts, and emitted code. Inspect sample duration in a full-size run before relying on ratios.
-   For a library revision comparison, use the same adapter with two column roots. The
-   [walkthrough](README.md) shows the commands.
+Check that the listing has the intended baseline, candidates and case order. Smoke must exercise the
+result checks and return all supported rows. Inspect the emitted code for the timed operation and
+any prelude. In the first full-size report, check operations per sample and the shortest candidate's
+median sample duration. If a clock step is as large as the change you need to detect, increase the
+work per sample and verify the suite again. Follow the [measurement walkthrough](README.md) for
+confirmation.

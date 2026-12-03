@@ -1,97 +1,107 @@
 # Benchmarking Stage1
 
-How much does reading a handwritten class accessor cost compared with reading a signal directly?
-The `store` suite can answer that question on several engines using the same workload. Run the
-following commands from the repository root.
+How much does a prototype getter add to a signal read? The `store` suite compares two ways to
+read the same four signal-backed fields. The `signals` variant calls `get` on
+each signal. The `klass` variant reads through a getter on the class prototype. The `read4` case
+reports time per field read.
 
-## Choose the comparison
+## Commands
 
-Install the repository dependencies and bench's pinned minifiers, then inspect the suites.
+Run these commands from the repository root on Linux. Install the project dependencies first so the
+benchmark package can use the root's Playwright and TypeScript installations. Then list the suites
+and inspect `store`.
 
 ```sh
-bun install && (cd bench && bun install)
+bun install --frozen-lockfile && (cd bench && bun install --frozen-lockfile)
 bun run bench list
 bun run bench list store
 ```
 
-Use `list store --json` to read the same metadata from a script. Each command accepts `--help`.
+Each command accepts `--help`. If the pinned Chromium build is missing, install it with
+`bun playwright install --no-shell chromium`. The runner uses a systemd user scope by default. On a
+host without one, see [Tree accounting](METHODOLOGY.md#tree-accounting).
 
-The first column is the baseline. Here `signals` reads a record of signals and `klass` exposes
-them through prototype getters and setters. The `read4` case counts individual reads. Select
-that exact case so related names such as `read4_after` do not change what runs before it.
-Keep the same filter through confirmation because earlier cases can change JIT state.
+## Choose the comparison
+
+The first column is the baseline. Select the exact case and keep the same selection through
+confirmation. Running another case first in the same process can change what the JIT compiles.
 
 ```sh
-E=chrome,chrome-maglev
-bun run bench run store signals klass --case=read4 --engines="$E" --mode=smoke --keep
+engines=chrome,chrome-maglev
+bun run bench run store signals klass --case=read4 --engines="$engines" --mode=smoke --keep
 ```
 
-Check the printed cases, columns, and engine checks. Smoke shrinks the workload and runs one
-round. Use its bundle hashes and the kept files to verify which code ran. Reserve performance
-decisions for full-size runs.
+Smoke runs one shortened round by default. Check that both engines passed, both columns ran `read4`,
+and the report identifies the intended source tree. Use the kept bundles to inspect the code. Smoke
+timings help the planner estimate the cost of a full round.
 
 ## Plan and measure
 
+Plan for the smallest change that would affect your decision. Here the target is a 5% change in a
+single case with a ten-minute budget. For a release decision, record the maximum acceptable
+regression alongside the workload, measured baseline and engine build.
+
 ```sh
-bun run bench plan store signals klass --case=read4 --engines="$E" --target=case:5% --budget=10m
+bun run bench plan store signals klass --case=read4 --engines="$engines" --target=case:5% --budget=10m
 ```
 
-When the plan fits, copy its confirmation command and run it in the same shell and directory.
-The planner prefers measured walls for the same selection and labels borrowed estimates. If the desired precision will not
-fit, narrow the comparison or run each engine separately. Timed runs need at least six rounds.
-Screen and confirm both use full-size samples and automatically add a separately bundled copy
-of the baseline, `signals~aa`, to measure noise. Their default budgets are 10 and 20 minutes.
+Read the estimated time per round and its source. The planner labels estimates borrowed from other
+workloads. Run the confirmation command it prints from the same directory. If six rounds cannot fit,
+narrow the engine or case selection and plan again. If the run fits but the target is out of reach,
+report that limit or give the comparison more time.
 
-The runner acquires the shared machine lock and checks for quiet. Queue additional runner commands
-directly. Keep other builds, tests, and timing off the machine during measurement. For work outside
-the tool, check for idle, acquire `~/.cache/stage1-bench.lock` with `flock`, and check again.
-Release the lock before waiting for the machine to become idle.
+Both `screen` and `confirm` use full-size samples. Their default budgets are ten and twenty minutes
+respectively. By default each adds a separately bundled copy of the baseline (`signals~aa`). This
+A/A comparison measures how far two copies of the same code diverge in that run.
+
+The runner takes the shared machine lock itself. Queue additional runs directly and keep builds,
+tests and other CPU-intensive work off the machine while it measures. For work outside the runner,
+check for idle, acquire `~/.cache/stage1-bench.lock` with `flock`, and check again. If the machine
+is busy, release the lock before waiting.
 
 ## Read the result
 
-Run `bun run bench report <record.json> --cases` on the JSON path printed by the runner. Start with
-the baseline time per operation, the candidate/baseline ratio, and the identical baseline twin.
-These are selected `read4` values from a full-suite store run on 2026-11-26 (`main-s2`, 18 rounds):
+Run `bun run bench report <record.json> --cases` with the JSON path printed by the runner. Check the
+stop reason, engine checks and clean-round counts. In each engine's `read4` row, a
+candidate/baseline time ratio above 1 means the getter took longer.
 
-| Engine          | Signals per read | Klass / signals | Signals twin / signals |
-| --------------- | ---------------: | --------------: | ---------------------: |
-| Chrome TurboFan |         0.949 ns |      1.01 ±2.3% |             1.01 ±1.0% |
-| Chrome Maglev   |          1.44 ns |     2.00* ±1.0% |            1.003 ±0.9% |
+For example, these are the `read4` results from `main-s2`, a **full-suite** store run on 2026-11-26
+(18 rounds, Chrome for Testing 159.0.8154.6). The pooled ratio compares the columns' median samples.
+The paired estimate compares the columns within each round and carries the 95% interval.
 
-On TurboFan the accessor and the identical twin both measured about 1% above baseline. On Maglev
-the accessor took twice as long while the twin stayed near 1. The star means the change cleared
-the effect floor, the twin's deviation, and the paired-round sign test. The report labels the pooled ratio and gives the paired estimate with its own interval.
-The detailed table shows the shortest candidate median sample and flags a clock step as large as the target change.
-The ± describes uncertainty
-in the per-round estimate. Read the resolving-power line before interpreting an unmarked result.
-In this run the estimated change detectable 80% of the time for a median case was about 3.4% on
-TurboFan. Report engines separately because application code can spend substantial time in Maglev.
+| Engine          | Signals per read | Klass / signals, pooled | Klass / signals, paired | Signals twin / signals, pooled |
+| --------------- | ---------------: | ----------------------: | ----------------------: | -----------------------------: |
+| Chrome TurboFan |         0.949 ns |                    1.01 |              1.02 ±2.3% |                           1.01 |
+| Chrome Maglev   |          1.44 ns |                  2.00\* |              2.00 ±1.0% |                          1.003 |
+
+On TurboFan the candidate and twin both measured about 1% above baseline on the pooled estimate. The
+report estimated that a 3.4% change in the median case would be detected 80% of the time. On Maglev
+the getter took twice as long and cleared the tool's decision rule (`*`). Give the result for each
+engine. To interpret the marks, coverage and resolving power for your own run, see
+[Reading a report](METHODOLOGY.md#reading-a-report).
 
 ## Compare source changes
 
-Plain columns use this checkout's working tree. Use `--root=/path/to/worktree` to select another
-source tree for all columns. To compare the same implementation across two worktrees in randomized
-paired rounds, give each column a label, variant and source root:
+Plain variant names use the suite's default library tree, including uncommitted changes. Use
+`--root=/path/to/worktree` for a shared root. To compare two revisions within the same rounds, give
+each column a `label=variant@root`. These commands assume the baseline revision is checked out at
+`../baseline`.
 
 ```sh
 bun run bench run reconcile before=current@../baseline after=current@. --mode=smoke
 bun run bench plan reconcile before=current@../baseline after=current@.
-bun run bench size reconcile before=current@../baseline after=current@.
+bun run bench size reconcile before=current@../baseline after=current@. --json=bench/records/reconcile-size.json
 ```
 
-Use a fixed baseline tree for a decision that needs to be reproducible. Suite code comes from the
-selected suite. Library imports in each bundle, including the prelude, resolve to that column's
-tree. The first column's A/A twin uses its tree too.
+Both columns run the same suite and adapter. The bundler resolves Stage1 source imports, including
+those from the prelude, against each column's root. Check the resolved roots in the plan. The size
+command compares representative consumer bundles in minified and Brotli bytes. Keep
+`bench/records/reconcile-size.json` with the timing record.
 
-## Follow up
+## Config and code
 
-- Use `size store signals klass` for a consumer's minified and Brotli bytes with the pinned minifiers.
-- Use `diag store klass --case=read4 --cases='^read4$' --engine=chrome-maglev` to investigate JIT
-  behaviour in separate diagnostic passes.
-- Use `compare <new.json> <old.json>` to check whether ratios reproduce across two runs. Check their
-  cases, roots, prelude, engine builds, and minifiers first.
-- Keep the JSON and text report from `bench/records/<suite>/` with the experiment. Default names
-  receive a suffix on collision. An explicit `--name` must be unused.
-
-See the [suite authoring guide](SUITES.md), [methodology and diagnostics](METHODOLOGY.md), and
-[cloud instructions](cloud/README.md).
+- For runner settings, package dependencies and harness tests, see [Config and code](METHODOLOGY.md#config-and-code).
+- To explain a surprising ratio, [diagnose the timed bundle](METHODOLOGY.md#diagnosing-a-result).
+- To check whether a result reproduced, [compare the records](METHODOLOGY.md#records).
+- To measure a new workload, [write a suite](SUITES.md).
+- To run on a VM and retrieve the records, use the [cloud kit](cloud/README.md).
