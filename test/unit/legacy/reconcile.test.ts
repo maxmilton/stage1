@@ -33,21 +33,21 @@ const SHUFFLE_TO: readonly Item[] = SHUFFLE_TO_IDS.map((id) => ({ id, label: id.
 const IDS = ["a", "b", "c", "d"] as const;
 const REORDERED_IDS = ["d", "b", "e", "a"] as const;
 
-const createItemNode = (item: Item): HTMLSpanElement => {
-  const node = document.createElement("span");
-  node.dataset["id"] = item.id;
-  node.textContent = item.label;
-  return node;
+const createRow = (item: Item): HTMLSpanElement => {
+  const row = document.createElement("span");
+  row.dataset["id"] = item.id;
+  row.textContent = item.label;
+  return row;
 };
 
-const updateItemNode = (node: HTMLSpanElement, item: Item): void => {
-  node.dataset["id"] = item.id;
-  node.textContent = item.label;
+const updateRow = (row: HTMLSpanElement, item: Item): void => {
+  row.dataset["id"] = item.id;
+  row.textContent = item.label;
 };
 
-const createStringItemNode = (id: string): HTMLSpanElement => createItemNode({ id, label: id });
-const updateStringItemNode = (node: HTMLSpanElement, id: string): void => {
-  updateItemNode(node, { id, label: id });
+const createStringRow = (id: string): HTMLSpanElement => createRow({ id, label: id });
+const updateStringRow = (row: HTMLSpanElement, id: string): void => {
+  updateRow(row, { id, label: id });
 };
 
 const itemOrder = (parent: Element): readonly string[] =>
@@ -112,13 +112,13 @@ describe("keyed", () => {
           expectTypeOf(item).toEqualTypeOf<Item>();
           return document.createElement("span");
         },
-        (node, item) => {
-          expectTypeOf(node).toEqualTypeOf<HTMLSpanElement>();
+        (row, item) => {
+          expectTypeOf(row).toEqualTypeOf<HTMLSpanElement>();
           expectTypeOf(item).toEqualTypeOf<Item>();
         },
       );
       // @ts-expect-error - key must be a property of the items
-      reconcileKeyed("missing", parent, items, items, createItemNode);
+      reconcileKeyed("missing", parent, items, items, createRow);
     }).toBeFunction();
   });
 
@@ -144,7 +144,7 @@ describe("keyed", () => {
   test("creates nodes for initial data", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["a", "b", "c", "d"]);
     expect(parent.textContent).toBe("ABCD");
   });
@@ -152,47 +152,47 @@ describe("keyed", () => {
   test("reorders existing nodes", () => {
     expect.assertions(1);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
-    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
+    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["d", "b", "e", "a"]);
   });
 
   test("preserves both input arrays when reordering", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = [
+    const items = [
       { id: "b", label: "B" },
       { id: "a", label: "A" },
       { id: "c", label: "C" },
     ] as const;
-    const data = [
+    const next = [
       { id: "c", label: "C" },
       { id: "b", label: "B" },
       { id: "a", label: "A" },
     ] as const;
-    const originalRenderedData = [...renderedData] as const;
-    const originalData = [...data] as const;
-    reconcileKeyed("id", parent, [], renderedData, createItemNode, updateItemNode);
-    reconcileKeyed("id", parent, renderedData, data, createItemNode, updateItemNode);
-    expect(renderedData).toEqual(originalRenderedData);
-    expect(data).toEqual(originalData);
+    const originalItems = [...items] as const;
+    const originalNext = [...next] as const;
+    reconcileKeyed("id", parent, [], items, createRow, updateRow);
+    reconcileKeyed("id", parent, items, next, createRow, updateRow);
+    expect(items).toEqual(originalItems);
+    expect(next).toEqual(originalNext);
   });
 
   test("reorders frozen arrays of frozen items", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = Object.freeze([
+    const items = Object.freeze([
       Object.freeze({ id: "b", label: "B" }),
       Object.freeze({ id: "a", label: "A" }),
       Object.freeze({ id: "c", label: "C" }),
     ]);
-    const data = Object.freeze([
+    const next = Object.freeze([
       Object.freeze({ id: "c", label: "Sea" }),
       Object.freeze({ id: "b", label: "Bee" }),
       Object.freeze({ id: "a", label: "Aye" }),
     ]);
-    reconcileKeyed("id", parent, [], renderedData, createItemNode, updateItemNode);
-    reconcileKeyed("id", parent, renderedData, data, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], items, createRow, updateRow);
+    reconcileKeyed("id", parent, items, next, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["c", "b", "a"]);
     expect(parent.textContent).toBe("SeaBeeAye");
   });
@@ -200,9 +200,9 @@ describe("keyed", () => {
   test("reuses nodes with matching keys", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createRow, updateRow);
     const [firstNode, secondNode, , fourthNode] = [...parent.children];
     expect(firstNode).toBe(nodes[3]);
     expect(secondNode).toBe(nodes[1]);
@@ -212,17 +212,17 @@ describe("keyed", () => {
   test("updates reused nodes with the new item", () => {
     expect.assertions(1);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
-    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
+    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createRow, updateRow);
     expect(parent.textContent).toBe("DeltaBetaEpsilonAlpha");
   });
 
   test("creates nodes for keys not previously rendered", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createRow, updateRow);
     const [_firstNode, _secondNode, thirdNode] = [...parent.children];
     expect(nodes).not.toContain(thirdNode);
     expect(thirdNode.textContent).toBe("Epsilon");
@@ -231,9 +231,9 @@ describe("keyed", () => {
   test("removes nodes for keys absent from new data", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createRow, updateRow);
     expect(nodes[2].parentNode).toBeNull(); // "c"
     expect(itemOrder(parent)).not.toContain("c");
   });
@@ -241,9 +241,9 @@ describe("keyed", () => {
   test("clears all nodes when data is empty", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, ITEMS, [], createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, ITEMS, [], createRow, updateRow);
     expect(parent.childNodes).toHaveLength(0);
     expect(nodes[0].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();
@@ -252,10 +252,10 @@ describe("keyed", () => {
   test("reorders with the fewest moves when the fast paths cannot match", () => {
     expect.assertions(4);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], SHUFFLE_FROM, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], SHUFFLE_FROM, createRow, updateRow);
     const nodes = new Set(parent.children);
     using insertBeforeSpy = spyOn(parent, "insertBefore");
-    reconcileKeyed("id", parent, SHUFFLE_FROM, SHUFFLE_TO, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, SHUFFLE_FROM, SHUFFLE_TO, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(SHUFFLE_TO_IDS);
     expect(parent.textContent).toBe("CABFDE");
     expect([...parent.children].every((node) => nodes.has(node))).toBeTrue();
@@ -265,9 +265,9 @@ describe("keyed", () => {
   test("removes trailing nodes when data shrinks", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, ITEMS, ITEMS.slice(0, 2), createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, ITEMS, ITEMS.slice(0, 2), createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["a", "b"]);
     expect(nodes[2].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();
@@ -277,9 +277,9 @@ describe("keyed", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
     const first = ITEMS.slice(0, 2);
-    reconcileKeyed("id", parent, [], first, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], first, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, first, ITEMS.slice(1, 2), createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, first, ITEMS.slice(1, 2), createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["b"]);
     expect(nodes[0].parentNode).toBeNull();
     expect(parent.firstElementChild).toBe(nodes[1]);
@@ -289,10 +289,10 @@ describe("keyed", () => {
     expect.assertions(4);
     const parent = document.createElement("div");
     const first = ITEMS.slice(0, 3);
-    reconcileKeyed("id", parent, [], first, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], first, createRow, updateRow);
     const nodes = [...parent.children];
     const next = [{ id: "x", label: "X" }, ...first.slice(1)];
-    reconcileKeyed("id", parent, first, next, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, first, next, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["x", "b", "c"]);
     const [, secondNode, thirdNode] = [...parent.children];
     expect(secondNode).toBe(nodes[1]);
@@ -303,9 +303,9 @@ describe("keyed", () => {
   test("appends nodes when data grows", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS.slice(0, 2), createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS.slice(0, 2), createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed("id", parent, ITEMS.slice(0, 2), ITEMS, createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, ITEMS.slice(0, 2), ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["a", "b", "c", "d"]);
     expect(parent.firstElementChild).toBe(nodes[0]);
     expect(parent.textContent).toBe("ABCD");
@@ -315,9 +315,9 @@ describe("keyed", () => {
     expect.assertions(5);
     const [parent, before, after] = createBoundedParent();
     const first = ITEMS.slice(0, 2);
-    reconcileKeyed("id", parent, [], first, createItemNode, updateItemNode, before, after);
+    reconcileKeyed("id", parent, [], first, createRow, updateRow, before, after);
     const nodes = [...parent.children].slice(1, -1);
-    reconcileKeyed("id", parent, first, ITEMS, createItemNode, updateItemNode, before, after);
+    reconcileKeyed("id", parent, first, ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(itemOrder(parent).slice(1, -1) as readonly string[]).toEqual(IDS);
@@ -328,16 +328,9 @@ describe("keyed", () => {
   test("replaces every node when no keys match", () => {
     expect.assertions(4);
     const parent = document.createElement("div");
-    reconcileKeyed("id", parent, [], ITEMS.slice(0, 2), createItemNode, updateItemNode);
+    reconcileKeyed("id", parent, [], ITEMS.slice(0, 2), createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileKeyed(
-      "id",
-      parent,
-      ITEMS.slice(0, 2),
-      REPLACEMENT_ITEMS,
-      createItemNode,
-      updateItemNode,
-    );
+    reconcileKeyed("id", parent, ITEMS.slice(0, 2), REPLACEMENT_ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["x", "y"]);
     expect(nodes[0].parentNode).toBeNull();
     expect(nodes[1].parentNode).toBeNull();
@@ -348,18 +341,9 @@ describe("keyed", () => {
     expect.assertions(4);
     const [parent, before, after] = createBoundedParent();
     const first = ITEMS.slice(0, 2);
-    reconcileKeyed("id", parent, [], first, createItemNode, updateItemNode, before, after);
+    reconcileKeyed("id", parent, [], first, createRow, updateRow, before, after);
     const nodes = [...parent.children].slice(1, -1);
-    reconcileKeyed(
-      "id",
-      parent,
-      first,
-      REPLACEMENT_ITEMS,
-      createItemNode,
-      updateItemNode,
-      before,
-      after,
-    );
+    reconcileKeyed("id", parent, first, REPLACEMENT_ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(parent.textContent).toBe("XY");
@@ -369,7 +353,7 @@ describe("keyed", () => {
   test("creates nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode, before, after);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(parent.textContent).toBe("ABCD");
@@ -378,17 +362,8 @@ describe("keyed", () => {
   test("reorders nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode, before, after);
-    reconcileKeyed(
-      "id",
-      parent,
-      ITEMS,
-      REORDERED_ITEMS,
-      createItemNode,
-      updateItemNode,
-      before,
-      after,
-    );
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow, before, after);
+    reconcileKeyed("id", parent, ITEMS, REORDERED_ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(itemOrder(parent).slice(1, -1)).toEqual(["d", "b", "e", "a"]);
@@ -397,8 +372,8 @@ describe("keyed", () => {
   test("clears only nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileKeyed("id", parent, [], ITEMS, createItemNode, updateItemNode, before, after);
-    reconcileKeyed("id", parent, ITEMS, [], createItemNode, updateItemNode, before, after);
+    reconcileKeyed("id", parent, [], ITEMS, createRow, updateRow, before, after);
+    reconcileKeyed("id", parent, ITEMS, [], createRow, updateRow, before, after);
     expect([...parent.children]).toEqual([before, after]);
     expect(before.parentNode).toBe(parent);
     expect(after.parentNode).toBe(parent);
@@ -448,8 +423,8 @@ describe("non-keyed", () => {
           expectTypeOf(item).toEqualTypeOf<Item>();
           return document.createElement("span");
         },
-        (node, item) => {
-          expectTypeOf(node).toEqualTypeOf<HTMLSpanElement>();
+        (row, item) => {
+          expectTypeOf(row).toEqualTypeOf<HTMLSpanElement>();
           expectTypeOf(item).toEqualTypeOf<Item>();
         },
       );
@@ -478,7 +453,7 @@ describe("non-keyed", () => {
   test("creates nodes for initial data", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["a", "b", "c", "d"]);
     expect(parent.textContent).toBe("abcd");
   });
@@ -486,31 +461,31 @@ describe("non-keyed", () => {
   test("reorders existing nodes", () => {
     expect.assertions(1);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, updateStringItemNode);
-    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, updateStringRow);
+    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["d", "b", "e", "a"]);
   });
 
   test("preserves both input arrays when reordering", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = ["b", "a", "c"] as const;
-    const data = ["c", "b", "a"] as const;
-    const originalRenderedData = [...renderedData] as const;
-    const originalData = [...data] as const;
-    reconcileNonKeyed(parent, [], renderedData, createStringItemNode, updateStringItemNode);
-    reconcileNonKeyed(parent, renderedData, data, createStringItemNode, updateStringItemNode);
-    expect(renderedData).toEqual(originalRenderedData);
-    expect(data).toEqual(originalData);
+    const items = ["b", "a", "c"] as const;
+    const next = ["c", "b", "a"] as const;
+    const originalItems = [...items] as const;
+    const originalNext = [...next] as const;
+    reconcileNonKeyed(parent, [], items, createStringRow, updateStringRow);
+    reconcileNonKeyed(parent, items, next, createStringRow, updateStringRow);
+    expect(items).toEqual(originalItems);
+    expect(next).toEqual(originalNext);
   });
 
   test("reorders frozen input arrays", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = Object.freeze(["b", "a", "c"]);
-    const data = Object.freeze(["c", "b", "a"]);
-    reconcileNonKeyed(parent, [], renderedData, createStringItemNode, updateStringItemNode);
-    reconcileNonKeyed(parent, renderedData, data, createStringItemNode, updateStringItemNode);
+    const items = Object.freeze(["b", "a", "c"]);
+    const next = Object.freeze(["c", "b", "a"]);
+    reconcileNonKeyed(parent, [], items, createStringRow, updateStringRow);
+    reconcileNonKeyed(parent, items, next, createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["c", "b", "a"]);
     expect(parent.textContent).toBe("cba");
   });
@@ -518,9 +493,9 @@ describe("non-keyed", () => {
   test("reuses nodes for equal data", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringRow, updateStringRow);
     const [firstNode, secondNode, , fourthNode] = [...parent.children];
     expect(firstNode).toBe(nodes[3]);
     expect(secondNode).toBe(nodes[1]);
@@ -530,9 +505,9 @@ describe("non-keyed", () => {
   test("removes nodes for data absent from new data", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringRow, updateStringRow);
     expect(nodes[2].parentNode).toBeNull(); // "c"
     expect(itemOrder(parent)).not.toContain("c");
   });
@@ -540,9 +515,9 @@ describe("non-keyed", () => {
   test("removes surplus nodes when data shrinks", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, IDS, ["a", "b"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, IDS, ["a", "b"], createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["a", "b"]);
     const [firstNode, secondNode] = [...parent.children];
     expect(firstNode).toBe(nodes[0]);
@@ -552,16 +527,10 @@ describe("non-keyed", () => {
   test("reorders with the fewest moves when the fast paths cannot match", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], SHUFFLE_FROM_IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], SHUFFLE_FROM_IDS, createStringRow, updateStringRow);
     const nodes = new Set(parent.children);
     using insertBeforeSpy = spyOn(parent, "insertBefore");
-    reconcileNonKeyed(
-      parent,
-      SHUFFLE_FROM_IDS,
-      SHUFFLE_TO_IDS,
-      createStringItemNode,
-      updateStringItemNode,
-    );
+    reconcileNonKeyed(parent, SHUFFLE_FROM_IDS, SHUFFLE_TO_IDS, createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(SHUFFLE_TO_IDS);
     expect([...parent.children].every((node) => nodes.has(node))).toBeTrue();
     expect(insertBeforeSpy).toHaveBeenCalledTimes(2);
@@ -571,9 +540,9 @@ describe("non-keyed", () => {
     expect.assertions(4);
     const parent = document.createElement("div");
     const first = ["a", "b", "c"];
-    reconcileNonKeyed(parent, [], first, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], first, createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, first, ["x", "b", "c"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, first, ["x", "b", "c"], createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["x", "b", "c"]);
     const [, secondNode, thirdNode] = [...parent.children];
     expect(secondNode).toBe(nodes[1]);
@@ -584,9 +553,9 @@ describe("non-keyed", () => {
   test("appends nodes when data grows", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], ["a", "b"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], ["a", "b"], createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, ["a", "b"], IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, ["a", "b"], IDS, createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["a", "b", "c", "d"]);
     expect(parent.firstElementChild).toBe(nodes[0]);
   });
@@ -594,9 +563,9 @@ describe("non-keyed", () => {
   test("replaces every node when no data matches", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], ["a", "b"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], ["a", "b"], createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, ["a", "b"], ["x", "y"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, ["a", "b"], ["x", "y"], createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["x", "y"]);
     expect(nodes[0].parentNode).toBeNull();
     expect(nodes[1].parentNode).toBeNull();
@@ -605,9 +574,9 @@ describe("non-keyed", () => {
   test("removes the leading node when data shrinks from the front", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], ["a", "b"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], ["a", "b"], createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, ["a", "b"], ["b"], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, ["a", "b"], ["b"], createStringRow, updateStringRow);
     expect(itemOrder(parent)).toEqual(["b"]);
     expect(nodes[0].parentNode).toBeNull();
     expect(parent.firstElementChild).toBe(nodes[1]);
@@ -616,16 +585,8 @@ describe("non-keyed", () => {
   test("appends nodes between boundary nodes when data grows", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileNonKeyed(parent, [], ["a", "b"], createStringItemNode, undefined, before, after);
-    reconcileNonKeyed(
-      parent,
-      ["a", "b"],
-      IDS,
-      createStringItemNode,
-      updateStringItemNode,
-      before,
-      after,
-    );
+    reconcileNonKeyed(parent, [], ["a", "b"], createStringRow, undefined, before, after);
+    reconcileNonKeyed(parent, ["a", "b"], IDS, createStringRow, updateStringRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(parent.textContent).toBe("abcd");
@@ -634,14 +595,14 @@ describe("non-keyed", () => {
   test("replaces every node between boundary nodes when no data matches", () => {
     expect.assertions(4);
     const [parent, before, after] = createBoundedParent();
-    reconcileNonKeyed(parent, [], ["a", "b"], createStringItemNode, undefined, before, after);
+    reconcileNonKeyed(parent, [], ["a", "b"], createStringRow, undefined, before, after);
     const nodes = [...parent.children].slice(1, -1);
     reconcileNonKeyed(
       parent,
       ["a", "b"],
       ["x", "y"],
-      createStringItemNode,
-      updateStringItemNode,
+      createStringRow,
+      updateStringRow,
       before,
       after,
     );
@@ -654,7 +615,7 @@ describe("non-keyed", () => {
   test("creates nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, undefined, before, after);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, undefined, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(parent.textContent).toBe("abcd");
@@ -663,9 +624,9 @@ describe("non-keyed", () => {
   test("clears all nodes when data is empty", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, updateStringRow);
     const nodes = [...parent.children];
-    reconcileNonKeyed(parent, IDS, [], createStringItemNode, updateStringItemNode);
+    reconcileNonKeyed(parent, IDS, [], createStringRow, updateStringRow);
     expect(parent.childNodes).toHaveLength(0);
     expect(nodes[0].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();
@@ -674,16 +635,8 @@ describe("non-keyed", () => {
   test("reorders nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, undefined, before, after);
-    reconcileNonKeyed(
-      parent,
-      IDS,
-      REORDERED_IDS,
-      createStringItemNode,
-      updateStringItemNode,
-      before,
-      after,
-    );
+    reconcileNonKeyed(parent, [], IDS, createStringRow, undefined, before, after);
+    reconcileNonKeyed(parent, IDS, REORDERED_IDS, createStringRow, updateStringRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(itemOrder(parent).slice(1, -1)).toEqual(["d", "b", "e", "a"]);
@@ -692,8 +645,8 @@ describe("non-keyed", () => {
   test("clears only nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileNonKeyed(parent, [], IDS, createStringItemNode, undefined, before, after);
-    reconcileNonKeyed(parent, IDS, [], createStringItemNode, undefined, before, after);
+    reconcileNonKeyed(parent, [], IDS, createStringRow, undefined, before, after);
+    reconcileNonKeyed(parent, IDS, [], createStringRow, undefined, before, after);
     expect([...parent.children]).toEqual([before, after]);
     expect(before.parentNode).toBe(parent);
     expect(after.parentNode).toBe(parent);
@@ -743,8 +696,8 @@ describe("reuse-nodes", () => {
           expectTypeOf(item).toEqualTypeOf<Item>();
           return document.createElement("span");
         },
-        (node, item) => {
-          expectTypeOf(node).toEqualTypeOf<HTMLSpanElement>();
+        (row, item) => {
+          expectTypeOf(row).toEqualTypeOf<HTMLSpanElement>();
           expectTypeOf(item).toEqualTypeOf<Item>();
         },
       );
@@ -773,7 +726,7 @@ describe("reuse-nodes", () => {
   test("creates nodes for initial data", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["a", "b", "c", "d"]);
     expect(parent.textContent).toBe("ABCD");
   });
@@ -781,9 +734,9 @@ describe("reuse-nodes", () => {
   test("updates existing nodes in place by position", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileReuseNodes(parent, ITEMS, REPLACEMENT_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, ITEMS, REPLACEMENT_ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["x", "y"]);
     const [firstNode, secondNode] = [...parent.children];
     expect(firstNode).toBe(nodes[0]);
@@ -793,37 +746,37 @@ describe("reuse-nodes", () => {
   test("preserves both input arrays when shrinking", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = [
+    const items = [
       { id: "c", label: "C" },
       { id: "a", label: "A" },
       { id: "b", label: "B" },
     ] as const;
-    const data = [
+    const next = [
       { id: "b", label: "B" },
       { id: "a", label: "A" },
     ] as const;
-    const originalRenderedData = [...renderedData] as const;
-    const originalData = [...data] as const;
-    reconcileReuseNodes(parent, [], renderedData, createItemNode, updateItemNode);
-    reconcileReuseNodes(parent, renderedData, data, createItemNode, updateItemNode);
-    expect(renderedData).toEqual(originalRenderedData);
-    expect(data).toEqual(originalData);
+    const originalItems = [...items] as const;
+    const originalNext = [...next] as const;
+    reconcileReuseNodes(parent, [], items, createRow, updateRow);
+    reconcileReuseNodes(parent, items, next, createRow, updateRow);
+    expect(items).toEqual(originalItems);
+    expect(next).toEqual(originalNext);
   });
 
   test("shrinks frozen arrays of frozen items", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = Object.freeze([
+    const items = Object.freeze([
       Object.freeze({ id: "c", label: "C" }),
       Object.freeze({ id: "a", label: "A" }),
       Object.freeze({ id: "b", label: "B" }),
     ]);
-    const data = Object.freeze([
+    const next = Object.freeze([
       Object.freeze({ id: "b", label: "Bee" }),
       Object.freeze({ id: "a", label: "Aye" }),
     ]);
-    reconcileReuseNodes(parent, [], renderedData, createItemNode, updateItemNode);
-    reconcileReuseNodes(parent, renderedData, data, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, [], items, createRow, updateRow);
+    reconcileReuseNodes(parent, items, next, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["b", "a"]);
     expect(parent.textContent).toBe("BeeAye");
   });
@@ -831,9 +784,9 @@ describe("reuse-nodes", () => {
   test("removes surplus nodes", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileReuseNodes(parent, ITEMS, REPLACEMENT_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, ITEMS, REPLACEMENT_ITEMS, createRow, updateRow);
     expect(parent.children).toHaveLength(2);
     expect(nodes[2].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();
@@ -842,10 +795,10 @@ describe("reuse-nodes", () => {
   test("appends nodes for added data", () => {
     expect.assertions(4);
     const parent = document.createElement("div");
-    reconcileReuseNodes(parent, [], REPLACEMENT_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, [], REPLACEMENT_ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
     const expanded = [...REPLACEMENT_ITEMS, { id: "z", label: "Z" }];
-    reconcileReuseNodes(parent, REPLACEMENT_ITEMS, expanded, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, REPLACEMENT_ITEMS, expanded, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["x", "y", "z"]);
     const [firstNode, secondNode, thirdNode] = [...parent.children];
     expect(firstNode).toBe(nodes[0]);
@@ -856,7 +809,7 @@ describe("reuse-nodes", () => {
   test("creates nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode, before, after);
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(parent.textContent).toBe("ABCD");
@@ -865,9 +818,9 @@ describe("reuse-nodes", () => {
   test("clears all nodes when data is empty", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileReuseNodes(parent, ITEMS, [], createItemNode, updateItemNode);
+    reconcileReuseNodes(parent, ITEMS, [], createRow, updateRow);
     expect(parent.childNodes).toHaveLength(0);
     expect(nodes[0].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();
@@ -876,16 +829,8 @@ describe("reuse-nodes", () => {
   test("removes surplus nodes before the after boundary", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode, before, after);
-    reconcileReuseNodes(
-      parent,
-      ITEMS,
-      REPLACEMENT_ITEMS,
-      createItemNode,
-      updateItemNode,
-      before,
-      after,
-    );
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow, before, after);
+    reconcileReuseNodes(parent, ITEMS, REPLACEMENT_ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(itemOrder(parent).slice(1, -1)).toEqual(["x", "y"]);
@@ -894,26 +839,10 @@ describe("reuse-nodes", () => {
   test("updates nodes between boundary nodes in place", () => {
     expect.assertions(2);
     const [parent, before, after] = createBoundedParent();
-    reconcileReuseNodes(
-      parent,
-      [],
-      REPLACEMENT_ITEMS,
-      createItemNode,
-      updateItemNode,
-      before,
-      after,
-    );
+    reconcileReuseNodes(parent, [], REPLACEMENT_ITEMS, createRow, updateRow, before, after);
     const nodes = [...parent.children].slice(1, -1);
     const next = ITEMS.slice(0, 2);
-    reconcileReuseNodes(
-      parent,
-      REPLACEMENT_ITEMS,
-      next,
-      createItemNode,
-      updateItemNode,
-      before,
-      after,
-    );
+    reconcileReuseNodes(parent, REPLACEMENT_ITEMS, next, createRow, updateRow, before, after);
     // Boundary nodes carry no data-id, so they read as "".
     expect(itemOrder(parent)).toEqual(["", "a", "b", ""]);
     expect([...parent.children].slice(1, -1)).toEqual(nodes);
@@ -922,8 +851,8 @@ describe("reuse-nodes", () => {
   test("clears only nodes between boundary nodes", () => {
     expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
-    reconcileReuseNodes(parent, [], ITEMS, createItemNode, updateItemNode, before, after);
-    reconcileReuseNodes(parent, ITEMS, [], createItemNode, updateItemNode, before, after);
+    reconcileReuseNodes(parent, [], ITEMS, createRow, updateRow, before, after);
+    reconcileReuseNodes(parent, ITEMS, [], createRow, updateRow, before, after);
     expect([...parent.children]).toEqual([before, after]);
     expect(before.parentNode).toBe(parent);
     expect(after.parentNode).toBe(parent);
@@ -966,8 +895,8 @@ describe("reuse-lite", () => {
           expectTypeOf(item).toEqualTypeOf<Item>();
           return document.createElement("span");
         },
-        (node, item) => {
-          expectTypeOf(node).toEqualTypeOf<HTMLSpanElement>();
+        (row, item) => {
+          expectTypeOf(row).toEqualTypeOf<HTMLSpanElement>();
           expectTypeOf(item).toEqualTypeOf<Item>();
         },
       );
@@ -996,7 +925,7 @@ describe("reuse-lite", () => {
   test("creates nodes for initial data", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileReuseLite(parent, ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["a", "b", "c", "d"]);
     expect(parent.textContent).toBe("ABCD");
   });
@@ -1004,9 +933,9 @@ describe("reuse-lite", () => {
   test("updates existing nodes in place by position", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileReuseLite(parent, ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileReuseLite(parent, REPLACEMENT_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, REPLACEMENT_ITEMS, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["x", "y"]);
     const [firstNode, secondNode] = [...parent.children];
     expect(firstNode).toBe(nodes[0]);
@@ -1016,11 +945,11 @@ describe("reuse-lite", () => {
   test("updates same-length data without moving any nodes", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    reconcileReuseLite(parent, ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
     const observer = new MutationObserver(() => {});
     observer.observe(parent, { childList: true });
-    reconcileReuseLite(parent, REORDERED_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, REORDERED_ITEMS, createRow, updateRow);
     const records = observer.takeRecords();
     observer.disconnect();
     expect(records).toHaveLength(0);
@@ -1030,37 +959,37 @@ describe("reuse-lite", () => {
   test("preserves input arrays when shrinking", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = [
+    const items = [
       { id: "c", label: "C" },
       { id: "a", label: "A" },
       { id: "b", label: "B" },
     ] as const;
-    const data = [
+    const next = [
       { id: "b", label: "B" },
       { id: "a", label: "A" },
     ] as const;
-    const originalRenderedData = [...renderedData] as const;
-    const originalData = [...data] as const;
-    reconcileReuseLite(parent, renderedData, createItemNode, updateItemNode);
-    reconcileReuseLite(parent, data, createItemNode, updateItemNode);
-    expect(renderedData).toEqual(originalRenderedData);
-    expect(data).toEqual(originalData);
+    const originalItems = [...items] as const;
+    const originalNext = [...next] as const;
+    reconcileReuseLite(parent, items, createRow, updateRow);
+    reconcileReuseLite(parent, next, createRow, updateRow);
+    expect(items).toEqual(originalItems);
+    expect(next).toEqual(originalNext);
   });
 
   test("shrinks frozen arrays of frozen items", () => {
     expect.assertions(2);
     const parent = document.createElement("div");
-    const renderedData = Object.freeze([
+    const items = Object.freeze([
       Object.freeze({ id: "c", label: "C" }),
       Object.freeze({ id: "a", label: "A" }),
       Object.freeze({ id: "b", label: "B" }),
     ]);
-    const data = Object.freeze([
+    const next = Object.freeze([
       Object.freeze({ id: "b", label: "Bee" }),
       Object.freeze({ id: "a", label: "Aye" }),
     ]);
-    reconcileReuseLite(parent, renderedData, createItemNode, updateItemNode);
-    reconcileReuseLite(parent, data, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, items, createRow, updateRow);
+    reconcileReuseLite(parent, next, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["b", "a"]);
     expect(parent.textContent).toBe("BeeAye");
   });
@@ -1068,9 +997,9 @@ describe("reuse-lite", () => {
   test("removes surplus nodes", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileReuseLite(parent, ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileReuseLite(parent, REPLACEMENT_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, REPLACEMENT_ITEMS, createRow, updateRow);
     expect(parent.children).toHaveLength(2);
     expect(nodes[2].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();
@@ -1079,10 +1008,10 @@ describe("reuse-lite", () => {
   test("appends nodes for added data", () => {
     expect.assertions(4);
     const parent = document.createElement("div");
-    reconcileReuseLite(parent, REPLACEMENT_ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, REPLACEMENT_ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
     const expanded = [...REPLACEMENT_ITEMS, { id: "z", label: "Z" }];
-    reconcileReuseLite(parent, expanded, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, expanded, createRow, updateRow);
     expect(itemOrder(parent)).toEqual(["x", "y", "z"]);
     const [firstNode, secondNode, thirdNode] = [...parent.children];
     expect(firstNode).toBe(nodes[0]);
@@ -1093,9 +1022,9 @@ describe("reuse-lite", () => {
   test("clears all nodes when data is empty", () => {
     expect.assertions(3);
     const parent = document.createElement("div");
-    reconcileReuseLite(parent, ITEMS, createItemNode, updateItemNode);
+    reconcileReuseLite(parent, ITEMS, createRow, updateRow);
     const nodes = [...parent.children];
-    reconcileReuseLite(parent, [], createItemNode, updateItemNode);
+    reconcileReuseLite(parent, [], createRow, updateRow);
     expect(parent.childNodes).toHaveLength(0);
     expect(nodes[0].parentNode).toBeNull();
     expect(nodes[3].parentNode).toBeNull();

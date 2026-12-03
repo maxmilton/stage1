@@ -348,7 +348,7 @@ describe("task", () => {
         task(() => abortable((abort) => load(key, abort)));
       });
       set(id, 2);
-      expect(calls.map((call) => call.signal?.aborted)).toStrictEqual([true, false]);
+      expect(calls.map((call) => call.abort?.aborted)).toStrictEqual([true, false]);
     });
 
     test("a scope per key: a key that the pane writes as it is made is followed", () => {
@@ -945,12 +945,12 @@ describe("abortable", () => {
 
   test("two calls in one run are both aborted at its end", () => {
     expect.assertions(1);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     const run = own(() => {
       for (let i = 0; i < 2; i++) {
         abortable(
           (abort) => {
-            signals.push(abort);
+            abortSignals.push(abort);
             return never();
           },
           noop,
@@ -959,7 +959,7 @@ describe("abortable", () => {
       }
     });
     run.end();
-    expect(signals.map((s) => s.aborted)).toStrictEqual([true, true]);
+    expect(abortSignals.map((s) => s.aborted)).toStrictEqual([true, true]);
   });
 
   test("its handlers are called with no owner", async () => {
@@ -980,14 +980,14 @@ describe("abortable", () => {
     expect.assertions(1);
     const id = signal(1);
     const waiting: (() => void)[] = [];
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using _ = own(() => {
       scheduledEffect(
         () => {
           get(id);
           abortable(
             (abort) => {
-              signals.push(abort);
+              abortSignals.push(abort);
               return never();
             },
             noop,
@@ -998,9 +998,9 @@ describe("abortable", () => {
       );
     });
     set(id, 2);
-    const atWrite = signals[0].aborted;
+    const atWrite = abortSignals[0].aborted;
     waiting[0]();
-    expect([atWrite, signals[0].aborted]).toStrictEqual([false, true]);
+    expect([atWrite, abortSignals[0].aborted]).toStrictEqual([false, true]);
   });
 
   // Regression: its run carries the flags that a subscription has, between runs
@@ -1104,26 +1104,26 @@ describe("abortable", () => {
     async () => {
       expect.assertions(1);
       using _ = spyOn(console, "warn").mockImplementation(noop);
-      const signals: AbortSignal[] = [];
+      const abortSignals: AbortSignal[] = [];
       const run = own(() => {
         task(async () => {
           await Promise.resolve();
           return abortable((abort) => {
-            signals.push(abort);
+            abortSignals.push(abort);
             return never();
           });
         });
       });
       await turn();
       run.end();
-      expect(signals.map((s) => s.aborted)).toStrictEqual([false]);
+      expect(abortSignals.map((s) => s.aborted)).toStrictEqual([false]);
     },
   );
 
   test("in a subscription's callback, a scope per call, the last one's disposed, aborts the last load", () => {
     expect.assertions(1);
     const id = signal(0);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using _ = own(() => {
       let last: Scope | undefined;
       sub(id, () => {
@@ -1131,7 +1131,7 @@ describe("abortable", () => {
         last = scope(() => {
           abortable(
             (abort) => {
-              signals.push(abort);
+              abortSignals.push(abort);
               return never();
             },
             noop,
@@ -1141,20 +1141,20 @@ describe("abortable", () => {
       });
     });
     set(id, 2);
-    expect(signals.map((s) => s.aborted)).toStrictEqual([true, false]);
+    expect(abortSignals.map((s) => s.aborted)).toStrictEqual([true, false]);
   });
 
   // The scope hides the mistake from the development check
   test("trap: in a subscription's callback, a scope that is not disposed leaves the last load", () => {
     expect.assertions(1);
     const id = signal(0);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using _ = own(() => {
       sub(id, () => {
         scope(() => {
           abortable(
             (abort) => {
-              signals.push(abort);
+              abortSignals.push(abort);
               return never();
             },
             noop,
@@ -1164,7 +1164,7 @@ describe("abortable", () => {
       });
     });
     set(id, 2);
-    expect(signals.map((s) => s.aborted)).toStrictEqual([false, false]);
+    expect(abortSignals.map((s) => s.aborted)).toStrictEqual([false, false]);
   });
 
   // Give the inner loads the outer signal instead

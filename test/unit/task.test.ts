@@ -71,7 +71,7 @@ describe("task", () => {
 
   /** A task with the header comment's abort. */
   const abortableTask = (
-    load: (id: number, signal?: AbortSignal) => PromiseLike<string>,
+    load: (id: number, abort?: AbortSignal) => PromiseLike<string>,
     id: Signal<number>,
   ): Task<string> => task(() => abortable((abort) => load(get(id), abort)));
 
@@ -375,12 +375,12 @@ describe("task", () => {
   const settledByAbort = (id: Signal<number>): Task<string> =>
     task(() => {
       if (get(id) !== 1) return Promise.withResolvers<never>().promise;
-      const ac = new AbortController();
+      const controller = new AbortController();
       defer(() => {
-        ac.abort();
+        controller.abort();
       });
       return thenable((ok) => {
-        ac.signal.addEventListener("abort", () => {
+        controller.signal.addEventListener("abort", () => {
           ok("stale");
         });
       });
@@ -584,7 +584,7 @@ describe("task", () => {
     const id = signal(1);
     using _ = own(() => abortableTask(l.load, id));
     set(id, 2);
-    expect(l.calls.map((c) => c.signal?.aborted)).toEqual([true, false]);
+    expect(l.calls.map((c) => c.abort?.aborted)).toEqual([true, false]);
   });
 
   test("the documented abort leaves a settled load alone", async () => {
@@ -594,7 +594,7 @@ describe("task", () => {
     using _ = own(() => abortableTask(l.load, id));
     await l.calls[0].resolve("a");
     set(id, 2);
-    expect(l.calls[0].signal?.aborted).toBe(false);
+    expect(l.calls[0].abort?.aborted).toBe(false);
   });
 
   test("the documented abort leaves alone a load whose landing runs the task again", async () => {
@@ -608,7 +608,7 @@ describe("task", () => {
       });
     });
     await l.calls[0].resolve("a");
-    expect(l.calls[0].signal?.aborted).toBe(false);
+    expect(l.calls[0].abort?.aborted).toBe(false);
   });
 
   // Regression: an abort only while the task's status was pending did not
@@ -619,7 +619,7 @@ describe("task", () => {
     using t = own(() => abortableTask(l.load, id));
     set(t.r, { status: TaskStatus.Ready, value: "local" });
     set(id, 2);
-    expect(l.calls.map((c) => c.signal?.aborted)).toEqual([true, false]);
+    expect(l.calls.map((c) => c.abort?.aborted)).toEqual([true, false]);
   });
 
   // A query builder's query runs at each call of its then
@@ -641,7 +641,7 @@ describe("task", () => {
     using _ = own(() => abortableTask(l.load, id));
     await l.calls[0].reject(new Error("x"));
     set(id, 2);
-    expect(l.calls[0].signal?.aborted).toBe(false);
+    expect(l.calls[0].abort?.aborted).toBe(false);
   });
 
   /** The header comment's waiting: the posts of the user that `name` names, once they are loaded. */

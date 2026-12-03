@@ -45,8 +45,8 @@ describe("collect path ops", () => {
       const want = collectLegacy(view, meta.k, meta.d);
       const got = collect(view, meta.p);
       expect(got).toHaveLength(meta.k.length);
-      for (const [index, name] of meta.k.entries()) {
-        expect(got[index]).toBe(want[name as keyof typeof want]);
+      for (const [refIndex, refKey] of meta.k.entries()) {
+        expect(got[refIndex]).toBe(want[refKey as keyof typeof want]);
       }
     },
   );
@@ -185,9 +185,9 @@ describe("cheapest walk", () => {
     (_seed, meta) => {
       expect.assertions(1);
       const view = h(meta.full);
-      const refs = collectLegacy(view, meta.k, meta.d);
-      const nodes = meta.k.map((name) => refs[name as keyof typeof refs]);
-      expect(score(view, meta.p)).toEqual(cheapest(view, nodes));
+      const refsByKey = collectLegacy(view, meta.k, meta.d);
+      const refs = meta.k.map((refKey) => refsByKey[refKey as keyof typeof refsByKey]);
+      expect(score(view, meta.p)).toEqual(cheapest(view, refs));
     },
   );
 });

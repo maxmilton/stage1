@@ -121,10 +121,15 @@ async function failing({
     const expected = walk(view, []);
     if (check === "paths") {
       const refs = runtime.collect(view, p);
-      return refs.length !== expected.length || refs.some((ref, index) => ref !== expected[index]);
+      return (
+        refs.length !== expected.length || refs.some((ref, refIndex) => ref !== expected[refIndex])
+      );
     }
     const refs = legacy.collect<Record<string, Node>>(view, k, d as readonly number[]);
-    return k.length !== expected.length || k.some((name, index) => refs[name] !== expected[index]);
+    return (
+      k.length !== expected.length
+      || k.some((refKey, refIndex) => refs[refKey] !== expected[refIndex])
+    );
   });
 }
 

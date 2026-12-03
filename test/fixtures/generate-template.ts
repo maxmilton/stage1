@@ -87,7 +87,7 @@ const VOID = new Set(["input", "br", "hr", "img", "col", "circle", "rect"]);
 /** A random template; `chaos` is the chance of an unlikely child. */
 export const generateTemplate = (seed: number, chaos = 0.12): string => {
   const rand = rng(seed);
-  let count = 0;
+  let refCount = 0;
   const pick = <T>(items: readonly T[]): T => items[Math.floor(rand() * items.length)];
   const node = (parent: string, depth: number): string => {
     const options = LIKELY[parent] ?? LIKELY["div"];
@@ -97,12 +97,14 @@ export const generateTemplate = (seed: number, chaos = 0.12): string => {
     const kind =
       !calm && rand() < chaos ? pick([...ANY, "#text", "#ref", "#comment", "</p>"]) : pick(options);
     if (kind === "#text") return pick(["x", "hello", "a b"]);
-    if (kind === "#ref") return `@t${count++}`;
-    if (kind === "#comment") return rand() < 0.5 ? `<!-- @c${count++} -->` : "<!-- note -->";
+    if (kind === "#ref") return `@t${refCount++}`;
+    if (kind === "#comment") return rand() < 0.5 ? `<!-- @c${refCount++} -->` : "<!-- note -->";
     if (kind === "</p>") return "</p>";
-    const ref = rand() < 0.3 ? ` @r${count} data-r="r${count++}"` : "";
+    const refAttrs = rand() < 0.3 ? ` @r${refCount} data-r="r${refCount++}"` : "";
     if (VOID.has(kind))
-      return kind === "circle" || kind === "rect" ? `<${kind}${ref}></${kind}>` : `<${kind}${ref}>`;
+      return kind === "circle" || kind === "rect"
+        ? `<${kind}${refAttrs}></${kind}>`
+        : `<${kind}${refAttrs}>`;
     const children = depth < 5 ? Math.floor(rand() * (5 - depth)) : 0;
     let inner = "";
     for (let index = 0; index < children; index++) {
@@ -110,7 +112,7 @@ export const generateTemplate = (seed: number, chaos = 0.12): string => {
       // Text beside text in the source is one text node; keep them apart
       inner += /[^>]$/u.test(inner) && /^[^<]/u.test(child) ? `<br>${child}` : child;
     }
-    return `<${kind}${ref}>${inner}</${kind}>`;
+    return `<${kind}${refAttrs}>${inner}</${kind}>`;
   };
   let root = node("", 0);
   while (!root.startsWith("<") || root.startsWith("</") || root.startsWith("<!"))

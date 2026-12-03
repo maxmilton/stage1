@@ -571,9 +571,9 @@ describe("ultralite signals", () => {
       const source = signal(0);
       const alive = await survivors(() => {
         // A distinct callback per subscription, each held only by it
-        const callback = (): void => {};
-        dispose(sub(source, callback));
-        return callback;
+        const fn = (): void => {};
+        dispose(sub(source, fn));
+        return fn;
       });
       set(source, 1); // the signal lives past the collection
       expect(alive).toBeLessThan(10);
@@ -583,13 +583,13 @@ describe("ultralite signals", () => {
       expect.assertions(1);
       const source = signal(0);
       const alive = await survivors(() => {
-        const callback = (): void => {
+        const fn = (): void => {
           throw new Error("first call");
         };
         outcome(() => {
-          sub(source, callback);
+          sub(source, fn);
         });
-        return callback;
+        return fn;
       });
       set(source, 1); // the signal lives past the collection
       expect(alive).toBeLessThan(10);

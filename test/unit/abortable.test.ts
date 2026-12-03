@@ -258,14 +258,14 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
       expect.assertions(1);
       using p = page();
       p.next();
-      expect(p.calls.map((call) => call.signal?.aborted)).toEqual([true, false]);
+      expect(p.calls.map((call) => call.abort?.aborted)).toEqual([true, false]);
     });
 
     test("aborts a load in flight on disposal", () => {
       expect.assertions(1);
       using p = page();
       p.end();
-      expect(p.calls[0].signal?.aborted).toBe(true);
+      expect(p.calls[0].abort?.aborted).toBe(true);
     });
 
     test("a superseded load that honours its signal tells neither handler", async () => {
@@ -329,7 +329,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
       await p.calls[0].resolve("a");
       await turn();
       p.next();
-      expect(p.calls[0].signal?.aborted).toBe(false);
+      expect(p.calls[0].abort?.aborted).toBe(false);
     });
 
     test("a load that has failed is not aborted", async () => {
@@ -338,7 +338,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
       await p.calls[0].reject(new Error("no"));
       await turn();
       p.next();
-      expect(p.calls[0].signal?.aborted).toBe(false);
+      expect(p.calls[0].abort?.aborted).toBe(false);
     });
 
     test("a load that its own abort settles at once tells neither handler", async () => {
@@ -783,7 +783,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
       using k = keyed();
       set(k.t, { status: TaskStatus.Ready, value: "mine" });
       k.next();
-      expect(k.calls[0].signal?.aborted).toBe(true);
+      expect(k.calls[0].abort?.aborted).toBe(true);
     });
   });
 

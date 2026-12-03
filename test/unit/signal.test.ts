@@ -592,14 +592,14 @@ describe("ownership", () => {
     let late = 0;
     // One scope made before the stopping effect and one after: whatever the sibling order, one of
     // them is queued behind it
-    const reader = (): Scope =>
+    const watch = (): Scope =>
       scope(() => {
         effect(() => {
           get(source);
           if (stopped) late++;
         });
       });
-    const before = reader();
+    const before = watch();
     const stopper = effect(() => {
       if (get(source) === 1) {
         stopped = true;
@@ -608,7 +608,7 @@ describe("ownership", () => {
         dispose(after);
       }
     });
-    const after = reader();
+    const after = watch();
     set(source, 1);
     dispose(stopper);
     expect(late).toBe(0);
@@ -1494,10 +1494,10 @@ describe("batch", () => {
     const left = signal(1);
     const right = signal(2);
     const seen: string[] = [];
-    const reader = effect(() => {
+    const effectHandle = effect(() => {
       seen.push(`effect ${get<number>(left) + get<number>(right)}`);
     });
-    const listener = userSub<number>(left, (value) => {
+    const subscriptionHandle = userSub<number>(left, (value) => {
       seen.push(`sub ${value}`);
     });
     batch(() => {
@@ -1506,8 +1506,8 @@ describe("batch", () => {
       set(left, 11);
       seen.push("body");
     });
-    dispose(reader);
-    dispose(listener);
+    dispose(effectHandle);
+    dispose(subscriptionHandle);
     expect(seen.toSorted()).toEqual(["body", "effect 3", "effect 31", "sub 1", "sub 11"]);
   });
 
@@ -1535,19 +1535,19 @@ describe("batch", () => {
     expect.assertions(1);
     const source = signal(1);
     let calls = 0;
-    const reader = effect(() => {
+    const effectHandle = effect(() => {
       get(source);
       calls++;
     });
-    const listener = userSub(source, () => {
+    const subscriptionHandle = userSub(source, () => {
       calls++;
     });
     batch(() => {
       set(source, 2);
       set(source, 1);
     });
-    dispose(reader);
-    dispose(listener);
+    dispose(effectHandle);
+    dispose(subscriptionHandle);
     expect(calls).toBe(2);
   });
 
@@ -1652,7 +1652,7 @@ describe("batch", () => {
   test("a userland subscription made in a batch on a signal others watch learns when the batch restores it", () => {
     expect.assertions(1);
     const source = signal(0);
-    const watcher = userSub(source, () => {});
+    const subscription = userSub(source, () => {});
     const seen: number[] = [];
     let handle!: Effect;
     batch(() => {
@@ -1663,7 +1663,7 @@ describe("batch", () => {
       set(source, 0);
     });
     dispose(handle);
-    dispose(watcher);
+    dispose(subscription);
     expect(seen).toEqual([1, 0]);
   });
 });
@@ -1974,16 +1974,16 @@ const trio = (viaLink = false, root = signal(0)) => {
   });
   const topSeen: number[] = [];
   const handles: Effect[] = [];
-  /** An effect logging `node` on each run. */
-  const reader = (node: Computed<number>, seen: number[]): void => {
+  /** An effect logging `source` on each run. */
+  const watch = (source: Computed<number>, seen: number[]): void => {
     handles.push(
       effect(() => {
         tick();
-        seen.push(get(node));
+        seen.push(get(source));
       }),
     );
   };
-  reader(top, topSeen);
+  watch(top, topSeen);
   return {
     flip,
     extra,
@@ -1991,7 +1991,7 @@ const trio = (viaLink = false, root = signal(0)) => {
     topSeen,
     evals,
     tick,
-    reader,
+    watch,
     keep: (handle: Effect): void => {
       handles.push(handle);
     },
@@ -2008,11 +2008,11 @@ const trio = (viaLink = false, root = signal(0)) => {
 describe("computeds that swap which reads the other", () => {
   test("an effect made in the swapping batch reads the computed its read releases, then each change", () => {
     expect.assertions(1);
-    const { flip, bottom, topSeen, reader, swap, stop: end } = trio();
+    const { flip, bottom, topSeen, watch, swap, stop: end } = trio();
     const seen: number[] = [];
     batch(() => {
       swap();
-      reader(bottom, seen);
+      watch(bottom, seen);
     });
     set(flip, false);
     set(flip, true);
@@ -2025,11 +2025,11 @@ describe("computeds that swap which reads the other", () => {
 
   test("an effect made in the swapping batch sees changes that reach the released computed through the one it now reads", () => {
     expect.assertions(1);
-    const { extra, bottom, topSeen, reader, swap, stop: end } = trio();
+    const { extra, bottom, topSeen, watch, swap, stop: end } = trio();
     const seen: number[] = [];
     batch(() => {
       swap();
-      reader(bottom, seen);
+      watch(bottom, seen);
     });
     set(extra, 1);
     set(extra, 2);
@@ -2042,10 +2042,10 @@ describe("computeds that swap which reads the other", () => {
 
   test("an effect made after an unbatched swap reads the computed, then each change", () => {
     expect.assertions(1);
-    const { flip, bottom, topSeen, reader, swap, stop: end } = trio();
+    const { flip, bottom, topSeen, watch, swap, stop: end } = trio();
     const seen: number[] = [];
     swap();
-    reader(bottom, seen);
+    watch(bottom, seen);
     set(flip, false);
     set(flip, true);
     end();
@@ -2057,10 +2057,10 @@ describe("computeds that swap which reads the other", () => {
 
   test("an effect made in the batch before the swap sees each change", () => {
     expect.assertions(1);
-    const { flip, bottom, topSeen, reader, swap, stop: end } = trio();
+    const { flip, bottom, topSeen, watch, swap, stop: end } = trio();
     const seen: number[] = [];
     batch(() => {
-      reader(bottom, seen);
+      watch(bottom, seen);
       swap();
     });
     set(flip, false);
@@ -2074,10 +2074,10 @@ describe("computeds that swap which reads the other", () => {
 
   test("an effect made after the swapping batch reads the computed, then each change", () => {
     expect.assertions(1);
-    const { flip, bottom, topSeen, reader, swap, stop: end } = trio();
+    const { flip, bottom, topSeen, watch, swap, stop: end } = trio();
     const seen: number[] = [];
     batch(swap);
-    reader(bottom, seen);
+    watch(bottom, seen);
     set(flip, false);
     set(flip, true);
     end();
@@ -2109,11 +2109,11 @@ describe("computeds that swap which reads the other", () => {
   test("an effect made in the swapping batch reads a computed released through a chain, then each change", () => {
     expect.assertions(1);
     // `middle` reads `bottom` through `link`: dropping `link` releases `bottom`
-    const { flip, bottom, topSeen, reader, swap, stop: end } = trio(true);
+    const { flip, bottom, topSeen, watch, swap, stop: end } = trio(true);
     const seen: number[] = [];
     batch(() => {
       swap();
-      reader(bottom, seen);
+      watch(bottom, seen);
     });
     set(flip, false);
     set(flip, true);
@@ -2126,7 +2126,7 @@ describe("computeds that swap which reads the other", () => {
 
   test("an effect made in the swapping batch reads the released computed through another, then each change", () => {
     expect.assertions(1);
-    const { flip, bottom, topSeen, tick, reader, swap, stop: end } = trio();
+    const { flip, bottom, topSeen, tick, watch, swap, stop: end } = trio();
     const outer = computed((): number => {
       tick();
       return get<number>(bottom) * 10;
@@ -2134,7 +2134,7 @@ describe("computeds that swap which reads the other", () => {
     const seen: number[] = [];
     batch(() => {
       swap();
-      reader(outer, seen);
+      watch(outer, seen);
     });
     set(flip, false);
     set(flip, true);
@@ -2147,7 +2147,7 @@ describe("computeds that swap which reads the other", () => {
 
   test("an effect made by an effect that swapped the computeds reads the released one, then each change", () => {
     expect.assertions(1);
-    const { flip, bottom, topSeen, tick, reader, keep, swap, stop: end } = trio();
+    const { flip, bottom, topSeen, tick, watch, keep, swap, stop: end } = trio();
     const go = signal(0);
     const seen: number[] = [];
     keep(
@@ -2155,7 +2155,7 @@ describe("computeds that swap which reads the other", () => {
         tick();
         if (get(go) === 1) {
           swap();
-          reader(bottom, seen);
+          watch(bottom, seen);
         }
       }),
     );
@@ -2523,7 +2523,7 @@ describe("errors", () => {
       const source = signal(0);
       const seen: string[] = [];
       let runs = 0;
-      const watcher = effect(() => {
+      const subscriber = effect(() => {
         get(source);
         runs++;
       });
@@ -2545,7 +2545,7 @@ describe("errors", () => {
         dispose(parent);
       });
       set(source, 1);
-      dispose(watcher);
+      dispose(subscriber);
       expect([seen.toSorted(), runs]).toEqual([["first", "parent", "third"], 2]);
     },
   );
@@ -2663,10 +2663,10 @@ describe("errors", () => {
       if (get(source) % 2 === 1) throw value;
       return value;
     });
-  /** What a read of `node` did, and with which value. */
-  const outcome = (node: Computed<unknown>): [string, unknown] => {
+  /** What a read of `source` did, and with which value. */
+  const outcome = (source: Computed<unknown>): [string, unknown] => {
     try {
-      return ["returned", get(node)];
+      return ["returned", get(source)];
     } catch (error) {
       return ["threw", error];
     }
@@ -3008,7 +3008,7 @@ describe("disposal", () => {
     const source = signal(0);
     const error = new Error("delivery");
     const seen: number[] = [];
-    const observer = sub(source, (value) => {
+    const subscriber = sub(source, (value) => {
       seen.push(value);
       if (value === 1) throw error;
     });
@@ -3035,7 +3035,7 @@ describe("disposal", () => {
     expect(seen).toEqual([0, 1]);
     set(source, 2);
     expect(seen).toEqual([0, 1, 2]);
-    dispose(observer);
+    dispose(subscriber);
   });
 
   test("of two userland subscriptions that dispose each other when notified, only the first called runs", () => {
@@ -5019,11 +5019,11 @@ describe("scope bodies (not batched)", () => {
 
   test.each([1, 2])(
     "what the body creates after a write that ran effects is the scope's (%i effects read the signal)",
-    (readers) => {
+    (effectCount) => {
       expect.assertions(1);
       const s = signal(0);
       const t = signal(0);
-      for (let i = 0; i < readers; i++) {
+      for (let i = 0; i < effectCount; i++) {
         effect(() => {
           get(s);
         });
@@ -5161,18 +5161,18 @@ describe("scope bodies (not batched)", () => {
     ],
   ] as const)(
     "a body's %s: the effects it reaches run before it returns, and the body still owns and tracks nothing",
-    (_kind, readers, write) => {
+    (_kind, effectCount, write) => {
       expect.assertions(5);
       const s = signal(0);
       const x = signal(0);
       const t = signal(0);
-      let readerRuns = 0;
+      let firstRuns = 0;
       let otherRuns = 0;
       effect(() => {
         get(s);
-        readerRuns++;
+        firstRuns++;
       });
-      if (readers === 2) {
+      if (effectCount === 2) {
         effect(() => {
           get(s);
           otherRuns++;
@@ -5185,7 +5185,7 @@ describe("scope bodies (not batched)", () => {
       let laterRuns = 0;
       const root = scope(() => {
         write(s, t, writer);
-        ranBeforeReturn = readerRuns;
+        ranBeforeReturn = firstRuns;
         effect(() => {
           get(x);
           laterRuns++;
@@ -5195,14 +5195,14 @@ describe("scope bodies (not batched)", () => {
         get(t);
       });
       expect(ranBeforeReturn).toBe(2);
-      expect(otherRuns).toBe(readers === 2 ? 2 : 0);
+      expect(otherRuns).toBe(effectCount === 2 ? 2 : 0);
       dispose(root);
-      readerRuns = 0;
+      firstRuns = 0;
       otherRuns = 0;
       set(x, 1);
       set(t, 1);
       expect(laterRuns).toBe(1);
-      expect(readerRuns).toBe(0);
+      expect(firstRuns).toBe(0);
       expect(otherRuns).toBe(0);
     },
   );
@@ -5390,10 +5390,10 @@ describe("scope bodies (not batched)", () => {
     expect.assertions(3);
     const s = signal(0);
     const y = signal(0);
-    let readerRuns = 0;
+    let subscriberRuns = 0;
     effect(() => {
       get(s);
-      readerRuns++;
+      subscriberRuns++;
     });
     let laterRuns = 0;
     let caught: unknown;
@@ -5410,7 +5410,7 @@ describe("scope bodies (not batched)", () => {
       });
     });
     expect(String(caught)).toContain("first run failed");
-    expect(readerRuns).toBe(2);
+    expect(subscriberRuns).toBe(2);
     dispose(root);
     set(y, 1);
     expect(laterRuns).toBe(1);
@@ -5421,10 +5421,10 @@ describe("scope bodies (not batched)", () => {
     const s = signal(0);
     const y = signal(0);
     let childRuns = 0;
-    let readerRuns = 0;
+    let subscriberRuns = 0;
     effect(() => {
       get(s);
-      readerRuns++;
+      subscriberRuns++;
     });
     const error = thrownBy(() => {
       scope(() => {
@@ -5444,11 +5444,11 @@ describe("scope bodies (not batched)", () => {
       topRuns++;
     });
     get(y);
-    readerRuns = 0;
+    subscriberRuns = 0;
     set(y, 1);
     expect(childRuns).toBe(1);
     expect(topRuns).toBe(2);
-    expect(readerRuns).toBe(0);
+    expect(subscriberRuns).toBe(0);
   });
 
   test("nested bodies: after the inner body's write flushed, each body owns what it creates next", () => {

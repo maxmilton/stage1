@@ -49,7 +49,7 @@ describe("the README's recipe", () => {
     const made = own(() => {
       effect(() => {
         const key = get(id);
-        const ac = new AbortController();
+        const controller = new AbortController();
         let live = true;
         const show = (text: string): void => {
           if (live) {
@@ -58,7 +58,7 @@ describe("the README's recipe", () => {
           }
         };
         try {
-          untracked(() => load(key, ac.signal)).then(show, (error: unknown) => {
+          untracked(() => load(key, controller.signal)).then(show, (error: unknown) => {
             show(`error: ${String(error)}`);
           });
         } catch (error) {
@@ -67,7 +67,7 @@ describe("the README's recipe", () => {
         return () => {
           if (live) {
             live = false;
-            ac.abort();
+            controller.abort();
           }
         };
       });
@@ -101,7 +101,7 @@ describe("the README's recipe", () => {
             })();
       set(id, 2);
       await l.calls[1].resolve("two");
-      const aborted = l.calls.map((c) => c.signal?.aborted);
+      const aborted = l.calls.map((c) => c.abort?.aborted);
       m.made.end();
       expect([m.out, aborted]).toStrictEqual([["two"], [true, false]]);
     },
@@ -170,7 +170,7 @@ describe("the README's recipe", () => {
     test("in a subscription, with the last load's end in a variable, the new key is loaded and the old one aborted", () => {
       expect.assertions(1);
       const id = signal("a");
-      const signals: [string, AbortSignal][] = [];
+      const abortSignals: [string, AbortSignal][] = [];
       using _ = own(() => {
         let last: Scope | undefined;
         sub(id, (key) => {
@@ -178,7 +178,7 @@ describe("the README's recipe", () => {
           last = scope(() => {
             abortable(
               (abort) => {
-                signals.push([key, abort]);
+                abortSignals.push([key, abort]);
                 return never();
               },
               noop,
@@ -189,7 +189,7 @@ describe("the README's recipe", () => {
         });
       });
       set(id, " b");
-      expect(signals.map(([key, s]) => [key, s.aborted])).toStrictEqual([
+      expect(abortSignals.map(([key, s]) => [key, s.aborted])).toStrictEqual([
         ["a", true],
         [" b", true],
         ["b", false],
@@ -444,7 +444,7 @@ describe("local changes", () => {
     using t = own(() => task(() => (get(on) ? abortable((abort) => l.load(1, abort)) : IDLE)));
     set(on, false);
     await l.calls[0].resolve("late");
-    expect([l.calls[0].signal?.aborted, shown(t.r)]).toStrictEqual([true, "idle:undefined"]);
+    expect([l.calls[0].abort?.aborted, shown(t.r)]).toStrictEqual([true, "idle:undefined"]);
   });
 
   // A pending record put back late: nothing is in flight to land over it
@@ -542,7 +542,7 @@ describe("one request for several callers", () => {
     expect.assertions(1);
     const l = loader<number, string>();
     let shared: Promise<string> | undefined;
-    const reader = (): ReturnType<typeof own<Task<string>>> =>
+    const caller = (): ReturnType<typeof own<Task<string>>> =>
       own(() =>
         task(() =>
           abortable((abort) => {
@@ -551,7 +551,7 @@ describe("one request for several callers", () => {
           }),
         ),
       );
-    const [a, b] = [reader(), reader()];
+    const [a, b] = [caller(), caller()];
     a.end();
     await turn();
     const { status } = b.r.v;
@@ -628,7 +628,7 @@ describe("commands and subscriptions", () => {
       abortable((abort) => l.load("draft", abort), noop, noop);
     });
     dialog.end();
-    expect(l.calls[0].signal?.aborted).toBe(true);
+    expect(l.calls[0].abort?.aborted).toBe(true);
   });
 
   test("a subscription that fn makes before its first await ends with the run", async () => {
@@ -1109,7 +1109,7 @@ describe("schedulers", () => {
     expect.assertions(1);
     const p = pacer();
     const id = signal(1);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using warn = spyOn(console, "warn").mockImplementation(noop);
     using _ = own(() => {
       scheduledSub(
@@ -1117,7 +1117,7 @@ describe("schedulers", () => {
         () => {
           abortable(
             (abort) => {
-              signals.push(abort);
+              abortSignals.push(abort);
               return never();
             },
             noop,
@@ -1131,7 +1131,7 @@ describe("schedulers", () => {
     p.frame();
     set(id, 3);
     p.frame();
-    expect(signals.map((s) => s.aborted)).toStrictEqual([false, false, false]);
+    expect(abortSignals.map((s) => s.aborted)).toStrictEqual([false, false, false]);
   });
 });
 
@@ -1175,10 +1175,10 @@ describe("listeners", () => {
   // A wait on an abort must ask first
   test("trap: the abort of a signal that has aborted is never heard", () => {
     expect.assertions(1);
-    const ac = new AbortController();
-    ac.abort();
+    const controller = new AbortController();
+    controller.abort();
     let heard = 0;
-    listen(ac.signal, "abort", () => heard++);
+    listen(controller.signal, "abort", () => heard++);
     expect(heard).toBe(0);
   });
 });
@@ -1212,20 +1212,23 @@ describe("when", () => {
   test("a condition that fn reads, with IDLE until it holds, is followed", () => {
     expect.assertions(1);
     const user = signal<string | undefined>(undefined);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using t = own(() =>
       task(() =>
         get(user) === undefined
           ? IDLE
           : abortable((abort) => {
-              signals.push(abort);
+              abortSignals.push(abort);
               return never();
             }),
       ),
     );
     set(user, "ada");
     set(user, undefined);
-    expect([signals.map((s) => s.aborted), shown(t.r)]).toStrictEqual([[true], "idle:undefined"]);
+    expect([abortSignals.map((s) => s.aborted), shown(t.r)]).toStrictEqual([
+      [true],
+      "idle:undefined",
+    ]);
   });
 });
 

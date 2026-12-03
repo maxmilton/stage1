@@ -164,10 +164,10 @@ describe("store", () => {
     test("calls callback with new value and previous value", () => {
       expect.assertions(1);
       const state = store({ a: "old" });
-      const callback = mock(() => {});
-      state.on("a", callback);
+      const fn = mock(() => {});
+      state.on("a", fn);
       state.a = "new";
-      expect(callback).toHaveBeenCalledWith("new", "old");
+      expect(fn).toHaveBeenCalledWith("new", "old");
     });
 
     test("calls callback before the new value is assigned", () => {
@@ -186,23 +186,23 @@ describe("store", () => {
       expect.assertions(2);
       const key = Symbol("status");
       const state = store({ [key]: "old" });
-      const callback = mock(() => {});
-      state.on(key, callback);
+      const fn = mock(() => {});
+      state.on(key, fn);
       state[key] = "new";
-      expect(callback).toHaveBeenCalledWith("new", "old");
-      expect(callback).toHaveBeenCalledTimes(1);
+      expect(fn).toHaveBeenCalledWith("new", "old");
+      expect(fn).toHaveBeenCalledTimes(1);
     });
 
     test("calls callback when new value is the same as previous value", () => {
       expect.assertions(3);
       const state = store({ a: "same" });
-      const callback = mock(() => {});
-      state.on("a", callback);
+      const fn = mock(() => {});
+      state.on("a", fn);
       state.a = "same";
       state.a = "same";
-      expect(callback).toHaveBeenNthCalledWith(1, "same", "same");
-      expect(callback).toHaveBeenNthCalledWith(2, "same", "same");
-      expect(callback).toHaveBeenCalledTimes(2);
+      expect(fn).toHaveBeenNthCalledWith(1, "same", "same");
+      expect(fn).toHaveBeenNthCalledWith(2, "same", "same");
+      expect(fn).toHaveBeenCalledTimes(2);
     });
 
     test("does not call handler removed by an earlier handler", () => {
@@ -295,28 +295,28 @@ describe("store", () => {
   test("mutating store state triggers callback", () => {
     expect.assertions(4);
     const state = store({ a: 0 });
-    const callback = mock(() => {});
-    state.on("a", callback);
+    const fn = mock(() => {});
+    state.on("a", fn);
     state.a = 1;
-    expect(callback).toHaveBeenCalledWith(1, 0);
+    expect(fn).toHaveBeenCalledWith(1, 0);
     state.a = 2;
-    expect(callback).toHaveBeenCalledWith(2, 1);
+    expect(fn).toHaveBeenCalledWith(2, 1);
     state.a = 3;
-    expect(callback).toHaveBeenCalledWith(3, 2);
-    expect(callback).toHaveBeenCalledTimes(3);
+    expect(fn).toHaveBeenCalledWith(3, 2);
+    expect(fn).toHaveBeenCalledTimes(3);
   });
 
   test("mutating store state does not trigger callback after off()", () => {
     expect.assertions(2);
     const state = store({ a: 0 });
-    const callback = mock(() => {});
-    const off = state.on("a", callback);
+    const fn = mock(() => {});
+    const off = state.on("a", fn);
     state.a = 1;
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledTimes(1);
     off();
     state.a = 2;
     state.a = 3;
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 
   test("adds new properties to store state", () => {

@@ -1184,9 +1184,9 @@ describe.each(TIERS)("on %s", (_name, t) => {
       const source = t.signal(1);
       const alive = await survivors(() => {
         // A distinct callback per subscription, each held only by it
-        const callback = (): void => {};
-        t.dispose(t.sub(source, callback));
-        return callback;
+        const fn = (): void => {};
+        t.dispose(t.sub(source, fn));
+        return fn;
       });
       expect(alive).toBeLessThan(10);
     });

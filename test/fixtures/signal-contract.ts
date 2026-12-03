@@ -670,10 +670,10 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
         });
         const first = api.get(memo);
         const same = [api.get(memo) === first];
-        const reader = api.effect(() => {
+        const subscriber = api.effect(() => {
           api.get(memo);
         });
-        api.dispose(reader);
+        api.dispose(subscriber);
         api.set(sample, 1);
         same.push(api.get(memo) === first);
 

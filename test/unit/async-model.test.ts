@@ -65,7 +65,7 @@ interface Row {
 interface Load {
   readonly id: string;
   readonly row: Row;
-  signal: AbortSignal | undefined;
+  abort: AbortSignal | undefined;
   settle: ((good: boolean) => void) | undefined;
 }
 
@@ -182,10 +182,10 @@ const program = async (seed: number): Promise<string | undefined> => {
       const input = get(inputs[at]);
       const row = rowOf(rows[at], at === 1 ? get(values[0]) : undefined, input);
       const id = `${at}.${loads[at].length + 1}`;
-      const load: Load = { id, row, signal: undefined, settle: undefined };
+      const load: Load = { id, row, abort: undefined, settle: undefined };
       loads[at].push(load);
       const start = (abort?: AbortSignal): Out | Promise<Out> => {
-        load.signal = abort;
+        load.abort = abort;
         if (row.kind === "plain") return row.value;
         if (row.kind === "idle") return IDLE;
         // oxlint-disable-next-line no-throw-literal typescript/only-throw-error -- a reason to show
@@ -237,7 +237,7 @@ const program = async (seed: number): Promise<string | undefined> => {
       "values",
       ...seen[at].values,
       "loads",
-      ...loads[at].map(({ id, signal: s }) => `${id} ${s?.aborted ?? false}`),
+      ...loads[at].map(({ id, abort }) => `${id} ${abort?.aborted ?? false}`),
     ]);
     const should = models.map((m) => [
       show(m.status, m.value, m.error),

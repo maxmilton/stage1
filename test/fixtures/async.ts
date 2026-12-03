@@ -28,7 +28,7 @@ export const turn = async (): Promise<void> => {
 export interface Call<A, T> {
   readonly arg: A;
   /** The AbortSignal passed with the call, if any. */
-  readonly signal: AbortSignal | undefined;
+  readonly abort: AbortSignal | undefined;
   /** Resolves the call; returns once the callbacks chained on it so far have run. */
   readonly resolve: (value: T) => Promise<void>;
   /** Rejects the call; returns once the callbacks chained on it so far have run. */
@@ -54,7 +54,7 @@ export const loader = <A, T>(
       }
       calls.push({
         arg,
-        signal: abort,
+        abort,
         resolve: async (value) => {
           resolve(value);
           await after(promise);

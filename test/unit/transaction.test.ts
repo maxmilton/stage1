@@ -434,7 +434,7 @@ describe("transaction", () => {
     expectTypeOf<Sync<{ then: (value: number) => void }>>().toBeNever();
     expectTypeOf<Sync<{ then: string }>>().toEqualTypeOf<{ then: string }>();
     expectTypeOf<keyof Transaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
-    expectTypeOf<Transaction["get"]>().toEqualTypeOf<<T>(signal: ReadonlySignal<T>) => T>();
+    expectTypeOf<Transaction["get"]>().toEqualTypeOf<<T>(source: ReadonlySignal<T>) => T>();
     expectTypeOf<Transaction["set"]>().toEqualTypeOf<
       <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void
     >();
@@ -1424,7 +1424,7 @@ describe("stage1/lite transaction", () => {
     >();
     expectTypeOf<keyof LiteTransaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
     expectTypeOf<LiteTransaction["get"]>().toEqualTypeOf<
-      <T>(signal: lite.ReadonlySignal<T>) => T
+      <T>(source: lite.ReadonlySignal<T>) => T
     >();
     expectTypeOf<LiteTransaction["set"]>().toEqualTypeOf<
       <T>(signal: lite.AnySignal<unknown, T>, value: NoInfer<T>) => void

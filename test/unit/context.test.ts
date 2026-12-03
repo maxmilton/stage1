@@ -59,7 +59,8 @@ const built = <T>(fn: () => T): [Scope, T] => {
 /** White-box: a node list's length (src/signal.ts I3: an owner's `s` newest, each `n` older). */
 type Child = { n: Child } | undefined;
 const length = (n: Child): number => (n === undefined ? 0 : 1 + length(n.n));
-const children = (node: Effect | Scope): number => length((node as unknown as { s: Child }).s);
+const childCount = (handle: Effect | Scope): number =>
+  length((handle as unknown as { s: Child }).s);
 
 /** Seeded PRNG (Park–Miller): the property test's cases repeat run to run. */
 const random = (seed: number): (() => number) => {
@@ -86,9 +87,9 @@ describe("ownerOf", () => {
     expect.assertions(0);
     expectTypeOf(ownerOf).not.toBeAny();
     expectTypeOf(ownerOf).toBeFunction();
-    expectTypeOf(ownerOf).parameters.toEqualTypeOf<[node: Effect | Scope | Computed<unknown>]>();
+    expectTypeOf(ownerOf).parameters.toEqualTypeOf<[handle: Effect | Scope | Computed<unknown>]>();
     expectTypeOf(ownerOf).returns.toEqualTypeOf<Effect | Scope | undefined>();
-    expectTypeOf((node: Computed<number>) => ownerOf(node)).returns.toEqualTypeOf<
+    expectTypeOf((handle: Computed<number>) => ownerOf(handle)).returns.toEqualTypeOf<
       Effect | Scope | undefined
     >();
     // @ts-expect-error - a signal has no owner
@@ -149,24 +150,24 @@ describe("ownerOf", () => {
   test("is the effect for what its re-run makes, and none for what its last run made", () => {
     expect.assertions(1);
     const s = signal(0);
-    const kids: Scope[] = [];
+    const children: Scope[] = [];
     const handle = effect(() => {
       get(s);
-      kids.push(scope(noop));
+      children.push(scope(noop));
     });
     set(s, 1);
-    expect(kids.map((kid) => ownerOf(kid))).toEqual([undefined, handle]);
+    expect(children.map((child) => ownerOf(child))).toEqual([undefined, handle]);
   });
 
   test("is the subscription for what each of its calls makes", () => {
     expect.assertions(1);
     const s = signal(0);
-    const kids: Scope[] = [];
+    const children: Scope[] = [];
     const handle = sub(s, () => {
-      kids.push(scope(noop));
+      children.push(scope(noop));
     });
     set(s, 1);
-    expect(kids.map((kid) => ownerOf(kid))).toEqual([handle, handle]);
+    expect(children.map((child) => ownerOf(child))).toEqual([handle, handle]);
   });
 
   test("is undefined once the node is disposed", () => {
@@ -179,12 +180,12 @@ describe("ownerOf", () => {
   test("is still the owner while the node's own cleanups run", () => {
     expect.assertions(1);
     const seen: (Effect | Scope | undefined)[] = [];
-    const kids: Scope[] = [];
+    const children: Scope[] = [];
     const root = scope(() => {
-      kids.push(
+      children.push(
         scope(() => {
           defer(() => {
-            seen.push(ownerOf(kids[0]));
+            seen.push(ownerOf(children[0]));
           });
         }),
       );
@@ -212,7 +213,7 @@ describe("ownerOf", () => {
     const source = signal(0);
     type Handle = Effect | Scope | Computed<unknown>;
     const parents = new Map<Handle, Handle | undefined>();
-    const runners: (Effect | Scope)[] = [];
+    const owners: (Effect | Scope)[] = [];
     // Disposed: the node or an owner above it was passed to dispose
     const closed = new Set<Handle>();
     const gone = (n: Handle): boolean => {
@@ -229,28 +230,28 @@ describe("ownerOf", () => {
       if (kind === 4) return scheduledSub(source, noop, noop);
       return computed(() => 0);
     };
-    const add = (target: Effect | Scope): void => {
+    const add = (handle: Effect | Scope): void => {
       const kind = Math.floor(rand() * 7);
       if (kind === 6) {
-        within(target, () => {
+        within(handle, () => {
           defer(noop);
         });
         return;
       }
-      const node = within(target, () => make(kind));
+      const node = within(handle, () => make(kind));
       if (node === undefined) return;
-      parents.set(node, target);
-      if (kind < 5) runners.push(node as Effect | Scope);
+      parents.set(node, handle);
+      if (kind < 5) owners.push(node as Effect | Scope);
     };
     for (let step = 0; step < 400; step++) {
       const roll = rand();
-      const target = pick(runners.filter((r) => !gone(r)));
-      if (roll < 0.1 || target === undefined) {
+      const handle = pick(owners.filter((o) => !gone(o)));
+      if (roll < 0.1 || handle === undefined) {
         const node = make(Math.floor(rand() * 3));
         parents.set(node, undefined);
-        runners.push(node as Effect | Scope);
+        owners.push(node as Effect | Scope);
       } else if (roll < 0.75) {
-        add(target);
+        add(handle);
       } else {
         const node = pick([...parents.keys()].filter((n) => !gone(n)));
         if (node !== undefined) {
@@ -558,7 +559,7 @@ describe("provide", () => {
     const root = scope(() => {
       for (let i = 0; i < 3; i++) {
         provide(key, i);
-        counts.push(children(owner() as Scope));
+        counts.push(childCount(owner() as Scope));
       }
     });
     dispose(root);
@@ -574,7 +575,7 @@ describe("provide", () => {
     });
     set(s, 1);
     set(s, 2);
-    expect([within(handle, () => inject(key)), children(handle)]).toEqual([2, 1]);
+    expect([within(handle, () => inject(key)), childCount(handle)]).toEqual([2, 1]);
   });
 
   test("an effect's re-run drops what its previous run provided", () => {
@@ -619,7 +620,7 @@ describe("provide", () => {
     });
     set(s, 2);
     set(s, 3);
-    expect(children(handle)).toBe(1);
+    expect(childCount(handle)).toBe(1);
   });
 
   test("Quality: a key does not keep alive an owner that was never disposed", async () => {
@@ -792,7 +793,7 @@ describe("scheduled effects and subscriptions", () => {
     );
     set(s, 1);
     for (const job of jobs.splice(0)) job();
-    expect([within(handle, () => inject(key)), children(handle)]).toEqual([1, 1]);
+    expect([within(handle, () => inject(key)), childCount(handle)]).toEqual([1, 1]);
   });
 });
 
@@ -800,11 +801,11 @@ describe("within and async", () => {
   test("within a descendant resolves through its owners", () => {
     expect.assertions(1);
     const key = context<string>();
-    const [, target] = built(() => {
+    const [, handle] = built(() => {
       provide(key, "application");
       return scope(noop);
     });
-    expect(within(target, () => inject(key))).toBe("application");
+    expect(within(handle, () => inject(key))).toBe("application");
   });
 
   test("nested within: the innermost target decides", () => {

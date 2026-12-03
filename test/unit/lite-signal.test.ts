@@ -286,14 +286,14 @@ describe("lite signals", () => {
     test("a subscription disposing a later node before the walk reaches it prevents its delivery", () => {
       expect.assertions(1);
       const source = signal(0);
-      const targets: Effect[] = [];
-      const node = watch(source);
+      const handles: Effect[] = [];
+      const subscription = watch(source);
       sub(source, (value) => {
-        if (value === 1) for (const each of targets) dispose(each);
+        if (value === 1) for (const each of handles) dispose(each);
       });
-      targets.push(node.handle);
+      handles.push(subscription.handle);
       set(source, 1);
-      expect(node.seen).toEqual([0]);
+      expect(subscription.seen).toEqual([0]);
     });
 
     test("disposing a previously visited subscription prevents its queued redelivery", () => {
@@ -377,12 +377,12 @@ describe("lite signals", () => {
     test("a node behind a writer catches up without an older replay", () => {
       expect.assertions(1);
       const source = signal(0);
-      const node = watch(source);
+      const subscription = watch(source);
       sub(source, (value) => {
         if (value === 1) set(source, 2);
       });
       set(source, 1);
-      expect(node.seen).toEqual([0, 2]);
+      expect(subscription.seen).toEqual([0, 2]);
     });
 
     test("a node made while its signal notifies gets a later subscription's write", () => {
@@ -570,13 +570,13 @@ describe("lite signals", () => {
     test("a signal changed, restored and changed again in one batch calls its subscription once with the final value", () => {
       expect.assertions(1);
       const source = signal(0);
-      const watcher = watch(source);
+      const subscription = watch(source);
       batch(() => {
         set(source, 1);
         set(source, 0);
         set(source, 2);
       });
-      expect(watcher.seen).toEqual([0, 2]);
+      expect(subscription.seen).toEqual([0, 2]);
     });
 
     test("a node made after a write learns of the restore", () => {
@@ -749,14 +749,14 @@ describe("lite signals", () => {
     test("a throwing newest subscription does not stop a later node", () => {
       expect.assertions(1);
       const source = signal(0);
-      const node = watch(source);
+      const subscription = watch(source);
       sub(source, (value) => {
         if (value === 1) throw new Error("newest sub");
       });
       thrownBy(() => {
         set(source, 1);
       });
-      expect(node.seen).toEqual([0, 1]);
+      expect(subscription.seen).toEqual([0, 1]);
     });
 
     // Characterization: preserve last-caught error identity by registering in reverse walk order.
@@ -1664,32 +1664,32 @@ describe("lite signals", () => {
       expect.assertions(3);
       const source = signal(0);
       sub(source, noop);
-      const node = watch(source);
+      const subscription = watch(source);
       set(source, Number.NaN);
-      expect(node.seen[0]).toBe(0);
-      expect(node.seen.length).toBeGreaterThan(1);
-      expect(node.seen.slice(1).every((value) => Number.isNaN(value))).toBe(true);
+      expect(subscription.seen[0]).toBe(0);
+      expect(subscription.seen.length).toBeGreaterThan(1);
+      expect(subscription.seen.slice(1).every((value) => Number.isNaN(value))).toBe(true);
     });
 
     test("a batch end calls a subscription last called with NaN with the value written in the batch", () => {
       expect.assertions(1);
       const source = signal(Number.NaN);
-      const watcher = watch(source);
+      const subscription = watch(source);
       batch(() => {
         set(source, 1);
       });
-      expect(watcher.seen.at(-1)).toBe(1);
+      expect(subscription.seen.at(-1)).toBe(1);
     });
 
     test("Characterization: distinct pending sources coalesce writes ending on NaN", () => {
       expect.assertions(1);
       const source = signal(0);
-      const watcher = watch(source);
+      const subscription = watch(source);
       batch(() => {
         set(source, 1);
         set(source, Number.NaN);
       });
-      expect(watcher.seen).toEqual([0, Number.NaN]);
+      expect(subscription.seen).toEqual([0, Number.NaN]);
     });
 
     test("Characterization: a subscription prepended during NaN delivery gets only its initial call", () => {
@@ -1799,9 +1799,9 @@ describe("lite signals", () => {
         const source = signal(0);
         signals.push(source);
         // A distinct callback per subscription, each held only by it
-        const callback = (): void => {};
-        dispose(sub(source, callback));
-        return callback;
+        const fn = (): void => {};
+        dispose(sub(source, fn));
+        return fn;
       });
       expect(alive).toBeLessThan(10);
     });
@@ -1887,9 +1887,9 @@ describe("lite signals", () => {
       const source = signal(0);
       dispose(sub(source, noop));
       const alive = await survivors(() => {
-        const node = sub(source, noop);
-        dispose(node);
-        return node;
+        const handle = sub(source, noop);
+        dispose(handle);
+        return handle;
       });
       set(source, 1); // the signal lives past the collection
       expect(alive).toBeLessThan(10);
@@ -2067,19 +2067,19 @@ describe("lite signals", () => {
         expect.assertions(1);
         const source = signal([0]);
         dispose(sub(source, noop));
-        const node = watch(source);
+        const subscription = watch(source);
         trigger(source);
-        expect(node.seen).toHaveLength(2);
+        expect(subscription.seen).toHaveLength(2);
       });
 
       test("a disposed node is not called", () => {
         expect.assertions(1);
         const source = signal([0]);
         watch(source);
-        const node = watch(source);
-        dispose(node.handle);
+        const subscription = watch(source);
+        dispose(subscription.handle);
         trigger(source);
-        expect(node.seen).toHaveLength(1);
+        expect(subscription.seen).toHaveLength(1);
       });
     });
 
@@ -2133,19 +2133,19 @@ describe("lite signals", () => {
         const after = [1];
         const source = signal(before);
         let calls = 0;
-        const node = watch(source);
+        const subscription = watch(source);
         sub(source, () => {
           if (++calls === 2) set(source, after);
         });
         trigger(source);
-        expect(node.seen).toEqual([before, after]);
+        expect(subscription.seen).toEqual([before, after]);
       });
 
       test("a trigger inside a set's walk reaches each node after the writer once", () => {
         expect.assertions(1);
         const after = [1];
         const source = signal([0]);
-        const node = watch(source);
+        const subscription = watch(source);
         sub(source, (value) => {
           if (value === after && value.length === 1) {
             value.push(2);
@@ -2153,7 +2153,7 @@ describe("lite signals", () => {
           }
         });
         set(source, after);
-        expect(node.seen).toHaveLength(2);
+        expect(subscription.seen).toHaveLength(2);
       });
 
       test.each(WRITES)(
@@ -2222,13 +2222,13 @@ describe("lite signals", () => {
           expect.assertions(2);
           const source = signal([0]);
           const first = watch(source);
-          const node = watch(source);
+          const second = watch(source);
           batch(() => {
             write(source, 1);
             write(source, 2);
           });
           expect(first.seen).toHaveLength(2);
-          expect(node.seen).toHaveLength(2);
+          expect(second.seen).toHaveLength(2);
         },
       );
 
@@ -2315,12 +2315,12 @@ describe("lite signals", () => {
         expect.assertions(1);
         const source = signal([0]);
         watch(source);
-        let node: { seen: number[][] } | undefined;
+        let subscription: { seen: number[][] } | undefined;
         batch(() => {
           trigger(source);
-          node = watch(source);
+          subscription = watch(source);
         });
-        expect(node?.seen).toHaveLength(1);
+        expect(subscription?.seen).toHaveLength(1);
       });
 
       test("a first subscription made after a trigger is called once, at creation", () => {
@@ -2338,12 +2338,12 @@ describe("lite signals", () => {
         expect.assertions(1);
         const source = signal([0]);
         watch(source);
-        let node: { seen: number[][] } | undefined;
+        let subscription: { seen: number[][] } | undefined;
         batch(() => {
-          node = watch(source);
+          subscription = watch(source);
           trigger(source);
         });
-        expect(node?.seen).toHaveLength(2);
+        expect(subscription?.seen).toHaveLength(2);
       });
 
       test("on a signal with no subscriptions, the batch end throws nothing", () => {

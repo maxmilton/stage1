@@ -90,9 +90,9 @@ describe("stage1/lite", () => {
       expectTypeOf(get).not.toBeAny();
       expectTypeOf(get).toBeFunction();
       // Erased: `T` -> `unknown`.
-      expectTypeOf(get).parameters.toEqualTypeOf<[signal: ReadonlySignal<unknown>]>();
+      expectTypeOf(get).parameters.toEqualTypeOf<[source: ReadonlySignal<unknown>]>();
       expectTypeOf(get).returns.toBeUnknown();
-      expectTypeOf(get<number>).parameters.toEqualTypeOf<[signal: ReadonlySignal<number>]>();
+      expectTypeOf(get<number>).parameters.toEqualTypeOf<[source: ReadonlySignal<number>]>();
       expectTypeOf(get<number>).returns.toEqualTypeOf<number>();
       expectTypeOf((s: Signal<number>) => get(s)).returns.toEqualTypeOf<number>();
       expectTypeOf((s: full.Signal<number>) => {
@@ -198,12 +198,12 @@ describe("stage1/lite", () => {
       expectTypeOf(sub).toBeFunction();
       // Erased: `T` -> `unknown`.
       expectTypeOf(sub).parameters.toEqualTypeOf<
-        [signal: ReadonlySignal<unknown>, fn: (value: unknown) => void]
+        [source: ReadonlySignal<unknown>, fn: (value: unknown) => void]
       >();
       // `sub` returns an `Effect` handle, as in the full tier: `dispose` takes it
       expectTypeOf(sub).returns.toEqualTypeOf<Effect>();
       expectTypeOf(sub<number>).parameters.toEqualTypeOf<
-        [signal: ReadonlySignal<number>, fn: (value: number) => void]
+        [source: ReadonlySignal<number>, fn: (value: number) => void]
       >();
       expectTypeOf((s: Signal<number>) => {
         sub(s, (value) => {
@@ -236,7 +236,7 @@ describe("stage1/lite", () => {
       // Erased: `T` -> `unknown`.
       expectTypeOf(scheduledSub).parameters.toEqualTypeOf<
         [
-          signal: ReadonlySignal<unknown>,
+          source: ReadonlySignal<unknown>,
           fn: (value: unknown) => void,
           schedule?: lite.Scheduler | undefined,
         ]
@@ -245,7 +245,7 @@ describe("stage1/lite", () => {
       expectTypeOf(scheduledSub).returns.toEqualTypeOf<Effect>();
       expectTypeOf(scheduledSub<number>).parameters.toEqualTypeOf<
         [
-          signal: ReadonlySignal<number>,
+          source: ReadonlySignal<number>,
           fn: (value: number) => void,
           schedule?: lite.Scheduler | undefined,
         ]
@@ -385,9 +385,9 @@ describe("stage1/ultralite", () => {
       expectTypeOf(get).not.toBeAny();
       expectTypeOf(get).toBeFunction();
       // Erased: `T` -> `unknown`.
-      expectTypeOf(get).parameters.toEqualTypeOf<[signal: ReadonlySignal<unknown>]>();
+      expectTypeOf(get).parameters.toEqualTypeOf<[source: ReadonlySignal<unknown>]>();
       expectTypeOf(get).returns.toBeUnknown();
-      expectTypeOf(get<number>).parameters.toEqualTypeOf<[signal: ReadonlySignal<number>]>();
+      expectTypeOf(get<number>).parameters.toEqualTypeOf<[source: ReadonlySignal<number>]>();
       expectTypeOf(get<number>).returns.toEqualTypeOf<number>();
       expectTypeOf((s: Signal<number>) => get(s)).returns.toEqualTypeOf<number>();
     });
@@ -459,12 +459,12 @@ describe("stage1/ultralite", () => {
       expectTypeOf(sub).toBeFunction();
       // Erased: `T` -> `unknown`.
       expectTypeOf(sub).parameters.toEqualTypeOf<
-        [signal: ReadonlySignal<unknown>, fn: (value: unknown) => void]
+        [source: ReadonlySignal<unknown>, fn: (value: unknown) => void]
       >();
       // `sub` returns an `Effect` handle, as in the full tier: `dispose` takes it
       expectTypeOf(sub).returns.toEqualTypeOf<Effect>();
       expectTypeOf(sub<number>).parameters.toEqualTypeOf<
-        [signal: ReadonlySignal<number>, fn: (value: number) => void]
+        [source: ReadonlySignal<number>, fn: (value: number) => void]
       >();
       expectTypeOf((s: Signal<number>) => {
         sub(s, (value) => {

@@ -49,16 +49,16 @@ const REORDERED_ITEMS: readonly Item[] = [
   { id: "a", label: "Alpha" },
 ];
 
-const createItemNode = (item: Item): HTMLSpanElement => {
-  const node = document.createElement("span");
-  node.dataset["id"] = item.id;
-  node.textContent = item.label;
-  return node;
+const createRow = (item: Item): HTMLSpanElement => {
+  const row = document.createElement("span");
+  row.dataset["id"] = item.id;
+  row.textContent = item.label;
+  return row;
 };
 
-const updateItemNode = (node: HTMLSpanElement, item: Item): void => {
-  node.dataset["id"] = item.id;
-  node.textContent = item.label;
+const updateRow = (row: HTMLSpanElement, item: Item): void => {
+  row.dataset["id"] = item.id;
+  row.textContent = item.label;
 };
 
 const itemOrder = (parent: Element): readonly string[] =>
@@ -90,8 +90,8 @@ const random = (seed: number): (() => number) => {
 };
 
 /** Next items: some dropped, swapped, maybe reversed, some inserted, some replaced. */
-const editItems = (rand: () => number, current: readonly Item[], fresh: () => Item): Item[] => {
-  const draft = current.filter(() => rand() < 0.8);
+const editItems = (rand: () => number, items: readonly Item[], fresh: () => Item): Item[] => {
+  const draft = items.filter(() => rand() < 0.8);
   for (let swaps = draft.length > 0 ? Math.floor(rand() * 4) : 0; swaps--;) {
     const i = Math.floor(rand() * draft.length);
     const j = Math.floor(rand() * draft.length);
@@ -104,9 +104,9 @@ const editItems = (rand: () => number, current: readonly Item[], fresh: () => It
   return draft.map((item) => (rand() < 0.1 ? { id: item.id, label: `${item.label}'` } : item));
 };
 
-/** Next items: a random subset of `current` in random order (Fisher–Yates), with new items mixed in. */
-const permuteItems = (rand: () => number, current: readonly Item[], fresh: () => Item): Item[] => {
-  const draft = current.filter(() => rand() < 0.85);
+/** Next items: a random subset of `items` in random order (Fisher–Yates), with new items mixed in. */
+const permuteItems = (rand: () => number, items: readonly Item[], fresh: () => Item): Item[] => {
+  const draft = items.filter(() => rand() < 0.85);
   for (let i = draft.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1));
     [draft[i], draft[j]] = [draft[j], draft[i]];
@@ -118,9 +118,9 @@ const permuteItems = (rand: () => number, current: readonly Item[], fresh: () =>
 };
 
 /** Next items by one of the diff's distinct shapes, each with fresh ids mixed in. */
-const shapeItems = (rand: () => number, current: readonly Item[], fresh: () => Item): Item[] => {
+const shapeItems = (rand: () => number, items: readonly Item[], fresh: () => Item): Item[] => {
   const pick = (n: number): number => Math.floor(rand() * n);
-  const draft = [...current];
+  const draft = [...items];
   switch (pick(11)) {
     case 0:
       return [];
@@ -195,7 +195,7 @@ describe("list", () => {
         parent: Element,
         key: never,
         create: (item: unknown) => ChildNode,
-        update?: ((node: ChildNode, item: unknown) => void) | undefined,
+        update?: ((row: ChildNode, item: unknown) => void) | undefined,
         drop?: ((row: ChildNode) => void) | undefined,
       ]
     >();
@@ -206,7 +206,7 @@ describe("list", () => {
         parent: Element,
         key: "id",
         create: (item: Item) => HTMLSpanElement,
-        update?: ((node: HTMLSpanElement, item: Item) => void) | undefined,
+        update?: ((row: HTMLSpanElement, item: Item) => void) | undefined,
         drop?: ((row: HTMLSpanElement) => void) | undefined,
       ]
     >();
@@ -223,8 +223,8 @@ describe("list", () => {
           expectTypeOf(item).toEqualTypeOf<Item>();
           return document.createElement("span");
         },
-        (node, item) => {
-          expectTypeOf(node).toEqualTypeOf<HTMLSpanElement>();
+        (row, item) => {
+          expectTypeOf(row).toEqualTypeOf<HTMLSpanElement>();
           expectTypeOf(item).toEqualTypeOf<Item>();
         },
         (row) => {
@@ -239,7 +239,7 @@ describe("list", () => {
       // @ts-expect-error - the source must hold the list's items
       sub(signal<readonly string[]>([]), rows);
       // @ts-expect-error - key must be a property of the items
-      list(parent, "missing", createItemNode);
+      list(parent, "missing", createRow);
     }).toBeFunction();
   });
 });
@@ -310,8 +310,8 @@ describe.each(TIERS)("on %s", (tier, w) => {
   /** A list in a new parent on a new items signal, wired with the tier's `sub()`. */
   const render = (
     items: readonly Item[],
-    create: (item: Item) => HTMLSpanElement = createItemNode,
-    update: ((node: HTMLSpanElement, item: Item) => void) | undefined = updateItemNode,
+    create: (item: Item) => HTMLSpanElement = createRow,
+    update: ((row: HTMLSpanElement, item: Item) => void) | undefined = updateRow,
     parent: HTMLElement = document.createElement("div"),
   ) => {
     const source = w.signal(items);
@@ -351,7 +351,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       host.append("before", parent, "after");
       document.body.append(host);
       try {
-        const rendered = render([], createItemNode, undefined, parent);
+        const rendered = render([], createRow, undefined, parent);
         rendered.set(ITEMS);
         expect(host.childNodes[1]).toBe(parent);
         expect(host.textContent).toBe("beforeABCDafter");
@@ -364,7 +364,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       expect.assertions(2);
       const parent = document.createElement("div");
       parent.append("\n  ", "\n");
-      const rendered = render(ITEMS, createItemNode, updateItemNode, parent);
+      const rendered = render(ITEMS, createRow, updateRow, parent);
       rendered.set(REORDERED_ITEMS);
       expect(itemOrder(parent)).toEqual(["d", "b", "e", "a"]);
       expect([...parent.children].map((node) => node.textContent)).toEqual([
@@ -518,7 +518,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
 
     test("matches the items after a seeded sequence of edits, keeping matched rows", () => {
       expect.assertions(3);
-      const next = random(48_271);
+      const rand = random(48_271);
       const fresh = freshItems();
       const rendered = render([]);
       const wrongOrder: number[] = [];
@@ -528,17 +528,17 @@ describe.each(TIERS)("on %s", (tier, w) => {
         const before = new Map(
           [...rendered.parent.children].map((node) => [(node as HTMLElement).dataset["id"], node]),
         );
-        const data = editItems(next, rendered.get(), fresh);
-        rendered.set(data);
-        if (itemOrder(rendered.parent).join(",") !== data.map((item) => item.id).join(",")) {
+        const next = editItems(rand, rendered.get(), fresh);
+        rendered.set(next);
+        if (itemOrder(rendered.parent).join(",") !== next.map((item) => item.id).join(",")) {
           wrongOrder.push(round);
         }
-        if (rendered.parent.textContent !== data.map((item) => item.label).join("")) {
+        if (rendered.parent.textContent !== next.map((item) => item.label).join("")) {
           wrongText.push(round);
         }
-        for (const node of rendered.parent.children) {
-          const kept = before.get((node as HTMLElement).dataset["id"]);
-          if (kept && kept !== node) replacedRows.push(round);
+        for (const row of rendered.parent.children) {
+          const kept = before.get((row as HTMLElement).dataset["id"]);
+          if (kept && kept !== row) replacedRows.push(round);
         }
       }
       expect(wrongOrder).toEqual([]);
@@ -548,7 +548,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
 
     test("matches the items over seeded permutations and empties, keeping matched rows", () => {
       expect.assertions(2);
-      const next = random(271_828);
+      const rand = random(271_828);
       const fresh = freshItems();
       const rendered = render([]);
       const wrongOrder: number[] = [];
@@ -557,17 +557,17 @@ describe.each(TIERS)("on %s", (tier, w) => {
         const before = new Map(
           [...rendered.parent.children].map((node) => [(node as HTMLElement).dataset["id"], node]),
         );
-        const data =
+        const next =
           round % 50 === 0
             ? []
-            : (round % 2 ? permuteItems : editItems)(next, rendered.get(), fresh);
-        rendered.set(data);
-        if (itemOrder(rendered.parent).join(",") !== data.map((item) => item.id).join(",")) {
+            : (round % 2 ? permuteItems : editItems)(rand, rendered.get(), fresh);
+        rendered.set(next);
+        if (itemOrder(rendered.parent).join(",") !== next.map((item) => item.id).join(",")) {
           wrongOrder.push(round);
         }
-        for (const node of rendered.parent.children) {
-          const kept = before.get((node as HTMLElement).dataset["id"]);
-          if (kept && kept !== node) replacedRows.push(round);
+        for (const row of rendered.parent.children) {
+          const kept = before.get((row as HTMLElement).dataset["id"]);
+          if (kept && kept !== row) replacedRows.push(round);
         }
       }
       expect(wrongOrder).toEqual([]);
@@ -576,7 +576,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
 
     test("never updates a row with the item it shows over a seeded sequence of edits", () => {
       expect.assertions(1);
-      const next = random(1_234_567);
+      const rand = random(1_234_567);
       const fresh = freshItems();
       const shown = new Map<string, Item>();
       let repeats = 0;
@@ -584,23 +584,23 @@ describe.each(TIERS)("on %s", (tier, w) => {
         [],
         (item) => {
           shown.set(item.id, item);
-          return createItemNode(item);
+          return createRow(item);
         },
-        (node, item) => {
+        (row, item) => {
           if (shown.get(item.id) === item) repeats++;
           shown.set(item.id, item);
-          updateItemNode(node, item);
+          updateRow(row, item);
         },
       );
       for (let round = 0; round < 300; round++)
-        rendered.set(editItems(next, rendered.get(), fresh));
+        rendered.set(editItems(rand, rendered.get(), fresh));
       expect(repeats).toBe(0);
     });
 
     test("calls update for a retained key whose item changed", () => {
       expect.assertions(1);
       const updated: string[] = [];
-      const rendered = render(ITEMS, createItemNode, (_node, item) => {
+      const rendered = render(ITEMS, createRow, (_row, item) => {
         updated.push(item.label);
       });
       rendered.set([ITEMS[0], { id: "b", label: "B2" }, ITEMS[2], ITEMS[3]]);
@@ -610,7 +610,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
     test("does not call update when the item is the same object", () => {
       expect.assertions(1);
       let updates = 0;
-      const rendered = render(ITEMS, createItemNode, () => {
+      const rendered = render(ITEMS, createRow, () => {
         updates++;
       });
       rendered.set(ITEMS.toReversed());
@@ -629,9 +629,9 @@ describe.each(TIERS)("on %s", (tier, w) => {
     test("keeps every row and updates only new items when each key stays in place", () => {
       expect.assertions(3);
       const updated: string[] = [];
-      const rendered = render(ITEMS, createItemNode, (node, item) => {
+      const rendered = render(ITEMS, createRow, (row, item) => {
         updated.push(item.id);
-        updateItemNode(node, item);
+        updateRow(row, item);
       });
       const before = [...rendered.parent.children];
       rendered.set(
@@ -666,7 +666,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
         const first = render(ITEMS);
         w.dispose(first.handle);
         const parent = document.createElement("div");
-        w.sub(first.source, w.list(parent, "id", createItemNode));
+        w.sub(first.source, w.list(parent, "id", createRow));
         w.dispose(first.handle);
         first.set(lettered("x"));
         expect(itemOrder(parent)).toEqual(["x"]);
@@ -679,8 +679,8 @@ describe.each(TIERS)("on %s", (tier, w) => {
         expect.assertions(1);
         const items = w.signal(ITEMS);
         const [first, second] = [document.createElement("div"), document.createElement("div")];
-        const one = w.sub(items, w.list(first, "id", createItemNode));
-        w.sub(items, w.list(second, "id", createItemNode));
+        const one = w.sub(items, w.list(first, "id", createRow));
+        w.sub(items, w.list(second, "id", createRow));
         w.dispose(one);
         w.set(items, lettered("xy"));
         expect([itemOrder(first), itemOrder(second)]).toEqual([
@@ -695,7 +695,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       const created: string[] = [];
       const rendered = render(ITEMS, (item) => {
         created.push(item.id);
-        return createItemNode(item);
+        return createRow(item);
       });
       created.length = 0;
       const inside: string[][] = [];
@@ -717,7 +717,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       let creates = 0;
       const rendered = render(ITEMS, (item) => {
         creates++;
-        return createItemNode(item);
+        return createRow(item);
       });
       creates = 0;
       // oxlint-disable-next-line typescript/no-non-null-assertion -- gated on hasBatch
@@ -732,7 +732,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       expect.assertions(1);
       const rendered = render([], (item) => {
         if (item.id === "bad") throw new Error("create failed");
-        return createItemNode(item);
+        return createRow(item);
       });
       const caught = thrownBy(() => {
         rendered.set([ITEMS[0], { id: "bad", label: "" }]);
@@ -758,7 +758,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
             [],
             (item) => {
               if (item.id === "bad") throw new Error("create failed");
-              return createItemNode(item);
+              return createRow(item);
             },
             undefined,
             parent,
@@ -778,8 +778,8 @@ describe.each(TIERS)("on %s", (tier, w) => {
       "an update that writes the items leaves the rows matching them",
       () => {
         expect.assertions(1);
-        const rendered = render(lettered("ab"), createItemNode, (node, item) => {
-          updateItemNode(node, item);
+        const rendered = render(lettered("ab"), createRow, (row, item) => {
+          updateRow(row, item);
           if (item.label === "B") w.set(rendered.source, lettered("z"));
         });
         rendered.set([ITEMS[0], { id: "b", label: "B" }]);
@@ -797,7 +797,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
             wrote = true;
             w.set(rendered.source, lettered("xy"));
           }
-          return createItemNode(item);
+          return createRow(item);
         });
         rendered.set(ITEMS);
         expect(itemOrder(rendered.parent)).toEqual(["x", "y"]);
@@ -819,7 +819,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
               wrote = true;
               w.set(source, lettered("z"));
             }
-            return createItemNode(item);
+            return createRow(item);
           }),
         );
         expect(itemOrder(parent)).toEqual(["z"]);
@@ -832,8 +832,8 @@ describe("list on stage1 (owners)", () => {
   /** A list wired with the full tier's `sub()`, in a new parent. */
   const render = (
     items: readonly Item[],
-    create: (item: Item) => HTMLSpanElement = createItemNode,
-    update: ((node: HTMLSpanElement, item: Item) => void) | undefined = updateItemNode,
+    create: (item: Item) => HTMLSpanElement = createRow,
+    update: ((row: HTMLSpanElement, item: Item) => void) | undefined = updateRow,
     parent: HTMLElement = document.createElement("div"),
   ) => {
     const source = signal(items);
@@ -857,11 +857,11 @@ describe("list on stage1 (owners)", () => {
       (item) => {
         creates++;
         get(s);
-        return createItemNode(item);
+        return createRow(item);
       },
-      (node, item) => {
+      (row, item) => {
         get(s);
-        updateItemNode(node, item);
+        updateRow(row, item);
       },
     );
     rendered.set(rendered.source.v.map((item) => ({ id: item.id, label: item.label })));
@@ -885,7 +885,7 @@ describe("list on stage1 (owners)", () => {
         items,
         list(parent, "id", (item: Item) => {
           creates++;
-          return createItemNode(item);
+          return createRow(item);
         }),
       );
     });
@@ -925,9 +925,9 @@ describe("list on stage1 (owners)", () => {
       lettered("abcdef"),
       (item) => {
         get(s);
-        return createItemNode(item);
+        return createRow(item);
       },
-      updateItemNode,
+      updateRow,
       parent,
     );
     rendered.set(lettered("fedcba"));
@@ -948,7 +948,7 @@ describe("list on stage1 (owners)", () => {
         effect(() => {
           runs.push(`${item.id} ${get(s)}`);
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       rendered.set(lettered("a"));
       runs.length = 0;
@@ -969,11 +969,11 @@ describe("list on stage1 (owners)", () => {
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "warn").mockImplementation(() => {});
       const cleaned: string[] = [];
-      const rendered = render(ITEMS, createItemNode, (node, item) => {
+      const rendered = render(ITEMS, createRow, (row, item) => {
         defer(() => {
           cleaned.push(item.label);
         });
-        updateItemNode(node, item);
+        updateRow(row, item);
       });
       rendered.set([{ id: "a", label: "A2" }, ITEMS[1]]);
       rendered.set([ITEMS[1]]);
@@ -1012,7 +1012,7 @@ describe("rows that own effects (through drop)", () => {
     create: (item: Item) => HTMLSpanElement,
     parent: HTMLElement = document.createElement("div"),
   ) => {
-    const handle = sub(source, list(parent, "id", inScope(create), updateItemNode, dropScope));
+    const handle = sub(source, list(parent, "id", inScope(create), updateRow, dropScope));
     return {
       parent,
       source,
@@ -1037,7 +1037,7 @@ describe("rows that own effects (through drop)", () => {
         get(s);
         runs.push(item.id);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     rendered.set([ITEMS[0], ITEMS[2]]);
     runs.length = 0;
@@ -1057,7 +1057,7 @@ describe("rows that own effects (through drop)", () => {
         document.createElement("div"),
         "id",
         (item: Item) => {
-          const row = createItemNode(item) as Row;
+          const row = createRow(item) as Row;
           row.fx = effect(() => {
             runs.push(`${item.id} ${get(s)}`);
           });
@@ -1083,11 +1083,11 @@ describe("rows that own effects (through drop)", () => {
     expect.assertions(1);
     const cleaned: string[] = [];
     const rendered = owned(ITEMS, (item) => {
-      const node = createItemNode(item);
+      const row = createRow(item);
       defer(() => {
-        cleaned.push(`${item.id}${node.parentNode ? "" : " detached"}`);
+        cleaned.push(`${item.id}${row.parentNode ? "" : " detached"}`);
       });
-      return node;
+      return row;
     });
     rendered.set([ITEMS[0], ITEMS[2]]);
     expect(cleaned.toSorted()).toEqual(["b", "d"]);
@@ -1097,11 +1097,11 @@ describe("rows that own effects (through drop)", () => {
     expect.assertions(1);
     const cleaned: string[] = [];
     const rendered = owned(ITEMS, (item) => {
-      const node = createItemNode(item);
+      const row = createRow(item);
       defer(() => {
-        cleaned.push(`${item.id}${node.parentNode ? "" : " detached"}`);
+        cleaned.push(`${item.id}${row.parentNode ? "" : " detached"}`);
       });
-      return node;
+      return row;
     });
     rendered.set([]);
     expect(cleaned.toSorted()).toEqual(["a", "b", "c", "d"]);
@@ -1114,7 +1114,7 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleaned.push(item.id);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     rendered.set(lettered("xy"));
     expect(cleaned.toSorted()).toEqual(["a", "b", "c", "d"]);
@@ -1127,7 +1127,7 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleanups++;
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     rendered.set(ITEMS.toReversed());
     rendered.set(rendered.source.v.map((item) => ({ id: item.id, label: item.label })));
@@ -1136,7 +1136,7 @@ describe("rows that own effects (through drop)", () => {
 
   test("runs each removed row's cleanups once over a seeded sequence of edits, owning and plain rows mixed", () => {
     expect.assertions(1);
-    const next = random(9001);
+    const rand = random(9001);
     const fresh = freshItems();
     const source = signal<readonly Item[]>([]);
     const cleanups = new Map<string, number>();
@@ -1145,31 +1145,31 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleanups.set(item.id, (cleanups.get(item.id) ?? 0) + 1);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     sub(
       source,
       list(
         document.createElement("div"),
         "id",
-        (item: Item) => (Number(item.id) % 3 === 0 ? owning(item) : createItemNode(item)),
+        (item: Item) => (Number(item.id) % 3 === 0 ? owning(item) : createRow(item)),
         undefined,
         dropScope,
       ),
     );
     const removed = new Set<string>();
     for (let round = 0; round < 300; round++) {
-      const data = editItems(next, source.v, fresh);
-      const ids = new Set(data.map((item) => item.id));
+      const next = editItems(rand, source.v, fresh);
+      const ids = new Set(next.map((item) => item.id));
       for (const item of source.v) if (!ids.has(item.id)) removed.add(item.id);
-      set(source, data);
+      set(source, next);
     }
     expect([...cleanups].filter(([key, count]) => count !== 1 || !removed.has(key))).toEqual([]);
   });
 
   test("every owning row's cleanup runs exactly once over seeded edits of each shape and the wiring's disposal", () => {
     expect.assertions(1);
-    const next = random(77);
+    const rand = random(77);
     const fresh = freshItems();
     let made = 0;
     const items = signal<readonly Item[]>([]);
@@ -1184,13 +1184,13 @@ describe("rows that own effects (through drop)", () => {
           defer(() => {
             cleanups.set(item.id, (cleanups.get(item.id) ?? 0) + 1);
           });
-          return createItemNode(item);
+          return createRow(item);
         }),
         undefined,
         dropScope,
       ),
     );
-    for (let round = 0; round < 300; round++) set(items, shapeItems(next, items.v, fresh));
+    for (let round = 0; round < 300; round++) set(items, shapeItems(rand, items.v, fresh));
     dispose(handle);
     expect([cleanups.size, [...cleanups].filter(([, count]) => count !== 1)]).toEqual([made, []]);
   });
@@ -1202,7 +1202,7 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleaned.push(item.id);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     dispose(rendered.handle);
     expect(cleaned).toEqual(["d", "c", "b", "a"]);
@@ -1221,7 +1221,7 @@ describe("rows that own effects (through drop)", () => {
           get(s);
           runs++;
         });
-        return createItemNode(item);
+        return createRow(item);
       });
     });
     dispose(page);
@@ -1240,18 +1240,18 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleaned.push(item.id);
       });
-      const node = createItemNode(item);
+      const row = createRow(item);
       ownedOn(
         inner,
         (innerItem) => {
           defer(() => {
             cleaned.push(innerItem.id);
           });
-          return createItemNode(innerItem);
+          return createRow(innerItem);
         },
-        node,
+        row,
       );
-      return node;
+      return row;
     });
     set(inner, []);
     expect(cleaned).toEqual(["b"]);
@@ -1266,7 +1266,7 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleaned.push(item.id);
       });
-      const node = createItemNode(item);
+      const row = createRow(item);
       ownedOn(
         inner,
         (innerItem) => {
@@ -1274,11 +1274,11 @@ describe("rows that own effects (through drop)", () => {
           defer(() => {
             cleaned.push(innerItem.id);
           });
-          return createItemNode(innerItem);
+          return createRow(innerItem);
         },
-        node,
+        row,
       );
-      return node;
+      return row;
     });
     outer.set([]);
     innerCreates = 0;
@@ -1294,11 +1294,11 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleaned.push("before");
       });
-      const node = createItemNode(item);
+      const row = createRow(item);
       try {
         sub(
           signal([ITEMS[1]]),
-          list(node, "id", (): HTMLSpanElement => {
+          list(row, "id", (): HTMLSpanElement => {
             throw new Error("nested create failed");
           }),
         );
@@ -1308,7 +1308,7 @@ describe("rows that own effects (through drop)", () => {
       defer(() => {
         cleaned.push("after");
       });
-      return node;
+      return row;
     });
     rendered.set([]);
     expect(cleaned).toEqual(["after", "before"]);
@@ -1324,7 +1324,7 @@ describe("rows that own effects (through drop)", () => {
         effect(() => {
           order.push(`${item.id} ${get(s)}`);
         });
-        return createItemNode(item);
+        return createRow(item);
       });
     });
     order.length = 0;
@@ -1341,7 +1341,7 @@ describe("rows that own effects (through drop)", () => {
       effect(() => {
         runs.push(`${item.id} ${get(s)}`);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     runs.length = 0;
     // The rows' effects are queued before the wiring
@@ -1360,7 +1360,7 @@ describe("rows that own effects (through drop)", () => {
       effect(() => {
         if (item.id === "a") runs.push(`a ${get(s)}`);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
     batch(() => {
       set(s, 1);
@@ -1374,18 +1374,18 @@ describe("rows that own effects (through drop)", () => {
     const s = signal(0);
     const runs: string[] = [];
     const outer = owned(lettered("ab"), (item) => {
-      const node = createItemNode(item);
+      const row = createRow(item);
       owned(
         lettered("x"),
         (inner) => {
           effect(() => {
             runs.push(`${item.id}${inner.id} ${get(s)}`);
           });
-          return createItemNode(inner);
+          return createRow(inner);
         },
-        node,
+        row,
       );
-      return node;
+      return row;
     });
     runs.length = 0;
     batch(() => {
@@ -1411,7 +1411,7 @@ describe("rows that own effects (through drop)", () => {
       });
       // Queues the effect above, which runs once the first reconcile is done
       if (item.id === "b") set(x, 1);
-      return createItemNode(item);
+      return createRow(item);
     });
     runs = 0;
     set(s, 1);
@@ -1427,7 +1427,7 @@ describe("rows that own effects (through drop)", () => {
         effect(() => {
           get(x);
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       get(x);
       runs++;
@@ -1449,7 +1449,7 @@ describe("rows that own effects (through drop)", () => {
         effect(() => {
           runs.push(`${item.id} ${get(t)}`);
         });
-        return createItemNode(item);
+        return createRow(item);
       }),
       undefined,
       dropScope,
@@ -1476,7 +1476,7 @@ describe("rows that own effects (through drop)", () => {
 
   test("matches a reference array with owning (effect, cleanup) and plain rows mixed", () => {
     expect.assertions(4);
-    const next = random(271_828);
+    const rand = random(271_828);
     const fresh = freshItems();
     const source = signal<readonly Item[]>([]);
     const tick = signal(0);
@@ -1485,20 +1485,20 @@ describe("rows that own effects (through drop)", () => {
     const parent = document.createElement("div");
     // Rows own an effect bound to their node, a cleanup, or nothing, by id
     const withEffect = inScope((item) => {
-      const node = createItemNode(item);
+      const row = createRow(item);
       effect(() => {
-        node.title = String(get(tick));
+        row.title = String(get(tick));
         ran.add(item.id);
       });
-      return node;
+      return row;
     });
     const withCleanup = inScope((item) => {
       defer(() => {
         cleanups.set(item.id, (cleanups.get(item.id) ?? 0) + 1);
       });
-      return createItemNode(item);
+      return createRow(item);
     });
-    const kinds = [withEffect, withCleanup, createItemNode];
+    const kinds = [withEffect, withCleanup, createRow];
     sub(
       source,
       list(parent, "id", (item: Item) => kinds[Number(item.id) % 3](item), undefined, dropScope),
@@ -1511,22 +1511,22 @@ describe("rows that own effects (through drop)", () => {
       const before = new Map(
         [...parent.children].map((node) => [(node as HTMLElement).dataset["id"], node]),
       );
-      const data =
-        round % 50 === 0 ? [] : (round % 2 ? permuteItems : editItems)(next, source.v, fresh);
-      const ids = new Set(data.map((item) => item.id));
+      const next =
+        round % 50 === 0 ? [] : (round % 2 ? permuteItems : editItems)(rand, source.v, fresh);
+      const ids = new Set(next.map((item) => item.id));
       for (const item of source.v) if (!ids.has(item.id)) removed.add(item.id);
-      set(source, data);
-      if (itemOrder(parent).join(",") !== data.map((item) => item.id).join(",")) {
+      set(source, next);
+      if (itemOrder(parent).join(",") !== next.map((item) => item.id).join(",")) {
         wrongOrder.push(round);
       }
-      for (const node of parent.children) {
-        const kept = before.get((node as HTMLElement).dataset["id"]);
-        if (kept && kept !== node) replacedRows.push(round);
+      for (const row of parent.children) {
+        const kept = before.get((row as HTMLElement).dataset["id"]);
+        if (kept && kept !== row) replacedRows.push(round);
       }
       // A tick re-runs exactly the effects of the rows present
       ran.clear();
       set(tick, round);
-      const want = data.filter((item) => Number(item.id) % 3 === 0).map((item) => item.id);
+      const want = next.filter((item) => Number(item.id) % 3 === 0).map((item) => item.id);
       if ([...ran].toSorted().join(",") !== want.toSorted().join(",")) wrongRuns.push(round);
     }
     expect(wrongOrder).toEqual([]);
@@ -1551,7 +1551,7 @@ describe("rows that own effects (through drop)", () => {
             rendered.set(lettered("abc"));
           }
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       rendered.set(lettered("ab"));
       expect(itemOrder(rendered.parent)).toEqual(["a", "b", "c"]);
@@ -1563,7 +1563,7 @@ describe("rows that own effects (through drop)", () => {
         defer(() => {
           if (item.id === "b") rendered.set(lettered("xy"));
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       rendered.set(lettered("ac"));
       expect(itemOrder(rendered.parent)).toEqual(["x", "y"]);
@@ -1575,7 +1575,7 @@ describe("rows that own effects (through drop)", () => {
         defer(() => {
           if (item.id === "b") rendered.set(lettered("xy"));
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       rendered.set([]);
       expect(itemOrder(rendered.parent)).toEqual(["x", "y"]);
@@ -1593,7 +1593,7 @@ describe("rows that own effects (through drop)", () => {
             runs++;
             if (item.id === "b") dispose(page);
           });
-          return createItemNode(item);
+          return createRow(item);
         });
       });
       set(items, lettered("abcd"));
@@ -1617,8 +1617,8 @@ describe("rows that own effects (through drop)", () => {
           parent,
           "id",
           (item: Item): Row => {
-            const node = createItemNode(item) as Row;
-            node.s = scope(() => {
+            const row = createRow(item) as Row;
+            row.s = scope(() => {
               effect(() => {
                 if (item.id === "b") dispose(handle);
               });
@@ -1627,7 +1627,7 @@ describe("rows that own effects (through drop)", () => {
                 runs++;
               });
             });
-            return node;
+            return row;
           },
           undefined,
           (row) => {
@@ -1652,7 +1652,7 @@ describe("rows that own effects (through drop)", () => {
         defer(() => {
           if (item.id === "b") dispose(rendered.handle);
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       expect(() => {
         rendered.set(lettered("axyd"));
@@ -1671,7 +1671,7 @@ describe("rows that own effects (through drop)", () => {
           get(s);
           runs++;
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       // The rows x and y are made after the disposal
       rendered.set(lettered("axyd"));
@@ -1686,7 +1686,7 @@ describe("rows that own effects (through drop)", () => {
         defer(() => {
           if (item.id === "b") dispose(rendered.handle);
         });
-        return createItemNode(item);
+        return createRow(item);
       });
       expect(() => {
         rendered.set([]);
@@ -1701,7 +1701,7 @@ describe("rows that own effects (through drop)", () => {
           defer(() => {
             if (item.id === "b") throw new Error("cleanup failed");
           });
-          return createItemNode(item);
+          return createRow(item);
         });
         // oxlint-disable-next-line no-underscore-dangle
         using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});
@@ -1720,11 +1720,11 @@ describe("rows that own effects (through drop)", () => {
   // page disposes it ("who removes, disposes")
   describe("components", () => {
     const Row = (item: Item, selected: Signal<string>): HTMLSpanElement => {
-      const node = createItemNode(item);
+      const row = createRow(item);
       effect(() => {
-        node.title = get(selected) === item.id ? "selected" : "";
+        row.title = get(selected) === item.id ? "selected" : "";
       });
-      return node;
+      return row;
     };
     const Page = (
       items: Signal<readonly Item[]>,
@@ -1733,8 +1733,8 @@ describe("rows that own effects (through drop)", () => {
     ): HTMLElement => {
       const root = document.createElement("main");
       // Selection by key, as README "Selecting a row" composes it: nothing registered per row
-      const paint = (node: HTMLElement, on: boolean): void => {
-        node.className = on ? "on" : "";
+      const paint = (row: HTMLElement, on: boolean): void => {
+        row.className = on ? "on" : "";
       };
       let id: string | undefined;
       let lit: HTMLElement | undefined;
@@ -1743,9 +1743,9 @@ describe("rows that own effects (through drop)", () => {
         root,
         "id",
         inScope((item) => {
-          const node = Row(item, selected);
-          if (item.id === id) paint((lit = node), true);
-          return node;
+          const row = Row(item, selected);
+          if (item.id === id) paint((lit = row), true);
+          return row;
         }),
         undefined,
         dropScope,
@@ -1757,14 +1757,14 @@ describe("rows that own effects (through drop)", () => {
       });
       sub(selected, (next) => {
         id = next;
-        const data = shown;
+        const shownItems = shown;
         let i = 0;
-        while (i < data.length && data[i].id !== next) i++;
-        const node = root.children[i] as HTMLElement | undefined;
-        if (node === lit) return;
+        while (i < shownItems.length && shownItems[i].id !== next) i++;
+        const row = root.children[i] as HTMLElement | undefined;
+        if (row === lit) return;
         if (lit) paint(lit, false);
-        lit = node;
-        if (node) paint(node, true);
+        lit = row;
+        if (row) paint(row, true);
       });
       defer(() => {
         log.push("page cleanup");
@@ -1851,7 +1851,7 @@ describe("dev row warnings", () => {
         source,
         list(document.createElement("div"), "id", (item: Item) => {
           make();
-          return createItemNode(item);
+          return createRow(item);
         }),
       );
       set(source, lettered("abc"));
@@ -1872,7 +1872,7 @@ describe("dev row warnings", () => {
     const source = signal<readonly Item[]>(lettered("ab"));
     const rows = list(document.createElement("div"), "id", (item: Item) => {
       effect(() => {});
-      return createItemNode(item);
+      return createRow(item);
     });
     const handle = effect(() => {
       rows(get(source));
@@ -1896,7 +1896,7 @@ describe("dev row warnings", () => {
           });
           defer(() => {});
         });
-        return createItemNode(item);
+        return createRow(item);
       }),
     );
     set(source, lettered("abc"));
@@ -1915,7 +1915,7 @@ describe("dev row warnings", () => {
         document.createElement("div"),
         "id",
         (item: Item) => {
-          const row = createItemNode(item) as Row;
+          const row = createRow(item) as Row;
           row.fx = effect(() => {});
           return row;
         },
@@ -1942,11 +1942,11 @@ describe("dev row warnings", () => {
         lettered("ab").map((item) => ({ id: item.id, label: item.id + suffix }));
       const handle = sub(
         items,
-        list(document.createElement("div"), "id", createItemNode, (node, item) => {
+        list(document.createElement("div"), "id", createRow, (row, item) => {
           effect(() => {
             runs.push(`${item.label} ${get(s)}`);
           });
-          node.textContent = item.label;
+          row.textContent = item.label;
         }),
       );
       set(items, relabelled("1"));
@@ -1970,10 +1970,10 @@ describe("dev row warnings", () => {
       expect.assertions(1);
       using warn = spyOn(console, "warn").mockImplementation(() => {});
       const items = signal<readonly Item[]>(lettered("ab"));
-      const a = list(document.createElement("div"), "id", createItemNode, () => {
+      const a = list(document.createElement("div"), "id", createRow, () => {
         scope(() => {});
       });
-      const b = list(document.createElement("div"), "id", createItemNode, () => {
+      const b = list(document.createElement("div"), "id", createRow, () => {
         defer(() => {});
       });
       const handles = [sub(items, a), sub(items, b)];
@@ -1989,7 +1989,7 @@ describe("dev row warnings", () => {
       expect.assertions(1);
       using warn = spyOn(console, "warn").mockImplementation(() => {});
       const made: Effect[] = [];
-      const rows = list(document.createElement("div"), "id", createItemNode, () => {
+      const rows = list(document.createElement("div"), "id", createRow, () => {
         made.push(effect(() => {}));
       });
       rows(lettered("ab"));
@@ -2015,7 +2015,7 @@ describe("dev row warnings", () => {
               effect(() => {});
             });
             effect(() => {});
-            return createItemNode(item);
+            return createRow(item);
           },
           () => {
             effect(() => {
@@ -2046,7 +2046,7 @@ describe("dev row warnings", () => {
         within(other, () => {
           effect(() => {});
         });
-        return createItemNode(item);
+        return createRow(item);
       }),
     );
     set(source, lettered("abc"));
@@ -2069,7 +2069,7 @@ describe("dev row warnings", () => {
             effect(() => {});
           });
           effect(() => {});
-          return createItemNode(item);
+          return createRow(item);
         }),
       );
       set(source, lettered("abc"));
@@ -2097,7 +2097,7 @@ describe("dev row warnings", () => {
             // The throw under test
           }
           effect(() => {});
-          return createItemNode(item);
+          return createRow(item);
         }),
       );
       set(source, lettered("abc"));
@@ -2118,7 +2118,7 @@ describe("dev row warnings", () => {
         document.createElement("div"),
         "id",
         (item: Item) => {
-          const row = createItemNode(item) as Row;
+          const row = createRow(item) as Row;
           row.s = scope(() => {});
           return row;
         },
@@ -2143,8 +2143,8 @@ describe("dev row warnings", () => {
     const items = signal<readonly Item[]>(lettered("ab"));
     const handle = sub(
       items,
-      list(document.createElement("div"), "id", createItemNode, (node, item) => {
-        node.textContent = item.label;
+      list(document.createElement("div"), "id", createRow, (row, item) => {
+        row.textContent = item.label;
       }),
     );
     set(items, lettered("ab"));
@@ -2176,7 +2176,7 @@ describe("rows called directly", () => {
   test("a first build takes a connected parent out once and puts it back", () => {
     expect.assertions(2);
     const { parent, moves } = mounted();
-    list(parent, "id", createItemNode)(lettered("abc"));
+    list(parent, "id", createRow)(lettered("abc"));
     expect(parent.textContent).toBe("abc");
     expect(moves()).toBe(2);
   });
@@ -2184,7 +2184,7 @@ describe("rows called directly", () => {
   test("clearing leaves a connected parent in place", () => {
     expect.assertions(2);
     const { parent, moves } = mounted();
-    const rows = list(parent, "id", createItemNode);
+    const rows = list(parent, "id", createRow);
     rows(lettered("abc"));
     moves();
     rows([]);
@@ -2195,7 +2195,7 @@ describe("rows called directly", () => {
   test("replacing every key takes a connected parent out once and puts it back", () => {
     expect.assertions(2);
     const { parent, moves } = mounted();
-    const rows = list(parent, "id", createItemNode);
+    const rows = list(parent, "id", createRow);
     rows(lettered("abc"));
     moves();
     rows(lettered("xyz"));
@@ -2206,7 +2206,7 @@ describe("rows called directly", () => {
   test("a change that keeps one key edits the rows in place", () => {
     expect.assertions(2);
     const { parent, moves } = mounted();
-    const rows = list(parent, "id", createItemNode);
+    const rows = list(parent, "id", createRow);
     rows(lettered("abc"));
     moves();
     rows(lettered("xbz"));
@@ -2231,11 +2231,11 @@ describe("rows called directly", () => {
       "id",
       (item: Item) => {
         events.push(`create ${item.id}`);
-        return createItemNode(item);
+        return createRow(item);
       },
-      (node, item) => {
-        events.push(`update ${node.dataset["id"]} ${item.label}`);
-        node.textContent = item.label;
+      (row, item) => {
+        events.push(`update ${row.dataset["id"]} ${item.label}`);
+        row.textContent = item.label;
       },
       drops
         ? (row) => {
@@ -2244,17 +2244,17 @@ describe("rows called directly", () => {
         : undefined,
     );
     const problems: string[] = [];
-    let current: Item[] = [];
+    let items: Item[] = [];
     let byId = new Map<string, HTMLElement>();
     for (let round = 0; round < 400; round++) {
-      const next = shapeItems(rand, current, fresh);
+      const next = shapeItems(rand, items, fresh);
       events.length = 0;
       rows(next);
-      const before = new Map(current.map((item) => [item.id, item]));
+      const before = new Map(items.map((item) => [item.id, item]));
       const after = new Set(next.map((item) => item.id));
       const expected = [
         ...(drops
-          ? current.filter((item) => !after.has(item.id)).map((item) => `drop ${item.id}`)
+          ? items.filter((item) => !after.has(item.id)).map((item) => `drop ${item.id}`)
           : []),
         ...next.filter((item) => !before.has(item.id)).map((item) => `create ${item.id}`),
         ...next
@@ -2282,7 +2282,7 @@ describe("rows called directly", () => {
           `round ${round}: replaced kept rows ${kept.map((item) => item.id).join(",")}`,
         );
       }
-      current = next;
+      items = next;
       byId = nodes;
     }
     parent.remove();
@@ -2309,7 +2309,7 @@ describe("rows called directly", () => {
     expect.assertions(1);
     const parent = document.createElement("div");
     const dropped: string[] = [];
-    const rows = list(parent, "id", createItemNode, undefined, (row) => {
+    const rows = list(parent, "id", createRow, undefined, (row) => {
       dropped.push(`${row.dataset["id"]}${row.parentNode === parent ? "" : " detached"}`);
     });
     for (const ids of ["abc", "", "ab", "", "", "c"]) rows(lettered(ids));
@@ -2323,7 +2323,7 @@ describe("rows called directly", () => {
     const rows = list(
       document.createElement("div"),
       "id",
-      createItemNode,
+      createRow,
       undefined,
       (...args: unknown[]) => {
         calls.push(args);
@@ -2343,7 +2343,7 @@ describe("rows called directly", () => {
     const rows = list(
       document.createElement("div"),
       "id",
-      createItemNode,
+      createRow,
       undefined,
       (...args: unknown[]) => {
         calls.push(args);
@@ -2360,7 +2360,7 @@ describe("rows called directly", () => {
   // The list keeps no selection or other per-row state, so its rows function carries nothing
   test("the rows function is a plain function, with no properties of its own", () => {
     expect.assertions(1);
-    const rows = list(document.createElement("div"), "id", createItemNode);
+    const rows = list(document.createElement("div"), "id", createRow);
     rows(ITEMS);
     expect(Reflect.ownKeys(rows)).toEqual(["length", "name"]);
   });
@@ -2375,7 +2375,7 @@ describe("rows called directly", () => {
       // A rest parameter, so a second argument would show
       (...args: [Item, ...unknown[]]) => {
         counts.push(args.length);
-        return createItemNode(args[0]);
+        return createRow(args[0]);
       },
     );
     // First build; append at the end; insert before a kept row; a move with new rows (LIS path);

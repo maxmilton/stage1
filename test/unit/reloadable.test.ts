@@ -344,10 +344,10 @@ describe("reloadable", () => {
 
   test("a reload aborts the load in flight", () => {
     expect.assertions(1);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     const fn = reloadable(() =>
       abortable((abort) => {
-        signals.push(abort);
+        abortSignals.push(abort);
         return Promise.withResolvers<string>().promise;
       }),
     );
@@ -355,7 +355,7 @@ describe("reloadable", () => {
       task(fn);
     });
     fn.reload();
-    const aborted = signals.map((s) => s.aborted);
+    const aborted = abortSignals.map((s) => s.aborted);
     dispose(sc);
     expect(aborted).toEqual([true, false]);
   });

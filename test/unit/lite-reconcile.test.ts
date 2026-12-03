@@ -35,9 +35,9 @@ interface Item {
 
 /** A row showing its item's id. */
 const span = (item: Item): HTMLSpanElement => {
-  const node = document.createElement("span");
-  node.textContent = item.id;
-  return node;
+  const row = document.createElement("span");
+  row.textContent = item.id;
+  return row;
 };
 
 describe.each([

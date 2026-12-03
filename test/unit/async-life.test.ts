@@ -518,7 +518,7 @@ describe("re-entrancy: a subscriber of", () => {
       });
       return r;
     });
-    const reader = own(() => {
+    const subscriber = own(() => {
       effect(() => {
         get(t.r);
         late.push(shown(t.r));
@@ -530,7 +530,7 @@ describe("re-entrancy: a subscriber of", () => {
       late,
       t,
       end: () => {
-        reader.end();
+        subscriber.end();
         t.end();
       },
     };
@@ -733,10 +733,10 @@ describe("re-entrancy: a subscriber of", () => {
 });
 
 describe("abortable's signal", () => {
-  /** An effect over `id` of an abortable load; its signals, and what its abort listeners do. */
+  /** An effect over `id` of an abortable load; its abortSignals, and what its abort listeners do. */
   const effectOf = (onAbort: (key: number) => void = noop, settle: () => unknown = never) => {
     const id = signal(1);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     const told: string[] = [];
     let runs = 0;
     const e = own(() => {
@@ -745,7 +745,7 @@ describe("abortable's signal", () => {
         runs++;
         abortable(
           (abort) => {
-            signals.push(abort);
+            abortSignals.push(abort);
             abort.addEventListener("abort", () => {
               onAbort(key);
             });
@@ -756,14 +756,14 @@ describe("abortable's signal", () => {
         );
       });
     });
-    return { id, signals, told, runs: () => runs, e };
+    return { id, abortSignals, told, runs: () => runs, e };
   };
 
   test("is a new one in each run, not aborted", () => {
     expect.assertions(1);
     const m = effectOf();
     set(m.id, 2);
-    const is = [m.signals[0] !== m.signals[1], m.signals[1].aborted];
+    const is = [m.abortSignals[0] !== m.abortSignals[1], m.abortSignals[1].aborted];
     m.e.end();
     expect(is).toStrictEqual([true, false]);
   });
@@ -810,7 +810,7 @@ describe("abortable's signal", () => {
     );
     m.e.end();
     await turn();
-    expect([m.signals[0].aborted, m.told]).toStrictEqual([true, []]);
+    expect([m.abortSignals[0].aborted, m.told]).toStrictEqual([true, []]);
   });
 
   test("a listener that starts another abortable: that one ends too", () => {
@@ -838,7 +838,7 @@ describe("abortable's signal", () => {
     expect.assertions(1);
     const m = effectOf(noop, () => Promise.resolve("settled"));
     m.e.end();
-    expect(m.signals[0].aborted).toBe(true);
+    expect(m.abortSignals[0].aborted).toBe(true);
   });
 
   test("a load's own AbortError, in a run that goes on, is its error", async () => {
@@ -1144,7 +1144,7 @@ describe("list rows", () => {
   test("trap: wired with an effect, a write of the items ends every kept row's load", () => {
     expect.assertions(1);
     const items = signal<readonly Item[]>([item(1)]);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using warn = spyOn(console, "warn").mockImplementation(noop);
     using _ = own(() => {
       const update = list(
@@ -1155,7 +1155,7 @@ describe("list rows", () => {
           scope(() => {
             abortable(
               (abort) => {
-                signals.push(abort);
+                abortSignals.push(abort);
                 return never();
               },
               noop,
@@ -1172,7 +1172,7 @@ describe("list rows", () => {
       });
     });
     set(items, [...items.v, item(2)]);
-    expect(signals.map((s) => s.aborted)).toStrictEqual([true, false]);
+    expect(abortSignals.map((s) => s.aborted)).toStrictEqual([true, false]);
   });
 
   // It belongs to the list's subscription: nothing ends it with its row
@@ -1245,22 +1245,22 @@ scope(() => { const t = task(() => 1); effect(() => { get(t); }); process.stdout
 describe("a lease's generation", () => {
   test("a task made in it ends with the last release", async () => {
     expect.assertions(1);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using app = own(noop);
     const acquire = leaseScope(app.sc, () => {
       task(() =>
         abortable((abort) => {
-          signals.push(abort);
+          abortSignals.push(abort);
           return never();
         }),
       );
     });
     const [a, b] = [acquire(), acquire()];
     a();
-    const held = signals[0].aborted;
+    const held = abortSignals[0].aborted;
     b();
     await turn();
-    expect([held, signals[0].aborted]).toStrictEqual([false, true]);
+    expect([held, abortSignals[0].aborted]).toStrictEqual([false, true]);
   });
 });
 
@@ -1327,13 +1327,13 @@ describe("what is kept", () => {
 
   test("an ended abortable whose aborted signal is held keeps no handler", async () => {
     expect.assertions(1);
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     const n = await kept(() => {
       const captured = {};
       const run = own(() => {
         abortable(
           (abort) => {
-            signals.push(abort);
+            abortSignals.push(abort);
             return hang();
           },
           () => {
@@ -1345,7 +1345,7 @@ describe("what is kept", () => {
       run.end();
       return captured;
     });
-    expect([signals.length, n < 20]).toStrictEqual([200, true]);
+    expect([abortSignals.length, n < 20]).toStrictEqual([200, true]);
   });
 
   // The reason that nothing in abortable's closures may name load, ok, err, or the promise

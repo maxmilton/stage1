@@ -179,7 +179,7 @@ describe("examples/search.ts: Search", () => {
   /** A Search for `text` in a new parent; disposed at the end of the block (`using`). */
   const panel = (
     text: string,
-    search: (query: string, signal: AbortSignal) => Promise<readonly Hit[]>,
+    search: (query: string, abort: AbortSignal) => Promise<readonly Hit[]>,
   ): {
     query: Signal<string>;
     refresh: () => void;
@@ -263,7 +263,7 @@ describe("examples/search.ts: Search", () => {
     const l = loader<string, readonly Hit[]>();
     using p = panel("a", l.load);
     set(p.query, "ab");
-    expect(l.calls.map((c) => c.signal?.aborted)).toEqual([true, false]);
+    expect(l.calls.map((c) => c.abort?.aborted)).toEqual([true, false]);
   });
 
   test("a superseded search's AbortError is not shown", async () => {
@@ -281,7 +281,7 @@ describe("examples/search.ts: Search", () => {
     using p = panel("a", l.load);
     await l.calls[0].resolve([{ id: 1, title: "one" }]);
     set(p.query, "ab");
-    expect(l.calls[0].signal?.aborted).toBe(false);
+    expect(l.calls[0].abort?.aborted).toBe(false);
   });
 
   test("disposal aborts the search in flight", () => {
@@ -289,7 +289,7 @@ describe("examples/search.ts: Search", () => {
     const l = loader<string, readonly Hit[]>();
     const p = panel("a", l.load);
     p[Symbol.dispose]();
-    expect(l.calls[0].signal?.aborted).toBe(true);
+    expect(l.calls[0].abort?.aborted).toBe(true);
   });
 
   test("a failed search shows the error", async () => {
@@ -379,7 +379,7 @@ describe("examples/profile.ts: Profile", () => {
 
   /** A Profile for `id` 1 in a new parent; disposed at the end of the block (`using`). */
   const card = (
-    load: (id: number, signal: AbortSignal) => Promise<User>,
+    load: (id: number, abort: AbortSignal) => Promise<User>,
   ): {
     id: Signal<number>;
     refresh: () => void;
@@ -501,7 +501,7 @@ describe("examples/profile.ts: Profile", () => {
     const l = loader<number, User>();
     using c = card(l.load);
     set(c.id, 2);
-    expect(l.calls.map((call) => call.signal?.aborted)).toEqual([true, false]);
+    expect(l.calls.map((call) => call.abort?.aborted)).toEqual([true, false]);
   });
 
   test("a superseded load's AbortError is not shown", async () => {
@@ -519,7 +519,7 @@ describe("examples/profile.ts: Profile", () => {
     using c = card(l.load);
     await l.calls[0].resolve({ name: "Ada" });
     set(c.id, 2);
-    expect(l.calls[0].signal?.aborted).toBe(false);
+    expect(l.calls[0].abort?.aborted).toBe(false);
   });
 
   test("a failed load is not aborted by the next id", async () => {
@@ -528,7 +528,7 @@ describe("examples/profile.ts: Profile", () => {
     using c = card(l.load);
     await l.calls[0].reject(new Error("x"));
     set(c.id, 2);
-    expect(l.calls[0].signal?.aborted).toBe(false);
+    expect(l.calls[0].abort?.aborted).toBe(false);
   });
 
   test("disposal aborts the load in flight", () => {
@@ -536,7 +536,7 @@ describe("examples/profile.ts: Profile", () => {
     const l = loader<number, User>();
     const c = card(l.load);
     c[Symbol.dispose]();
-    expect(l.calls[0].signal?.aborted).toBe(true);
+    expect(l.calls[0].abort?.aborted).toBe(true);
   });
 
   test("a load resolving after disposal shows nothing", async () => {
@@ -2138,7 +2138,7 @@ describe("examples/latest.ts: latest", () => {
       expect.assertions(1);
       using m = made();
       m.load("a");
-      expect(m.calls[0].signal?.aborted).toBe(false);
+      expect(m.calls[0].abort?.aborted).toBe(false);
     });
 
     test("a start aborts the load in flight before it calls fn", () => {
@@ -2147,7 +2147,7 @@ describe("examples/latest.ts: latest", () => {
       m.load("a");
       let aborted: boolean | undefined;
       m.start(() => {
-        aborted = m.calls[0].signal?.aborted;
+        aborted = m.calls[0].abort?.aborted;
         return "b";
       });
       expect(aborted).toBe(true);
@@ -2158,7 +2158,7 @@ describe("examples/latest.ts: latest", () => {
       using m = made();
       m.load("a");
       m.stop();
-      expect(m.calls[0].signal?.aborted).toBe(true);
+      expect(m.calls[0].abort?.aborted).toBe(true);
     });
 
     test("a load that landed is not aborted by the next start", async () => {
@@ -2168,7 +2168,7 @@ describe("examples/latest.ts: latest", () => {
       await m.calls[0].resolve("A");
       await turn();
       m.load("b");
-      expect(m.calls[0].signal?.aborted).toBe(false);
+      expect(m.calls[0].abort?.aborted).toBe(false);
     });
 
     test("a load that failed is not aborted by the next start", async () => {
@@ -2178,7 +2178,7 @@ describe("examples/latest.ts: latest", () => {
       await m.calls[0].reject(new Error("no"));
       await turn();
       m.load("b");
-      expect(m.calls[0].signal?.aborted).toBe(false);
+      expect(m.calls[0].abort?.aborted).toBe(false);
     });
 
     test("a load that landed is not aborted by the owner's end", async () => {
@@ -2188,7 +2188,7 @@ describe("examples/latest.ts: latest", () => {
       await m.calls[0].resolve("A");
       await turn();
       m.end();
-      expect(m.calls[0].signal?.aborted).toBe(false);
+      expect(m.calls[0].abort?.aborted).toBe(false);
     });
   });
 
@@ -2312,7 +2312,7 @@ describe("examples/latest.ts: latest", () => {
       using m = made();
       m.load("a");
       m.load("b");
-      expect(m.current()?.signal).toBe(m.calls[1].signal);
+      expect(m.current()?.signal).toBe(m.calls[1].abort);
     });
 
     test("when a load lands there is none, in the handler already", async () => {
@@ -2616,7 +2616,7 @@ describe("examples/latest.ts: latest", () => {
       const m = made();
       m.load("a");
       m.end();
-      expect(m.calls[0].signal?.aborted).toBe(true);
+      expect(m.calls[0].abort?.aborted).toBe(true);
     });
 
     test("a load that resolves after it is not told", async () => {

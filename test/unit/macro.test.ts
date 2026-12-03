@@ -1679,12 +1679,12 @@ describe("compile", () => {
       expect(consoleSpy).toHaveBeenCalledTimes(1);
     });
 
-    const invalidRefs: [template: string, name: string][] = [
+    const invalidRefCases: [template: string, refKey: string][] = [
       // spaces
       [/* html */ "<div>@a and more</div>", "a and more"],
       [/* html */ "<div><!-- @a and more --></div>", "a and more"],
 
-      // no name
+      // no ref key
       [/* html */ "<div @></div>", ""],
       [/* html */ "<div>@</div>", ""],
       [/* html */ "@", ""],
@@ -1786,7 +1786,7 @@ describe("compile", () => {
       [/* html */ "<!-- @🙂 -->", "🙂"],
     ];
 
-    test.each(invalidRefs)("logs error for invalid ref key in %j", (template, key) => {
+    test.each(invalidRefCases)("logs error for invalid ref key in %j", (template, key) => {
       expect.assertions(2);
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       compileNoMacro(template);
@@ -1794,7 +1794,7 @@ describe("compile", () => {
       expect(consoleSpy).toHaveBeenCalledTimes(1);
     });
 
-    test.each(invalidRefs)("returns success false for invalid ref key in %j", (template) => {
+    test.each(invalidRefCases)("returns success false for invalid ref key in %j", (template) => {
       expect.assertions(1);
       // oxlint-disable-next-line no-underscore-dangle
       using _consoleSpy = spyOn(console, "error").mockImplementation(() => {});

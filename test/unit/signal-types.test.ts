@@ -121,11 +121,11 @@ describe("get", () => {
     expectTypeOf(get).toBeFunction();
     // Erased: `T` -> `unknown`.
     expectTypeOf(get).parameters.toEqualTypeOf<
-      [node: ReadonlySignal<unknown> | Computed<unknown>]
+      [source: ReadonlySignal<unknown> | Computed<unknown>]
     >();
     expectTypeOf(get).returns.toBeUnknown();
     expectTypeOf(get<number>).parameters.toEqualTypeOf<
-      [node: ReadonlySignal<number> | Computed<number>]
+      [source: ReadonlySignal<number> | Computed<number>]
     >();
     expectTypeOf(get<number>).returns.toEqualTypeOf<number>();
     expectTypeOf((s: Signal<number>) => get(s)).returns.toEqualTypeOf<number>();
@@ -367,7 +367,7 @@ describe("sub()", () => {
     expectTypeOf(sub).parameters.toEqualTypeOf<
       [source: ReadonlySignal<unknown> | Computed<unknown>, fn: (value: unknown) => void]
     >();
-    // An effect's handle: dispose takes it
+    // `sub` returns an `Effect` handle: `dispose` takes it
     expectTypeOf(sub).returns.toEqualTypeOf<Effect>();
     expectTypeOf(sub<number>).parameters.toEqualTypeOf<
       [source: ReadonlySignal<number> | Computed<number>, fn: (value: number) => void]
@@ -407,7 +407,7 @@ describe("dispose", () => {
     expect.assertions(0);
     expectTypeOf(dispose).not.toBeAny();
     expectTypeOf(dispose).toBeFunction();
-    expectTypeOf(dispose).parameters.toEqualTypeOf<[node: Effect | Scope | Computed<unknown>]>();
+    expectTypeOf(dispose).parameters.toEqualTypeOf<[handle: Effect | Scope | Computed<unknown>]>();
     expectTypeOf(dispose).returns.toBeVoid();
     expectTypeOf(dispose).returns.not.toBeUndefined();
     // Opt-in (examples/disposable, typed in a program of its own): handles are not Disposable
@@ -469,16 +469,16 @@ describe("within", () => {
     expectTypeOf(within).not.toBeAny();
     expectTypeOf(within).toBeFunction();
     // Erased: `T` -> `unknown`.
-    expectTypeOf(within).parameters.toEqualTypeOf<[target: Effect | Scope, fn: () => unknown]>();
+    expectTypeOf(within).parameters.toEqualTypeOf<[handle: Effect | Scope, fn: () => unknown]>();
     expectTypeOf(within).returns.not.toBeAny();
     expectTypeOf(within).returns.not.toBeNever();
     expectTypeOf(within).returns.toBeUnknown();
     expectTypeOf(within<number>).parameters.toEqualTypeOf<
-      [target: Effect | Scope, fn: () => number]
+      [handle: Effect | Scope, fn: () => number]
     >();
     expectTypeOf(within<number>).returns.not.toBeAny();
     expectTypeOf(within<number>).returns.not.toBeNever();
-    // Undefined: the target was disposed, so fn did not run
+    // Undefined: the owner was disposed, so fn did not run
     expectTypeOf(within<number>).returns.toEqualTypeOf<number | undefined>();
     expectTypeOf((o: Scope, s: Signal<string>) => within(o, () => get(s))).returns.toEqualTypeOf<
       string | undefined

@@ -1082,7 +1082,7 @@ describe("what is tracked", () => {
   test("untracked around abortable: the load's reads are not followed, and it is aborted", () => {
     expect.assertions(1);
     const [id, locale] = [signal(1), signal("en")];
-    const signals: AbortSignal[] = [];
+    const abortSignals: AbortSignal[] = [];
     using _ = own(() => {
       effect(() => {
         get(id);
@@ -1090,7 +1090,7 @@ describe("what is tracked", () => {
           abortable(
             (abort) => {
               get(locale);
-              signals.push(abort);
+              abortSignals.push(abort);
               return never();
             },
             noop,
@@ -1101,7 +1101,7 @@ describe("what is tracked", () => {
     });
     set(locale, "fr");
     set(id, 2);
-    expect(signals.map((s) => s.aborted)).toStrictEqual([true, false]);
+    expect(abortSignals.map((s) => s.aborted)).toStrictEqual([true, false]);
   });
 
   test("what fn reads before it throws is an input", () => {
