@@ -222,10 +222,10 @@ export interface Scope {
   readonly [brand]: "scope";
 }
 
-/** The target whose reads are being tracked. */
-let tracker: Node | undefined;
 /** The owner of what is created now. */
 let owner: Node | undefined;
+/** The target whose reads are being tracked. */
+let tracker: Node | undefined;
 /** The running target's id (I4). */
 let runId = 0;
 /** The last run id handed out. */
@@ -291,8 +291,8 @@ export const computed = <T>(fn: () => T): Computed<T> =>
  * after it throws, the node is disposed.
  */
 const init = (n: Node): Node => {
-  const pt = tracker;
   const po = owner;
+  const pt = tracker;
   const pr = runId;
   const d = depth;
   // Nearest ancestor runner (I3): its owner if that is a runner, else its owner's ancestor runner
@@ -305,8 +305,8 @@ const init = (n: Node): Node => {
   } else tracker = undefined;
   try {
     n.v = (n.g as () => unknown)();
-    tracker = pt;
     owner = po;
+    tracker = pt;
     runId = pr;
     if (process.env.NODE_ENV !== "production") checkReturn(n);
     // Disposed during its run: dispose what the rest of it linked and made, and its cleanup
@@ -316,8 +316,8 @@ const init = (n: Node): Node => {
     // A scope never runs again: it lets its fn (and what that holds) go
     else n.g = undefined;
   } catch (error) {
-    tracker = pt;
     owner = po;
+    tracker = pt;
     runId = pr;
     depth = d;
     dispose(n as unknown as Effect);
@@ -611,8 +611,8 @@ const flush = (runner?: Node): void => {
       error = thrown;
     }
   }
-  tracker = undefined;
   owner = po;
+  tracker = undefined;
   depth = 0;
   if (error !== queue) throw error;
 };
@@ -662,7 +662,7 @@ const run = (runner: Node): void => {
   if (process.env.NODE_ENV !== "production") {
     checkCycle(++attempts, "cycle: a flush made a million runner calls");
   }
-  tracker = owner = runner;
+  owner = tracker = runner;
   if ((runner.s !== undefined || runner.v !== undefined) && !(runner.f & F.Persistent)) {
     teardown(runner);
     // A cleanup disposed it
@@ -835,10 +835,10 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
     }
   }
   if ((handle as unknown as Node).f & F.Disposed) return undefined;
-  const pt = tracker;
   const po = owner;
-  tracker = undefined;
+  const pt = tracker;
   owner = handle as unknown as Node;
+  tracker = undefined;
   try {
     if (process.env.NODE_ENV !== "production") {
       // Its caller chose the owner: no list's row check applies to what fn makes
@@ -858,8 +858,8 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
     }
     return fn();
   } finally {
-    tracker = pt;
     owner = po;
+    tracker = pt;
   }
 };
 
