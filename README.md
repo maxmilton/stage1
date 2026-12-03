@@ -296,7 +296,7 @@ const acquire = lease(() => listen(window, "resize", () => set(width, innerWidth
 
 - Write `defer(listen(…))`, not `defer(() => listen(…))`, which adds the listener on disposal.
 - It is `addEventListener` and `removeEventListener`, so the same target, type, handler, and capture is one registration, and the first cleanup removes it for every caller: two components that pass the same function go deaf together. Pass each its own closure, or share one listener with `lease`. Call a cleanup once, and do not change `options.capture` after the call.
-- The event's type comes from the target and the name. For a custom event (or an `EventSource`'s named one), declare it on the handler, `(event: CustomEvent<number>) => …`, or augment the target's map, such as `HTMLElementEventMap`.
+- The event's type comes from the target and the name; a union of event names gives a union of event types. An explicit event-name type argument must match the name passed to `listen`. For a custom event (or an `EventSource`'s named one), declare it on the handler, `(event: CustomEvent<number>) => …`, or augment the target's map, such as `HTMLElementEventMap`.
 
 ### Delegated clicks
 
