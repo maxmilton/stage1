@@ -61,6 +61,7 @@ set(items, [
 ```
 
 - `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the node for each surviving key. The full tier minimizes DOM moves. Both lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
+- Use a parent dedicated to the list: building the rows can clear its children.
 - The sub is the handle: dispose it, or its owner, to stop following the signal. The rows stay in the DOM.
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
 - A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
@@ -124,8 +125,8 @@ sub(selected, (next) => {
 ```
 
 - It keeps its own copies of the key and the items because a batch that writes both signals may run either sub first: `lit` stays the row for `id`, and the scan matches the rows in the DOM.
-- A selection change scans the items: O(n), about 1 µs per thousand rows in Chromium's optimising tiers and 12 µs without a JIT, against nothing per row created or removed. To select often in a large list, or in a parent that holds other elements, keep a `Map` from key to row instead (`set` in `create`, `delete` in `drop`): every row created and removed then pays for it.
-- Keys compare with `===`, as the list matches them. Several selections over one list (selected, focused) are independent subs.
+- A selection change scans the items: O(n), about 1 µs per thousand rows in Chromium's optimising tiers and 12 µs without a JIT, against nothing per row created or removed. To select often in a large list, keep a `Map` from key to row instead (`set` in `create`, `delete` in `drop`): every row created and removed then pays for it.
+- Use stable keys other than `NaN`: the selection recipe compares keys with `===`, while reconciliation also uses `Map`. Several selections over one list (selected, focused) are independent subs.
 - On `stage1/ultralite`, a write to the selection from a list callback runs its sub inside the reconcile, against rows that are half done: unsupported.
 
 [`examples/select.ts`](examples/select.ts) is this composition, tested.

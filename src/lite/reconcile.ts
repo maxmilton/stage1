@@ -1,4 +1,4 @@
-// Size-oriented keyed list shared by the lite tiers. The parent owns its row children.
+// Size-oriented keyed list shared by the lite tiers. Use a parent dedicated to the list.
 
 // oxlint-disable id-length node/no-process-env
 
