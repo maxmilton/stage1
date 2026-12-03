@@ -1,0 +1,2 @@
+[default.extend-words]
+ba = "ba" # Benchmark validation order: profile (b), then control (a).
