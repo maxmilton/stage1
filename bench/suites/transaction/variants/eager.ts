@@ -25,6 +25,7 @@ class Stage {
   }
   get(s: Any): unknown {
     // Throws once closed, as the other columns' handles do
+    // oxlint-disable-next-line typescript/no-meaningless-void-operator
     void (this.k as Any[]).length;
     return s.v;
   }
