@@ -105,3 +105,4 @@ command compares representative consumer bundles in minified and Brotli bytes. K
 - To check whether a result reproduced, [compare the records](METHODOLOGY.md#records).
 - To measure a new workload, [write a suite](SUITES.md).
 - To run on a VM and retrieve the records, use the [cloud kit](cloud/README.md).
+- For historical Chromium engines representative of connected TVs, use the [CTV kit](ctv/README.md).

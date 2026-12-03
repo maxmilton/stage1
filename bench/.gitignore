@@ -1,5 +1,6 @@
 /node_modules/
 /records/
+/.browsers/
 /.scratch/
 # kept: the root .gitignore ignores *.lock
 !/bun.lock

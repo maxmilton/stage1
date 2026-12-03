@@ -72,3 +72,32 @@ times were markedly nonlinear, especially for child walks, and are not a reliabl
 per-move estimate. Backward sibling revisits cost more than forward revisits on all four engines.
 The proposed compromise (new 55, seen 11, up 6, step 2 ns) reduced mean absolute prediction error
 on fresh mixed paths on all engines compared with the original constants (48, 20, 11, 2).
+
+## CTV calibration (2026-12-03)
+
+The [CTV kit](../../ctv/README.md) ran the same 57 full-size cases on three Linux x64 Chromium
+builds in equivalent rootless network-isolated containers. A Ryzen 7 7735HS, 27 clean cells across
+nine rounds, 17m 50s. The original record is `bench/records/collect/ctv-confirm-20261203T113719.json`.
+
+| Engine                        | New (ns) | Seen (ns) | Up (ns) | Step (ns) |
+| ----------------------------- | -------: | --------: | ------: | --------: |
+| Chromium 69.0.3477.0          |    85.74 |     11.06 |    7.88 |      3.12 |
+| Chromium 94.0.4595.0          |   101.26 |     11.29 |    9.31 |      2.31 |
+| Chrome 159.0.8154.6 (control) |    47.56 |     11.29 |    5.86 |      2.21 |
+
+First visits cost 1.8–2.1× as much on the legacy engines as on the matched modern control;
+revisits are nearly identical. The wrapper premium is therefore more important on older engines.
+The CTV-oriented candidate (new 90, seen 11, up 8, step 3 ns) trades accuracy on modern Chrome
+for accuracy on the older engines. The table compares mean absolute error on the measured
+fresh mixed-path differences (ns per call, lower is better):
+
+| Engine      | Original (48, 20, 11, 2) | Modern candidate (55, 11, 6, 2) | CTV candidate (90, 11, 8, 3) |
+| ----------- | -----------------------: | ------------------------------: | ---------------------------: |
+| Chromium 69 |                    256.5 |                           302.6 |                        113.8 |
+| Chromium 94 |                    494.8 |                           538.0 |                        190.4 |
+| Chrome 159  |                    143.1 |                            85.6 |                        432.1 |
+
+These candidates predict the differences between measured routes; they have not been benchmarked
+as planner configurations. The modern control's absolute costs differ from the earlier native
+Chrome run, so compare within each experiment. The old Chromium builds are engine proxies, not
+a representation of TV hardware.
