@@ -62,7 +62,7 @@ export const commands: Readonly<Record<string, Command>> = {
     purpose: "Investigate a case on one engine",
     args: "<suite> <column>",
     options:
-      "case=<name> engine=<arm> what=<list> fn=<regex> cases=<regex> minify=terser|swc|bun root=<tree> no-prelude keep name=<run> timeout=<seconds>",
+      "case=<name> engine=<engine> what=<list> fn=<regex> cases=<regex> minify=terser|swc|bun root=<tree> no-prelude keep name=<run> timeout=<seconds>",
     example: "diag store klass --case=read4 --engine=chrome-maglev",
   },
 };

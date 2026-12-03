@@ -9,7 +9,7 @@
 // the smaller engine sets that fit (`subsetLines`). A smoke record's walls become its printed
 // full-size estimate (an upper bound), marked est.; an engine with no record for a variant takes
 // that variant's slowest known engine, marked; old engine names stand in for new ones, marked.
-// Rounds and the reach of `*` count the judged arms only (information arms still count in the walls
+// Rounds and the reach of `*` count the judged engines only (information engines still count in the walls
 // and the budget); an engine with no A/A record has no σ ("?"), never a borrowed one.
 //   bun bench/tool/bench.ts plan <suite> [column…] [--engines=…] [--cases=…] [--target=geo:2%|case:5%[@p75]] [--budget=20m]
 // Records come from JSON, so lookups the types call total can miss
@@ -64,7 +64,7 @@ export interface Sigma {
 /**
  * The σ to plan with when no record has an A/A column (`sigmaOf`, robust per case): of the store
  * suite's signals~aa in an A/A run on a quiet 16-CPU desktop (2026-11-26, the default engines, 18
- * rounds, prelude, every case), and for the arms that borrow chromium's (chrome-turbolev,
+ * rounds, prelude, every case), and for the engines that borrow chromium's (chrome-turbolev,
  * chrome-fieldtrial) of its chrome-turbolev in an earlier one (2026-11-19, 18 rounds, without the
  * prelude), which replaced an older harness's SD-based σ.
  */
@@ -76,13 +76,13 @@ const FALLBACK_SIGMA: Record<string, Sigma> = {
   chromium: { geo: 0.011, caseMed: 0.022, caseP75: 0.032, from: "store A/A, built in" },
 };
 
-export interface Loaded {
+export interface LoadedRunRecord {
   file: string;
   run: RunRecord;
 }
 
 /** The run records in `paths` (files or directories), newest first. */
-export const loadRecords = (paths: string[]): Loaded[] => {
+export const loadRecords = (paths: string[]): LoadedRunRecord[] => {
   const files = paths.flatMap((path) => {
     if (!existsSync(path)) return [];
     if (!statSync(path).isDirectory()) return [path];
@@ -90,7 +90,7 @@ export const loadRecords = (paths: string[]): Loaded[] => {
       .filter((name) => name.endsWith(".json"))
       .map((name) => `${path}/${name}`);
   });
-  const loaded: Loaded[] = [];
+  const loaded: LoadedRunRecord[] = [];
   for (const file of files) {
     try {
       const run = JSON.parse(readFileSync(file, "utf8")) as RunRecord;
@@ -103,7 +103,7 @@ export const loadRecords = (paths: string[]): Loaded[] => {
   return loaded.toSorted((left, right) => right.run.date.localeCompare(left.run.date));
 };
 
-export const suiteRecords = (suite: string, history: string[] = []): Loaded[] =>
+export const suiteRecords = (suite: string, history: string[] = []): LoadedRunRecord[] =>
   loadRecords([`${RECORDS}/${suite}`, ...history]);
 
 const short = (file: string): string =>
@@ -125,8 +125,8 @@ export const smokeEstimate = (
   const groups = run.wall[engine]?.[column];
   if (groups === undefined) return undefined;
   let extraMs = 0;
-  for (const [kase, { columns }] of Object.entries(run.results[engine] ?? {})) {
-    const samples = isHeap(run, kase)
+  for (const [caseName, { columns }] of Object.entries(run.results[engine] ?? {})) {
+    const samples = isHeap(run, caseName)
       ? []
       : (columns[column]?.rounds.flatMap((each) => each ?? []) ?? []);
     if (samples.length > 0) extraMs += SMOKE_TO_FULL * median(samples);
@@ -142,7 +142,7 @@ export interface Wall {
 
 /** The wall of `variant` on engine `name` in one record (smoke: its estimate), if it ran there. */
 const wallIn = (
-  { file, run }: Loaded,
+  { file, run }: LoadedRunRecord,
   name: string,
   variant: string,
   root?: string,
@@ -177,7 +177,7 @@ const wallIn = (
  * within a case selection prefer the requested root, then the engine before its aliases.
  */
 const directWall = (
-  runs: Loaded[],
+  runs: LoadedRunRecord[],
   engine: string,
   variant: string,
   cases: string,
@@ -210,7 +210,7 @@ const directWall = (
 };
 
 export const wallOf = (
-  runs: Loaded[],
+  runs: LoadedRunRecord[],
   engines: string[],
   engine: string,
   source: { variant: string; root?: string },
@@ -235,10 +235,10 @@ export const wallOf = (
 
 /** The A/A twin's comparisons to the base over an engine's aggregate cases. */
 const aaPairs = (run: RunRecord, engine: string, base: string, aa: string): Paired[] =>
-  Object.entries(run.results[engine]).flatMap(([kase, { columns }]) => {
+  Object.entries(run.results[engine]).flatMap(([caseName, { columns }]) => {
     const left = columns[base];
     const right = columns[aa];
-    if (!inAggregate(run, kase) || !left || !right || left.ops !== right.ops) return [];
+    if (!inAggregate(run, caseName) || !left || !right || left.ops !== right.ops) return [];
     const compared = paired(left.rounds, right.rounds);
     return compared === undefined ? [] : [compared];
   });
@@ -251,7 +251,7 @@ const aaPairs = (run: RunRecord, engine: string, base: string, aa: string): Pair
  * treatments and a warm-up (its walls still count: the treatments run at the same speed).
  */
 export const sigmaOf = (
-  runs: Loaded[],
+  runs: LoadedRunRecord[],
   engine: string,
   cases: string,
   kind: Target["kind"] = "geo",
@@ -334,7 +334,7 @@ export const parseTarget = (text: string): Target => {
 };
 
 export interface PlanInput {
-  runs: Loaded[];
+  runs: LoadedRunRecord[];
   columns: string[];
   sources?: ColumnSources;
   engines: string[];
@@ -372,7 +372,7 @@ export const estimate = ({
   let roundS = ROUND_OVERHEAD_S;
   let rough = false;
   for (const column of columns) {
-    const cells: string[] = [];
+    const walls: string[] = [];
     for (const engine of engines) {
       const wall = wallOf(
         runs,
@@ -384,13 +384,13 @@ export const estimate = ({
       if (wall === undefined) missing.push(`${engine} ${column}`);
       else roundS += wall.seconds;
       rough ||= wall?.note !== undefined;
-      cells.push(
+      walls.push(
         wall === undefined
           ? "?"
           : `${wall.seconds.toFixed(1)}${wall.note === undefined ? "" : ` (${wall.note}; ${wall.from})`}`,
       );
     }
-    lines.push(`  ${column}: ${cells.join(" / ")}`);
+    lines.push(`  ${column}: ${walls.join(" / ")}`);
   }
   const setupS =
     SETUP_S.start
@@ -452,7 +452,7 @@ export const subsetLines = (input: PlanInput, target: Target, budgetS: number): 
     .map(({ text }) => text);
 };
 
-/** What `reachLines` weighs: planText's rounds, the budget's, and the arms that count. */
+/** What `reachLines` weighs: planText's rounds, the budget's, and the engines that count. */
 interface Reach {
   input: PlanInput;
   target: Target;
@@ -474,7 +474,7 @@ const reachLines = ({ input, target, budgetS, sigmas, rounds, fit }: Reach): str
   const what = `${target.kind} ${(target.effect * 100).toFixed(0)}%${target.p75 ? " (p75 case)" : ""}`;
   if (fit !== undefined && rounds !== undefined)
     out.push(
-      `unclean cells: a timed run goes on past --rounds until every (engine, group) cell has that many clean rounds, to at most the largest count where * peaks up to twice as many (${capOf(rounds, true)} with --rounds=${rounds}), as the budget allows`,
+      `unclean cells: a timed run goes on past --rounds until every engine/group pair has that many clean rounds, to at most the largest count where * peaks up to twice as many (${capOf(rounds, true)} with --rounds=${rounds}), as the budget allows`,
     );
   // What `*` itself catches: K of R + floor + band (stats.ts rulePower), at the rounds that will run
   const floor = target.kind === "geo" ? FLOOR_GEOMEAN : FLOOR_CASE;
@@ -544,12 +544,12 @@ export const plan = (
     (engine) => [engine, sigmaOf(input.runs, engine, input.cases, target.kind)] as const,
   );
   out.push(`σ (A/A): ${listed.map(([engine, sigma]) => sigmaText(engine, sigma)).join("; ")}`);
-  // The judged arms decide the rounds (every listed arm when none is judged)
+  // The judged engines decide the rounds (every listed engine when none is judged)
   const judged = listed.filter(([engine]) => ENGINES[engine]?.role === "judged");
   const sigmas = judged.length > 0 ? judged : listed;
   if (sigmas.length < listed.length)
     out.push(
-      `rounds and reach count judged arms only: ${listed
+      `rounds and reach count judged engines only: ${listed
         .filter((entry) => !sigmas.includes(entry))
         .map(([engine]) => engine)
         .join(", ")} not counted (information)`,
@@ -561,8 +561,8 @@ export const plan = (
     count:
       sigma === undefined ? undefined : roundsFor(sigmaValue(sigma, target), target.effect, floor),
   }));
-  // An arm with no σ needs rounds no one knows: the others' (at least MIN_ROUNDS) are a floor, but
-  // none reaches a target at the floor (`roundsFor`), arms with no σ included
+  // An engine with no σ needs rounds no one knows: the others' (at least MIN_ROUNDS) are a floor, but
+  // none reaches a target at the floor (`roundsFor`), engines with no σ included
   const unknown = needed.filter(({ sigma }) => sigma === undefined).map(({ engine }) => engine);
   const reached =
     target.effect > floor

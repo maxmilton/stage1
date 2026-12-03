@@ -1,5 +1,5 @@
 // The cloud kit's shell functions (cloud/lib.sh) that run.sh and facts.sh rely on: the fallback
-// engine set run.sh reads from the tool's own refusal, the engines without the chrome arms, a
+// engine set run.sh reads from the tool's own refusal, the engines without the chrome engines, a
 // command line as text, the CPU model, the tarball's secret filter, node's bin/node from npm
 // (against a local registry), Chrome for Testing's zip (a local server), the newest local Chrome,
 // a launch of Chrome and run.sh's pick of the headless shell where it aborts (fake executables),
@@ -61,7 +61,7 @@ const refusal = (): string => {
   const input = {
     runs: [{ file: "store/aa.json", run }],
     columns: ["base", "base~aa"],
-    // An information arm: the judged pair is then a smaller set
+    // An information engine: the judged pair is then a smaller set
     engines: ["bun", "node", "node-turbolev"],
     cases: ".",
     groups: 1,
@@ -580,7 +580,7 @@ describe("writable", () => {
 });
 
 describe("no_chrome", () => {
-  test("leaves the chrome arms out", () => {
+  test("leaves the chrome engines out", () => {
     expect.assertions(1);
     expect(bash('no_chrome "$1"', ["bun,chrome,node,chrome-maglev,chrome-turbolev"], {})).toBe(
       "bun,node\n",
@@ -687,7 +687,7 @@ describe("run.sh --dry-run", () => {
     const { out } = dryRun();
     const cases = new RegExp(optionIn(out, "--mode=confirm", "cases") ?? "", "u");
     const all: string[] = Object.values(GROUPS).flatMap(({ cases: names }) => names);
-    expect(all.filter((kase) => !cases.test(kase))).toEqual([...GROUPS.mem.cases]);
+    expect(all.filter((caseName) => !cases.test(caseName))).toEqual([...GROUPS.mem.cases]);
   });
   test("lets the budget, not --rounds, stop the timed run", () => {
     expect.assertions(1);
@@ -697,7 +697,10 @@ describe("run.sh --dry-run", () => {
   test("passes --engines and --cases to the engine checks, smoke, plan and timed run", () => {
     expect.assertions(2);
     const { out } = dryRun("--engines=chrome,chrome-maglev", "--cases=^read");
-    expect(command(out, " engines ").slice(3)).toEqual(["chrome", "chrome-maglev"]);
+    expect(command(out, "bench/tool/bench.ts engines ").slice(3)).toEqual([
+      "chrome",
+      "chrome-maglev",
+    ]);
     expect(
       ["--mode=smoke", " plan store", "--mode=confirm"].map((marker) => {
         const words = command(out, marker);
@@ -992,7 +995,7 @@ describe("run.sh --validate, the tool faked", () => {
         .toSorted(),
     ).toEqual(["store/v-a.json", "store/v-a.txt", "store/v-b.json", "store/v-b.txt"]);
   });
-  test("leaves the chrome arms out of the profile too when the smoke run fails with them", () => {
+  test("leaves the chrome engines out of the profile too when the smoke run fails with them", () => {
     expect.assertions(1);
     const { calls } = fakeRun(["--validate", "--name=v"], {
       ...OWN,
@@ -1098,7 +1101,7 @@ describe("run.sh --suite, the tool faked", () => {
 });
 
 describe("run.sh, the tool faked", () => {
-  test("fetches no Chromium without a chrome arm", () => {
+  test("fetches no Chromium without a chrome engine", () => {
     expect.assertions(2);
     const { code, curls } = fakeRun(["--name=n", "--engines=bun,node"]);
     expect(code).toBe(0);

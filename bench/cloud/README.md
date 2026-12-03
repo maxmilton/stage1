@@ -155,6 +155,6 @@ an executable explicitly. Read the actual selection in the engine check.
 For a launch failure, inspect `engines.txt` or the smoke log for the browser's stderr and exit
 status. The facts report includes whether the host permits a Unix socket, whether Chrome can write
 to `$HOME/.config`, and the available process and thread limits. If Chromium is unavailable or smoke
-fails with Chromium selected, the kit drops the Chromium arms and uses the remaining engines,
+fails with Chromium selected, the kit drops the Chromium engines and uses the remaining engines,
 falling back to Bun and Node when none remain. Check the final engine list before interpreting the
 result.

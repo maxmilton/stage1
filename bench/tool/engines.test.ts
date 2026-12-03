@@ -1,4 +1,4 @@
-// The arms and the version gate's verdicts (engines.ts, checks.ts), on recorded engine
+// The engines and the version gate's verdicts (engines.ts, checks.ts), on recorded engine
 // output: nothing launches. Run under the lock: bun test counts as benchmark-like load.
 //   cd bench && flock ~/.cache/stage1-bench.lock bun test tool
 
@@ -6,12 +6,13 @@ import { describe, expect, test } from "bun:test";
 import { cacheFile, hashOf, traceOf, unknownIn } from "./checks.ts";
 import { CHECKS, GATE_MS } from "./config.ts";
 import {
-  armNotes,
   canonical,
   capsProblems,
-  type Check,
+  type CheckData,
   DEFAULT_ENGINES,
   type Engine,
+  type EngineCheck,
+  engineNotes,
   ENGINES,
   flagProblems,
   gateProblems,
@@ -21,8 +22,7 @@ import {
   NO_THREADS,
   pageProblems,
   PROBE_FLAG,
-  type Raw,
-  type Tier,
+  type TierProbe,
   timedProblems,
   traceProblems,
   unflaggedNote,
@@ -45,7 +45,7 @@ const MAGLEV_DUMPS = {
   "--print-flag-values": 3,
 };
 
-describe("arms", () => {
+describe("engines", () => {
   test("resolve chrome-turbofan to chrome", () => {
     expect.assertions(1);
     expect(canonical("chrome-turbofan")).toBe("chrome");
@@ -63,7 +63,7 @@ describe("arms", () => {
     expect.assertions(1);
     expect(DEFAULT_ENGINES).toEqual(["bun", "node", "chrome", "chrome-maglev"]);
   });
-  test("run firefox and webkit as information arms", () => {
+  test("run firefox and webkit as information engines", () => {
     expect.assertions(1);
     expect([ENGINES["firefox"].role, ENGINES["webkit"].role]).toEqual([
       "information",
@@ -196,8 +196,8 @@ describe("pageProblems", () => {
       "threads SCHED_IDLE or at nice > 0: -4/5×98 (firefox)",
     ]);
   });
-  // The arm's processes not found: every scheduling check would pass on nothing
-  test("fails a page whose arm showed no thread", () => {
+  // The engine's processes not found: every scheduling check would pass on nothing
+  test("fails a page whose engine showed no thread", () => {
     expect.assertions(1);
     expect(pageProblems(ENGINES["webkit"], { ...WEBKIT, sched: taskSched([]) })).toEqual([
       NO_THREADS,
@@ -205,15 +205,15 @@ describe("pageProblems", () => {
   });
 });
 
-describe("armNotes", () => {
-  // Its check suite may never reach the gate page (no usable path, a failed launch)
+describe("engineNotes", () => {
+  // Its version check may never reach the gate page (no usable path, a failed launch)
   test("notes on every WebKit check, gated or not, that samples include setup garbage", () => {
     expect.assertions(1);
-    expect(armNotes(ENGINES["webkit"])).toContain(NO_GC_NOTE);
+    expect(engineNotes(ENGINES["webkit"])).toContain(NO_GC_NOTE);
   });
   test("adds no note to a Firefox check", () => {
     expect.assertions(1);
-    expect(armNotes(ENGINES["firefox"])).toEqual([]);
+    expect(engineNotes(ENGINES["firefox"])).toEqual([]);
   });
 });
 
@@ -265,7 +265,7 @@ describe("flagProblems", () => {
       "3 dump(s) show --turbofan, expected --no-turbofan",
     );
   });
-  test("fails when no dump shows an arm flag", () => {
+  test("fails when no dump shows an engine flag", () => {
     expect.assertions(1);
     const { "--max-opt=2": _, ...rest } = MAGLEV_DUMPS;
     expect(flagProblems(ENGINES["chrome-maglev"], rest)).toEqual([
@@ -306,7 +306,7 @@ describe("unknownProblems", () => {
       `the unknown probe ${PROBE_FLAG} was not reported: flag availability unproven`,
     ]);
   });
-  test("names an unknown arm flag", () => {
+  test("names an unknown engine flag", () => {
     expect.assertions(1);
     expect(unknownProblems([PROBE_FLAG, "--max-opt=2"])).toEqual(["unknown flag(s): --max-opt=2"]);
   });
@@ -330,18 +330,18 @@ describe("capsProblems", () => {
 });
 
 describe("traceProblems", () => {
-  test("accepts TurboFan's inlining trace alone on a TurboFan arm", () => {
+  test("accepts TurboFan's inlining trace alone on a TurboFan engine", () => {
     expect.assertions(1);
     expect(traceProblems("turbofan", { turbofan: 2, turbolev: 0, maglev: 2 })).toEqual([]);
   });
-  test("fails Turbolev's trace on a TurboFan arm", () => {
+  test("fails Turbolev's trace on a TurboFan engine", () => {
     expect.assertions(1);
     expect(traceProblems("turbofan", { turbofan: 0, turbolev: 1, maglev: 2 })).toEqual([
       "compiler trace: 0 turbofan inlining line(s) on stage1Work, expected some",
       "compiler trace: 1 turbolev inlining line(s) on stage1Work, expected none",
     ]);
   });
-  test("accepts no optimizing-compiler trace on a Maglev arm", () => {
+  test("accepts no optimizing-compiler trace on a Maglev engine", () => {
     expect.assertions(1);
     expect(traceProblems("maglev", { turbofan: 0, turbolev: 0, maglev: 2 })).toEqual([]);
   });
@@ -421,7 +421,7 @@ describe("gateProblems", () => {
       "gate loop 39 / calls 40.9 ms > 30 (2.5× the version gate's 17.5, capped)",
     ]);
   });
-  test("passes a timed reading within the arm's limit though past 2.5× its version gate's", () => {
+  test("passes a timed reading within the engine's limit though past 2.5× its version gate's", () => {
     expect.assertions(1);
     const checked = { loopMs: 6.8, callsMs: 7.1 };
     expect(gateProblems(ENGINES["chrome-maglev"], { loopMs: 19, callsMs: 7 }, checked)).toEqual([]);
@@ -448,7 +448,7 @@ describe("gateProblems", () => {
 });
 
 /** The Codex task's passing chrome version gate (2026-11-29), its timed browser judged against it. */
-const CODEX_CHROME: Check = {
+const CODEX_CHROME: EngineCheck = {
   label: ENGINES["chrome"].label,
   role: "judged",
   version: "Google Chrome for Testing 159.0.8154.6 headless shell (Playwright 1.65.1)",
@@ -507,7 +507,7 @@ describe("judge", () => {
     expect(judge(ENGINES["chrome-maglev"], raw).problems).toEqual([]);
   });
   // The version gate has no reading to scale by: its own is the timed browser's reference
-  test("fails a version gate past the arm's limit", () => {
+  test("fails a version gate past the engine's limit", () => {
     expect.assertions(1);
     const raw = {
       flags: MAGLEV_DUMPS,
@@ -520,7 +520,7 @@ describe("judge", () => {
       "gate loop 21 / calls 7 ms > 20",
     ]);
   });
-  test("fails a V8 arm whose efficiency mode is unknown", () => {
+  test("fails a V8 engine whose efficiency mode is unknown", () => {
     expect.assertions(1);
     const raw = {
       flags: MAGLEV_DUMPS,
@@ -541,7 +541,7 @@ describe("judge", () => {
 });
 
 /** chrome-maglev's passing Chrome 158 checks (the judge characterization) with `tier`'s times. */
-const maglevRaw = (tier: Tier, active = "maglev"): Raw => ({
+const maglevRaw = (tier: TierProbe, active = "maglev"): CheckData => ({
   flags: MAGLEV_DUMPS,
   unknown: [PROBE_FLAG],
   tier: { ...tier, wrapMs: 35.8, efficiency: false },
@@ -549,13 +549,13 @@ const maglevRaw = (tier: Tier, active = "maglev"): Raw => ({
   trace: { turbofan: 0, turbolev: 0, maglev: 2 },
 });
 
-/** A fake check suite: each run returns the next of `raws`, then the last one, at most 10 runs. */
-const fakeSuite = (...raws: Raw[]): { runs: () => number; run: () => Raw } => {
+/** Fake check data: each run returns the next of `raws`, then the last one, at most 10 runs. */
+const fakeChecks = (...raws: CheckData[]): { runs: () => number; run: () => CheckData } => {
   let runs = 0;
   return {
     runs: () => runs,
     run: () => {
-      if (runs === 10) throw new Error("suite ran 10 times: no re-run bound");
+      if (runs === 10) throw new Error("checks ran 10 times: no re-run bound");
       return raws[Math.min(runs++, raws.length - 1)];
     },
   };
@@ -564,11 +564,11 @@ const fakeSuite = (...raws: Raw[]): { runs: () => number; run: () => Raw } => {
 describe("judgeRuns", () => {
   test("passes a gate-only failure on a passing re-run, with that run's readings", async () => {
     expect.assertions(1);
-    const suite = fakeSuite(
+    const checks = fakeChecks(
       maglevRaw({ loopMs: 21, callsMs: 7 }),
       maglevRaw({ loopMs: 7, callsMs: 7 }),
     );
-    const { raw, problems } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    const { raw, problems } = await judgeRuns(ENGINES["chrome-maglev"], checks.run);
     expect({ tier: raw.tier, problems }).toEqual({
       tier: { loopMs: 7, callsMs: 7, wrapMs: 35.8, efficiency: false },
       problems: [],
@@ -576,25 +576,25 @@ describe("judgeRuns", () => {
   });
   test("notes each failed reading before the passing one", async () => {
     expect.assertions(1);
-    const suite = fakeSuite(
+    const checks = fakeChecks(
       maglevRaw({ loopMs: 21, callsMs: 7 }),
       maglevRaw({ loopMs: 7, callsMs: 22 }),
       maglevRaw({ loopMs: 7, callsMs: 7 }),
     );
-    const { notes } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
+    const { notes } = await judgeRuns(ENGINES["chrome-maglev"], checks.run);
     expect(notes).toEqual([
-      "suite re-run after gate loop 21 / calls 7 ms > 20 (| 0: 35.8)",
-      "suite re-run after gate loop 7 / calls 22 ms > 20 (| 0: 35.8)",
+      "version check re-run after gate loop 21 / calls 7 ms > 20 (| 0: 35.8)",
+      "version check re-run after gate loop 7 / calls 22 ms > 20 (| 0: 35.8)",
     ]);
   });
   test("fails on the first run when a tier check fails with the gate", async () => {
     expect.assertions(1);
-    const suite = fakeSuite(
+    const checks = fakeChecks(
       maglevRaw({ loopMs: 21, callsMs: 7 }, "turbofan"),
       maglevRaw({ loopMs: 7, callsMs: 7 }),
     );
-    const { problems } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
-    expect({ runs: suite.runs(), problems }).toEqual({
+    const { problems } = await judgeRuns(ENGINES["chrome-maglev"], checks.run);
+    expect({ runs: checks.runs(), problems }).toEqual({
       runs: 1,
       problems: [
         "gate loop 21 / calls 7 ms > 20",
@@ -604,18 +604,18 @@ describe("judgeRuns", () => {
   });
   test("fails after two re-runs that all fail on the gate's time", async () => {
     expect.assertions(1);
-    const suite = fakeSuite(maglevRaw({ loopMs: 21, callsMs: 7 }));
-    const { problems } = await judgeRuns(ENGINES["chrome-maglev"], suite.run);
-    expect({ runs: suite.runs(), problems }).toEqual({
+    const checks = fakeChecks(maglevRaw({ loopMs: 21, callsMs: 7 }));
+    const { problems } = await judgeRuns(ENGINES["chrome-maglev"], checks.run);
+    expect({ runs: checks.runs(), problems }).toEqual({
       runs: 3,
       problems: ["gate loop 21 / calls 7 ms > 20"],
     });
   });
   test("runs a passing suite once", async () => {
     expect.assertions(1);
-    const suite = fakeSuite(maglevRaw({ loopMs: 7, callsMs: 7 }));
-    await judgeRuns(ENGINES["chrome-maglev"], suite.run);
-    expect(suite.runs()).toBe(1);
+    const checks = fakeChecks(maglevRaw({ loopMs: 7, callsMs: 7 }));
+    await judgeRuns(ENGINES["chrome-maglev"], checks.run);
+    expect(checks.runs()).toBe(1);
   });
 });
 
@@ -662,8 +662,8 @@ describe("unknownIn", () => {
 const key = (engine: Engine): string => hashOf(engine, "Chromium 158", "/x/chrome");
 
 describe("hashOf", () => {
-  // Regression: an arm relying on config.ts GATE_MS kept its cached pass when GATE_MS changed
-  test("keys a check by the arm's effective gate limit, the default included", () => {
+  // Regression: an engine relying on config.ts GATE_MS kept its cached pass when GATE_MS changed
+  test("keys a check by the engine's effective gate limit, the default included", () => {
     expect.assertions(2);
     expect(key({ ...ENGINES["chrome"], gateMs: GATE_MS })).toBe(key(ENGINES["chrome"]));
     expect(key({ ...ENGINES["chrome"], gateMs: GATE_MS / 2 })).not.toBe(key(ENGINES["chrome"]));

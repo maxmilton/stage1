@@ -278,7 +278,7 @@ describe("Maglev and Turbolev inlining", () => {
     "[compiling method 0x003d <JSFunction sum4 (sfi = 0x26483f737529)> (target TURBOFAN_JS), mode: ConcurrencyMode::kConcurrent]",
     "  cannot inline 0x55f2 {0x26483f7393c9 <SharedFunctionInfo get>}: call frequency (0) < minimum threshold (0.05)",
   ].join("\n");
-  test("reads node 26's lines as Maglev's on a TurboFan arm", () => {
+  test("reads node 26's lines as Maglev's on a TurboFan engine", () => {
     expect.assertions(1);
     expect(
       parseInlining(NODE).map(({ compiler, name, into, inlined }) => [
@@ -468,7 +468,7 @@ describe("naming functions in traces", () => {
 });
 
 describe("passes", () => {
-  test("V8 arms: tier, deopt and ic share the log pass; inline takes two", () => {
+  test("V8 engines: tier, deopt and ic share the log pass; inline takes two", () => {
     expect.assertions(1);
     expect(passesFor("node", ["tier", "deopt", "ic", "inline"])).toEqual({
       passes: ["log", "inline", "inline-maglev"],
@@ -479,7 +479,7 @@ describe("passes", () => {
     expect.assertions(1);
     expect(passesFor("bun", ["tier", "maps", "perf"])).toEqual({
       passes: ["jsc", "jsc-graph", "perf"],
-      problems: ["maps: V8 arms only"],
+      problems: ["maps: V8 engines only"],
     });
   });
   test("chromium: refuses JSC's pieces and perf stat, which needs a host process", () => {
@@ -521,7 +521,7 @@ const buildCases = async (dir: string) => {
     maps: [String(terser.map), bun.map],
     bases: [process.cwd(), dir],
     roots: [dir],
-    kase: "one",
+    caseName: "one",
     cases: ["one", "two"],
   });
   return {

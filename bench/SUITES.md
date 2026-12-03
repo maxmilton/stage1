@@ -18,7 +18,9 @@ directory.
    state of earlier cases. For a DOM workload, select page engines in `defaults.engines`.
 2. Set `defaults.columns` with the baseline first and use `picks` for the cases to show beside the
    geomean. Implement `variants()` to list available adapters. In `load(variant)`, check the adapter
-   and return its metadata and the set of cases it cannot run (`na`). The report shows these as n/a.
+   and return its metadata and the set of cases it cannot run (`na`) as a `LoadedVariant`. Existing
+   external suites that import `Loaded` must use `LoadedVariant` instead. The report shows
+   unsupported cases as n/a.
    File-based suites such as [store](suites/store/variants/README.md) also accept external variants
    through `BENCH_VARIANTS`.
 3. Give the suite a default Stage1 source `root`. Import the library under study through

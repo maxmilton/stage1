@@ -2,7 +2,7 @@
 // column's create/get/set (the suite's picks) beside its geomean, each a pooled-median ratio to the
 // base ± the 95% t half-width of the per-round paired ratios, `*` when real by the decision rule
 // (stats.ts); then the A/A calibration, what `*` can catch at this run's own A/A σ and clean
-// rounds, the real per-case changes, bimodal cells, cases whose two estimates disagree, and the
+// rounds, the real per-case changes, bimodal result cells, cases whose two estimates disagree, and the
 // run's diagnostics (its gate waits and redos among them). Unclean cells (`masked`) are left out of
 // every statistic. `--cases` (and every run's .txt) adds the per-case tables.
 //   bun bench/tool/bench.ts report <run.json> [--base=<column>] [--pick=create:create4,…] [--cases]
@@ -11,17 +11,17 @@
 // oxlint-disable oxclippy/similar-names no-nested-ternary unicorn/no-nested-ternary
 
 import { BENCH_SLICE, BUSY_MAX } from "./config.ts";
-import { type Check, ENGINES, NO_GC_NOTE } from "./engines.ts";
+import { type EngineCheck, ENGINES, NO_GC_NOTE } from "./engines.ts";
 import type { PageFacts } from "./hosts/browsers.ts";
 import { freqChanges } from "./machine.ts";
 import {
   aggregateCases,
-  type Cell,
   type Git,
   inAggregate,
   isHeap,
   type ProcRecord,
   type RedoMode,
+  type ResultCell,
   type RunRecord,
 } from "./record.ts";
 import {
@@ -106,20 +106,20 @@ export const masked = (run: RunRecord): RunRecord => {
     Object.entries(run.results).map(([engine, byCase]) => [
       engine,
       Object.fromEntries(
-        Object.entries(byCase).map(([kase, entry]) => {
-          if (isHeap(run, kase)) return [kase, entry];
+        Object.entries(byCase).map(([caseName, entry]) => {
+          if (isHeap(run, caseName)) return [caseName, entry];
           const columns = Object.fromEntries(
-            Object.entries(entry.columns).map(([column, cell]) => [
+            Object.entries(entry.columns).map(([column, resultCell]) => [
               column,
-              cell && {
-                ...cell,
-                rounds: cell.rounds.map((samples, round) =>
+              resultCell && {
+                ...resultCell,
+                rounds: resultCell.rounds.map((samples, round) =>
                   loud.has(`${engine} ${entry.suite} ${round}`) ? [] : samples,
                 ),
               },
             ]),
           );
-          return [kase, { ...entry, columns }];
+          return [caseName, { ...entry, columns }];
         }),
       ),
     ]),
@@ -185,16 +185,21 @@ export interface Analysis {
   noise: Record<string, EngineNoise>;
 }
 
-const pooled = (cell: Cell): number[] => cell.rounds.flatMap((samples) => samples ?? []);
-const firstSample = (cell: Cell): number =>
-  median(cell.rounds.flatMap((samples) => (samples?.length ? [samples[0]] : [])));
+const pooled = (resultCell: ResultCell): number[] =>
+  resultCell.rounds.flatMap((samples) => samples ?? []);
+const firstSample = (resultCell: ResultCell): number =>
+  median(resultCell.rounds.flatMap((samples) => (samples?.length ? [samples[0]] : [])));
 
 /** A column's own numbers in one case: per-op (ns, or bytes for mem) medians, and modes. */
-const ownStat = (run: RunRecord, kase: string, cell: Cell): CaseStat | undefined => {
-  const samples = pooled(cell);
+const ownStat = (
+  run: RunRecord,
+  caseName: string,
+  resultCell: ResultCell,
+): CaseStat | undefined => {
+  const samples = pooled(resultCell);
   if (samples.length === 0) return undefined;
-  const perOp = isHeap(run, kase) ? samples : samples.map((ms) => (ms * 1e6) / cell.ops);
-  const modes = isHeap(run, kase) ? undefined : bimodal(cell.rounds);
+  const perOp = isHeap(run, caseName) ? samples : samples.map((ms) => (ms * 1e6) / resultCell.ops);
+  const modes = isHeap(run, caseName) ? undefined : bimodal(resultCell.rounds);
   return {
     median: median(perOp),
     mean: mean(perOp),
@@ -212,18 +217,18 @@ const engineStats = (
 ): { stats: EngineSummary; pairs: Map<string, Map<string, Paired>> } => {
   const stats: EngineSummary = {};
   const pairs = new Map<string, Map<string, Paired>>();
-  for (const [kase, { columns }] of Object.entries(run.results[engine] ?? {})) {
+  for (const [caseName, { columns }] of Object.entries(run.results[engine] ?? {})) {
     const byColumn: Record<string, CaseStat | null> = {};
-    stats[kase] = byColumn;
+    stats[caseName] = byColumn;
     for (const column of run.columns) {
       const cell = columns[column];
       if (cell === null) byColumn[column] = null;
-      const own = cell ? ownStat(run, kase, cell) : undefined;
+      const own = cell ? ownStat(run, caseName, cell) : undefined;
       if (own !== undefined) byColumn[column] = own;
     }
     const baseCell = columns[base];
     const baseStat = byColumn[base];
-    if (!baseCell || !baseStat || isHeap(run, kase)) continue;
+    if (!baseCell || !baseStat || isHeap(run, caseName)) continue;
     for (const column of run.columns) {
       const cell = columns[column];
       const stat = byColumn[column];
@@ -235,7 +240,7 @@ const engineStats = (
       const compared = paired(baseCell.rounds, cell.rounds);
       if (compared === undefined) continue;
       if (!pairs.has(column)) pairs.set(column, new Map());
-      pairs.get(column)!.set(kase, compared);
+      pairs.get(column)!.set(caseName, compared);
       Object.assign(stat, {
         ratioMedian: compared.ratio,
         ratioMean: stat.mean / baseStat.mean,
@@ -265,7 +270,7 @@ const geoStat = (
   }: { column: string; base: string; twin: string | undefined; engine: string },
   aaPairs: Map<string, Paired> | undefined,
 ): GeoStat | undefined => {
-  const timed = [...byCase].filter(([kase]) => inAggregate(run, kase));
+  const timed = [...byCase].filter(([caseName]) => inAggregate(run, caseName));
   if (timed.length === 0) return undefined;
   const expected = aggregateCases(run, engine, base, column);
   const controls = twin === undefined ? undefined : (aaPairs ?? new Map<string, Paired>());
@@ -280,7 +285,7 @@ const geoStat = (
       value !== undefined && estimate !== undefined && (estimate >= 1 ? value > 1 : value < 1),
   ).length;
   const firsts = timed
-    .map(([kase]) => stats[kase][column]!.ratioFirst!)
+    .map(([caseName]) => stats[caseName][column]!.ratioFirst!)
     .filter((value) => Number.isFinite(value));
   return {
     ratio: estimate ?? geo.ratio,
@@ -305,12 +310,12 @@ const noiseIn = (
   twin?: string,
 ): EngineNoise => {
   const aa = noiseOf(
-    [...(aaPairs ?? [])].filter(([kase]) => inAggregate(run, kase)).map(([, each]) => each),
+    [...(aaPairs ?? [])].filter(([caseName]) => inAggregate(run, caseName)).map(([, each]) => each),
     twin === undefined ? undefined : aggregateCases(run, engine, base, twin).length,
   );
-  const present = Object.entries(run.results[engine] ?? {}).flatMap(([kase, { columns }]) => {
+  const present = Object.entries(run.results[engine] ?? {}).flatMap(([caseName, { columns }]) => {
     const cell = columns[base];
-    if (isHeap(run, kase) || !cell) return [];
+    if (isHeap(run, caseName) || !cell) return [];
     return [cell.rounds.flatMap((samples, round) => (samples?.length ? [round] : []))];
   });
   const clean = present.map((rounds) => rounds.length);
@@ -340,9 +345,9 @@ export const analyse = (record: RunRecord, baseOption?: string): Analysis => {
     noise[engine] = noiseIn(run, engine, base, aaPairs, aa);
     for (const [column, byCase] of pairs) {
       // Per case against the A/A column's |ratio − 1| for that case (so the twin itself never passes)
-      for (const [kase, compared] of byCase) {
-        const stat = stats[kase][column]!;
-        const aaCompared = aaPairs?.get(kase);
+      for (const [caseName, compared] of byCase) {
+        const stat = stats[caseName][column]!;
+        const aaCompared = aaPairs?.get(caseName);
         stat.band = aaCompared === undefined ? 0 : Math.abs(aaCompared.ratio - 1);
         stat.real =
           (aa === undefined || aaCompared !== undefined) && isReal(compared, stat.band, FLOOR_CASE);
@@ -384,10 +389,10 @@ const disagrees = (stat: CaseStat): boolean =>
   && disagree(stat.ratioMedian, stat.ratioRounds, stat.half);
 
 /**
- * A ratio cell: value, `*` real, `~` bimodal (either side), `!` the two estimates disagree, ±
- * half-width.
+ * A result cell's ratio text: value, `*` real, `~` bimodal (either side), `!` the two estimates
+ * disagree, ± half-width.
  */
-const cellText = (
+const resultCellText = (
   stat: CaseStat | null | undefined,
   baseStat: CaseStat | null | undefined,
 ): string => {
@@ -409,8 +414,10 @@ const picksOf = (run: RunRecord, cases: EngineSummary, option?: string): [string
   if (option !== undefined)
     return option.split(",").map((pair) => pair.split(":") as [string, string]);
   const all =
-    run.picks ?? FALLBACK_PICKS.find((family) => family.some(([, kase]) => kase in cases)) ?? [];
-  return all.filter(([, kase]) => kase in cases);
+    run.picks
+    ?? FALLBACK_PICKS.find((family) => family.some(([, caseName]) => caseName in cases))
+    ?? [];
+  return all.filter(([, caseName]) => caseName in cases);
 };
 
 const gitText = (label: string, { dir, sha, dirty, diff }: Git): string =>
@@ -505,8 +512,8 @@ const cellsOf = (procs: readonly ProcRecord[]): string[] => [
 const timedCells = (run: RunRecord): Map<string, Map<number, boolean>> => {
   const timed = new Set(
     Object.entries(run.results).flatMap(([engine, byCase]) =>
-      Object.entries(byCase).flatMap(([kase, { suite }]) =>
-        isHeap(run, kase) ? [] : [`${engine} ${suite}`],
+      Object.entries(byCase).flatMap(([caseName, { suite: group }]) =>
+        isHeap(run, caseName) ? [] : [`${engine} ${group}`],
       ),
     ),
   );
@@ -691,7 +698,7 @@ export const noiseLines = (run: RunRecord): string[] => [
 
 /**
  * The unclean cells (none without per-process load readings), in all and per engine, and the clean
- * rounds per (engine, group) cell against the run's target, or its rounds when the budget cut it
+ * rounds per engine/group pair against the run's target, or its rounds when the budget cut it
  * (timed runs).
  */
 const uncleanLines = (run: RunRecord): string[] => {
@@ -727,7 +734,7 @@ const uncleanLines = (run: RunRecord): string[] => {
       ? short.join(", ")
       : `${short.slice(0, LIST_MAX).join(", ")}, … +${short.length - LIST_MAX}`;
   out.push(
-    `clean rounds per (engine, group) cell, target ${target}${target < run.roundsPlanned ? ` (the rounds run, of ${run.roundsPlanned})` : ""}: min ${Math.min(...cleanRounds)}, median ${median(cleanRounds)}, of ${run.rounds} run; ${short.length === 0 ? "none short" : `short (${short.length}): ${shortText}`}`,
+    `clean rounds per engine/group pair, target ${target}${target < run.roundsPlanned ? ` (the rounds run, of ${run.roundsPlanned})` : ""}: min ${Math.min(...cleanRounds)}, median ${median(cleanRounds)}, of ${run.rounds} run; ${short.length === 0 ? "none short" : `short (${short.length}): ${shortText}`}`,
   );
   return out;
 };
@@ -769,14 +776,14 @@ export const loadLines = (run: RunRecord): string[] => {
  * An engine's role (judged or information) as its record's check states it (the registry can change
  * after a run); records older than roles carry none: the registry's, when it knows the engine.
  */
-const roleOf = (engine: string, check: Check | undefined): Check["role"] | undefined =>
+const roleOf = (engine: string, check: EngineCheck | undefined): EngineCheck["role"] | undefined =>
   check?.role ?? ENGINES[engine]?.role;
-const roleText = (engine: string, check: Check | undefined): string => {
+const roleText = (engine: string, check: EngineCheck | undefined): string => {
   const role = roleOf(engine, check);
   return role === undefined ? "" : ` [${role}]`;
 };
 /** An engine's label and role as its record states them. */
-const armText = (run: RunRecord, engine: string): string => {
+const engineText = (run: RunRecord, engine: string): string => {
   const check = run.checks?.[engine];
   return `${check?.label ?? ENGINES[engine]?.label ?? engine}${roleText(engine, check)}`;
 };
@@ -785,20 +792,20 @@ const armText = (run: RunRecord, engine: string): string => {
 export const pageText = (page: PageFacts): string =>
   `path ${page.path}, ${page.isolated ? "isolated" : "NOT isolated"}, step ${page.quantumUs} µs, sink ${page.sinkMs} ms, gc ${page.gcHow}${page.gc === undefined ? "" : ` (major +${page.gc.majors}, ${page.gc.ms} ms per call, ${page.gc.missed} missed)`}, heap ${page.heapHow}${page.heap ? " (rough)" : ""}`;
 
-/** Where a Firefox or WebKit arm ran: the host executable or the image. */
-const browserText = ({ browser }: Check): string =>
+/** Where a Firefox or WebKit engine ran: the host executable or the image. */
+const browserText = ({ browser }: EngineCheck): string =>
   browser?.path === undefined
     ? ""
     : `; ${browser.path} ${browser.path === "host" ? browser.exe : `${browser.image}@${browser.exe}`}`;
 
 /** The version gate's summary: cache, tier cap, compiler trace, gate, `| 0` witness, page facts. */
-const suiteText = ({ suite, browser }: Check): string => {
-  if (suite === undefined) return "";
+const versionCheckText = ({ suite: versionCheck, browser }: EngineCheck): string => {
+  if (versionCheck === undefined) return "";
   if (browser !== undefined && browser.path === undefined)
     return "; version gate not run (no path)";
-  const { tier, caps, trace, page } = suite;
+  const { tier, caps, trace, page } = versionCheck;
   const parts = [
-    `version gate ${suite.cached ? "cached" : "ran"} ${suite.date.slice(0, 16)} (${suite.file?.split("/").at(-1) ?? "?"})`,
+    `version gate ${versionCheck.cached ? "cached" : "ran"} ${versionCheck.date.slice(0, 16)} (${versionCheck.file?.split("/").at(-1) ?? "?"})`,
     ...(caps === undefined ? [] : [`cap ${caps.active ?? "?"} (status ${caps.status ?? "-"})`]),
     ...(trace === undefined
       ? []
@@ -814,7 +821,7 @@ const suiteText = ({ suite, browser }: Check): string => {
 };
 
 /** One line per engine check: role, version, version gate, timed gate, flags, problems, notes. */
-export const checkLine = (engine: string, check: Check): string => {
+export const checkLine = (engine: string, check: EngineCheck): string => {
   const flags = Object.entries(check.flags).map(([line, times]) =>
     times > 1 ? `${line}×${times}` : line,
   );
@@ -832,17 +839,17 @@ export const checkLine = (engine: string, check: Check): string => {
   const notes = (check.notes ?? []).length > 0 ? `; notes: ${check.notes.join("; ")}` : "";
   const unsupported = check.suite !== undefined && !check.suite.pass;
   const status = check.pass ? "ok" : unsupported ? "UNSUPPORTED" : "FAILED";
-  return `${engine} ${status}${roleText(engine, check)}: ${check.version}${browserText(check)}${suiteText(check)}${tierText}${gateText}; flags ${flags.join(" ") || "-"}${problems}${notes}`;
+  return `${engine} ${status}${roleText(engine, check)}: ${check.version}${browserText(check)}${versionCheckText(check)}${tierText}${gateText}; flags ${flags.join(" ") || "-"}${problems}${notes}`;
 };
 
-/** Which of the run's arms judge and which are information. */
+/** Which of the run's engines judge and which are information. */
 const armsLine = (run: RunRecord): string[] => {
   const role = (engine: string): string | undefined => roleOf(engine, run.checks?.[engine]);
   const known = run.engines.filter((engine) => role(engine) !== undefined);
   if (known.length === 0) return [];
   const by = (wanted: string): string =>
     known.filter((engine) => role(engine) === wanted).join(", ") || "-";
-  return [`arms: judged ${by("judged")}; information ${by("information")}`];
+  return [`engines: judged ${by("judged")}; information ${by("information")}`];
 };
 
 /**
@@ -935,7 +942,7 @@ const shortestSample = (
     : `${fastest} ${shortest.toPrecision(3)}${tick === undefined ? " (timer step unknown)" : limited ? " (timer step ≥ target change)" : ""}`;
 };
 
-const timerStep = (check?: Check): number | undefined =>
+const timerStep = (check?: EngineCheck): number | undefined =>
   check?.timed?.quantumUs
   ?? check?.gate?.quantumUs
   ?? check?.suite?.page?.quantumUs
@@ -946,15 +953,15 @@ const caseTable = (run: RunRecord, engine: string, { base, summary }: Analysis):
   const tick = timerStep(run.checks?.[engine]);
   const others = run.columns.filter((column) => column !== base);
   const rows: string[][] = [];
-  for (const [kase, stats] of Object.entries(summary[engine])) {
+  for (const [caseName, stats] of Object.entries(summary[engine])) {
     const baseStat = stats[base];
-    const ops = run.results[engine][kase].columns[base]?.ops;
-    const mem = isHeap(run, kase);
+    const ops = run.results[engine][caseName].columns[base]?.ops;
+    const mem = isHeap(run, caseName);
     const cells = others.map((column) =>
-      mem ? bytesText(stats[column]) : cellText(stats[column], baseStat),
+      mem ? bytesText(stats[column]) : resultCellText(stats[column], baseStat),
     );
     rows.push([
-      kase,
+      caseName,
       mem || ops === undefined ? "-" : count(ops),
       baseStat === null
         ? "n/a"
@@ -990,7 +997,7 @@ const wallLine = (run: RunRecord, engine: string): string => {
   return `wall s/round${run.estimates === undefined ? "" : " (smoke; full-size estimate, an upper bound)"}: ${cells.join(", ")}`;
 };
 
-/** A Firefox or WebKit arm's page facts: how its samples and mem rows differ from the others'. */
+/** A Firefox or WebKit engine's page facts: how its samples and mem rows differ from the others'. */
 const pageLines = (page: PageFacts | undefined): string[] => [
   ...(page?.gcHow === "none" ? [NO_GC_NOTE] : []),
   ...((page?.heap ?? false) ? [`mem rows: ${page?.heapHow}, a rough heap reading`] : []),
@@ -1050,7 +1057,7 @@ export const noStarText = (noise?: EngineNoise): string | undefined => {
 };
 
 /**
- * An engine section's resolving-power line: timed runs, judged arms (not older engine names);
+ * An engine section's resolving-power line: timed runs, judged engines (not older engine names);
  * `twin`: the record has an A/A column.
  */
 const resolvingOf = (
@@ -1064,23 +1071,23 @@ const resolvingOf = (
     : [resolvingLine(noise, twin)];
 
 /**
- * An engine's per-case lists: the real cases, the bimodal cells, and the cases whose pooled-median
- * and per-round estimates disagree (all, or the first LIST_MAX without `--cases`).
+ * An engine's per-case lists: the real cases, the bimodal result cells, and the cases whose
+ * pooled-median and per-round estimates disagree (all, or the first LIST_MAX without `--cases`).
  */
 const caseLines = (stats: EngineSummary, all: boolean): string[] => {
   const real: string[] = [];
   const modes: string[] = [];
   const apart: string[] = [];
-  for (const [kase, byColumn] of Object.entries(stats)) {
+  for (const [caseName, byColumn] of Object.entries(stats)) {
     for (const [column, stat] of Object.entries(byColumn)) {
-      if (stat?.bimodal !== undefined) modes.push(`${column} ${kase} ${stat.bimodal}`);
+      if (stat?.bimodal !== undefined) modes.push(`${column} ${caseName} ${stat.bimodal}`);
       if (stat && disagrees(stat))
         apart.push(
-          `${column} ${kase} ${ratioText(stat.ratioMedian!)} vs per round ${ratioText(stat.ratioRounds!)}${pm(stat.half)}`,
+          `${column} ${caseName} ${ratioText(stat.ratioMedian!)} vs per round ${ratioText(stat.ratioRounds!)}${pm(stat.half)}`,
         );
       if (stat?.real)
         real.push(
-          `${column} ${kase} ${ratioText(stat.ratioMedian!)} pooled; paired ${ratioText(stat.ratioRounds!)}${pm(stat.half)} (${stat.side}/${stat.pairedRounds})`,
+          `${column} ${caseName} ${ratioText(stat.ratioMedian!)} pooled; paired ${ratioText(stat.ratioRounds!)}${pm(stat.half)} (${stat.side}/${stat.pairedRounds})`,
         );
     }
   }
@@ -1097,7 +1104,7 @@ const caseLines = (stats: EngineSummary, all: boolean): string[] => {
   ];
 };
 
-/** One engine's section: picks + geomean per column, A/A, real cases, bimodal cells. */
+/** One engine's section: picks + geomean per column, A/A, real cases, bimodal result cells. */
 const engineSection = (
   run: RunRecord,
   engine: string,
@@ -1113,12 +1120,12 @@ const engineSection = (
   const rounds = coverage.length > 0 ? Math.min(...coverage) : 0;
   const out = [
     "",
-    `## ${armText(run, engine)}: ratios to ${base}${aa === undefined ? " (no A/A column: bands 0)" : `, A/A ${aa}`}, ${rounds} paired round${rounds === 1 ? "" : "s"} in the geomean (${rounds < MIN_ROUNDS ? `no K below ${MIN_ROUNDS}` : `K = ${kOf(rounds)}`}; a case's own with unclean cells)`,
+    `## ${engineText(run, engine)}: ratios to ${base}${aa === undefined ? " (no A/A column: bands 0)" : `, A/A ${aa}`}, ${rounds} paired round${rounds === 1 ? "" : "s"} in the geomean (${rounds < MIN_ROUNDS ? `no K below ${MIN_ROUNDS}` : `K = ${kOf(rounds)}`}; a case's own with unclean cells)`,
   ];
   const rows = run.columns.map((column) => {
     if (column === base) {
-      const times = picks.map(([, kase]) => {
-        const stat = stats[kase]?.[column];
+      const times = picks.map(([, caseName]) => {
+        const stat = stats[caseName]?.[column];
         return stat === null
           ? "n/a"
           : stat === undefined
@@ -1130,7 +1137,9 @@ const engineSection = (
     const own = geo[column];
     return [
       column,
-      ...picks.map(([, kase]) => cellText(stats[kase]?.[column], stats[kase]?.[base])),
+      ...picks.map(([, caseName]) =>
+        resultCellText(stats[caseName]?.[column], stats[caseName]?.[base]),
+      ),
       own === undefined
         ? "-"
         : `${own.rounds ? ratioText(own.ratio) : "-"}${own.real ? "*" : ""}${pm(own.half)} (${own.rounds} complete, ${own.cases} cases; pooled ${ratioText(own.pooled ?? own.ratio)})`,
@@ -1150,7 +1159,7 @@ const engineSection = (
     aa === undefined
       ? []
       : Object.entries(stats)
-          .filter(([kase]) => inAggregate(run, kase))
+          .filter(([caseName]) => inAggregate(run, caseName))
           .map(([, byColumn]) => byColumn[aa])
           .filter((stat) => stat?.ratioMedian !== undefined);
   if (aaStats.length > 0) {

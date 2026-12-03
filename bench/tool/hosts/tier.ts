@@ -1,4 +1,4 @@
-// The check suite's scripts, as script text: checks.ts evaluates them in bun (-e), node (-e) and
+// The version check's scripts, as script text: checks.ts evaluates them in bun (-e), node (-e) and
 // pages (page.evaluate), where each defines one global function.
 //
 // TIER_JS `tier()`: the Smi-safe gate. 1e7 adds (`& 0xfffff`: no intermediate leaves V8's 31-bit
@@ -17,7 +17,7 @@
 // The trace launch runs it too: `stage1Leaf` inlined into `stage1Work` is what the compiler traces
 // must name.
 //
-// SINK_JS `sink()` (Firefox and WebKit arms' gate pages only, so Chromium's checks cost the
+// SINK_JS `sink()` (Firefox and WebKit engines' gate pages only, so Chromium's checks cost the
 // same): 1e7 iterations each building a two-field object literal that only feeds an `& 0xfffff`
 // sum, best of 8, ms. JSC's FTL removes the allocation (escape analysis), lower tiers cannot:
 // WebKit 2388 runs it ~6.3 ms, with FTL off ~31 (its Smi-safe loop still ~4.3: the gate alone

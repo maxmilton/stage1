@@ -7,7 +7,7 @@
 // as that harness's bundles were.
 
 import { TREE } from "../../tool/config.ts";
-import type { Loaded, Suite } from "../../tool/suite.ts";
+import type { LoadedVariant, Suite } from "../../tool/suite.ts";
 import { GROUPS } from "./groups.ts";
 import { sizeEntries, sizeSanity } from "./size.ts";
 import {
@@ -25,7 +25,7 @@ const FORM_EXPORTS = ["readB", "writeA", "writeB", "writeC", "writeD"];
 /** The entry source ported from the earlier store harness. */
 const entry = (
   variant: string,
-  { meta }: Loaded,
+  { meta }: LoadedVariant,
   group: string,
   cases: string,
   na: string[],

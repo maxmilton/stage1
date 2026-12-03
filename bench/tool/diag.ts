@@ -1,7 +1,7 @@
 // `bench.ts diag`: why a case runs as it does, in passes of its own, never inside timed
 // samples. It bundles the case's group exactly as `run` does (entry, prelude, Bun, second pass;
 // checked byte for byte against run's build) plus source maps, then runs the bundle once per pass
-// the asked-for pieces need, each in a fresh host process or page of the arm (its flags, the hosts'
+// the asked-for pieces need, each in a fresh host process or page of the engine (its flags, the hosts'
 // fixed environment and cwd), and maps every bundle position back to a source line:
 //   log        V8: tier, deopt, ic   --log-code --log-deopt [--log-ic]: code objects per tier (OSR
 //              marked) and what each optimized one inlined, deopts with kind, reason and position,
@@ -79,7 +79,14 @@ import {
   type V8Log,
   type Where,
 } from "./diagparse.ts";
-import { type Check, type Engine, ENGINES, type Family, HOST_BUN, HOST_NODE } from "./engines.ts";
+import {
+  type Engine,
+  type EngineCheck,
+  ENGINES,
+  type Family,
+  HOST_BUN,
+  HOST_NODE,
+} from "./engines.ts";
 import { git } from "./env.ts";
 import { launchChrome, open, PAGE_HEAD, PAGE_URL } from "./hosts/chromium.ts";
 import type { BenchGlobals, Row } from "./hosts/globals.ts";
@@ -98,7 +105,7 @@ export const WHATS = [
   "perf",
 ] as const;
 export type What = (typeof WHATS)[number];
-export type Pass =
+export type DiagPass =
   | "log"
   | "inline"
   | "inline-maglev"
@@ -111,10 +118,10 @@ export type Pass =
 
 /** The families diag reads (Firefox and WebKit: not in the tool yet). */
 export type DiagFamily = Exclude<Family, "firefox" | "webkit">;
-/** Why diag cannot run on an arm of `family`, if it cannot. */
+/** Why diag cannot run on an engine of `family`, if it cannot. */
 export const diagUnsupported = (family: Family): string | undefined =>
   family === "firefox" || family === "webkit"
-    ? `diag: bun, node and chromium arms only (no ${family} logs or traces in the tool yet)`
+    ? `diag: bun, node and chromium engines only (no ${family} logs or traces in the tool yet)`
     : undefined;
 
 /** What diag shows when --what is not given. */
@@ -125,13 +132,13 @@ export const DEFAULT_WHAT: Readonly<Record<DiagFamily, What[]>> = {
 };
 
 /** The passes one piece needs on an engine family, or why the family cannot give it. */
-const piecePasses = (family: DiagFamily, piece: What): Pass[] | string => {
+const piecePasses = (family: DiagFamily, piece: What): DiagPass[] | string => {
   if (piece === "profile") return ["profile"];
   if (piece === "perf") return family === "chromium" ? "perf: bun and node hosts only" : ["perf"];
   // JSC's reports answer tier (compiles), deopt (OSR exits), inline and ic (megamorphic nodes)
   if (family === "bun")
     return piece === "maps" || piece === "optcode"
-      ? `${piece}: V8 arms only`
+      ? `${piece}: V8 engines only`
       : ["jsc", "jsc-graph"];
   if (piece === "jsc") return "jsc: bun only";
   if (piece === "inline") return ["inline", "inline-maglev"];
@@ -142,8 +149,8 @@ const piecePasses = (family: DiagFamily, piece: What): Pass[] | string => {
 export const passesFor = (
   family: DiagFamily,
   what: readonly What[],
-): { passes: Pass[]; problems: string[] } => {
-  const passes = new Set<Pass>();
+): { passes: DiagPass[]; problems: string[] } => {
+  const passes = new Set<DiagPass>();
   const problems: string[] = [];
   for (const piece of what) {
     const needs = piecePasses(family, piece);
@@ -156,7 +163,7 @@ export const passesFor = (
 export interface DiagOptions {
   suite: Suite;
   column: string;
-  kase: string;
+  caseName: string;
   engine: string;
   what: What[];
   /** run's --cases: which of the group's cases the bundle runs. */
@@ -287,7 +294,7 @@ const startProfiler = async (page: Page): Promise<CDPSession> => {
   return cdp;
 };
 
-/** One page of a fresh browser of the arm; `profile` records it with the Profiler domain. */
+/** One page of a fresh browser of the engine; `profile` records it with the Profiler domain. */
 const runPage = async (
   engine: Engine,
   flags: string[],
@@ -357,8 +364,8 @@ const cpuProfile = (dir: string): CpuProfile | undefined => {
 };
 
 /** The case's median ns per op in a pass's rows. */
-const nsPerOp = (rows: Row[], kase: string): number | undefined => {
-  const row = rows.find(([name]) => name === kase);
+const nsPerOp = (rows: Row[], caseName: string): number | undefined => {
+  const row = rows.find(([name]) => name === caseName);
   const samples = row?.[2]?.toSorted((left, right) => left - right);
   if (row === undefined || samples === undefined || samples.length === 0) return undefined;
   return Math.round((samples[Math.floor(samples.length / 2)] / row[1]) * 1e8) / 100;
@@ -716,7 +723,7 @@ interface Prepared {
   /** Bundles another entry the same way (maps), checked against run's build too. */
   build: (stem: string, source: string) => Promise<string>;
   group: string;
-  check: Check;
+  check: EngineCheck;
   where: At;
   span?: { file: string; from: number; to: number };
   url: string;
@@ -724,13 +731,13 @@ interface Prepared {
 }
 
 const prepare = async (options: DiagOptions, dir: string): Promise<Prepared | string> => {
-  const { suite, column, kase } = options;
-  const group = Object.keys(suite.groups).find((name) => suite.groups[name].includes(kase));
-  if (group === undefined) return `No case ${kase} in suite ${suite.name}`;
+  const { suite, column, caseName } = options;
+  const group = Object.keys(suite.groups).find((name) => suite.groups[name].includes(caseName));
+  if (group === undefined) return `No case ${caseName} in suite ${suite.name}`;
   const filter = new RegExp(options.cases, "u");
-  if (!filter.test(kase)) return `--cases=${options.cases} leaves out ${kase}`;
+  if (!filter.test(caseName)) return `--cases=${options.cases} leaves out ${caseName}`;
   const loaded = await suite.load(options.variant);
-  if (loaded.na.has(kase)) return `${column} cannot run ${kase}`;
+  if (loaded.na.has(caseName)) return `${column} cannot run ${caseName}`;
   const check = await verify(options.engine);
   if (!check.pass) return `${options.engine}: ${check.problems.join("; ")}`;
   const mapsOf: Record<string, string[]> = {};
@@ -758,7 +765,7 @@ const prepare = async (options: DiagOptions, dir: string): Promise<Prepared | st
     maps: mapsOf["case"],
     bases: [process.cwd(), dir],
     roots: [options.root, TREE],
-    kase,
+    caseName,
     cases: suite.groups[group],
   });
   return {
@@ -797,7 +804,7 @@ interface Context {
 /** One pass in a fresh process or page; its outputs stay in <dir>/<pass>/. */
 const runPass = async (
   { options, prepared, dir, info }: Context,
-  pass: Pass,
+  pass: DiagPass,
   flags: string[],
   env: Record<string, string> = {},
   bundle = prepared.js,
@@ -828,7 +835,7 @@ const runPass = async (
     await Bun.write(`${passDir}/stdout.txt`, result.stdout);
     await Bun.write(`${passDir}/stderr.txt`, result.stderr);
   }
-  const ns = nsPerOp(result.rows, options.kase);
+  const ns = nsPerOp(result.rows, options.caseName);
   info[pass] = {
     seconds: Math.round((performance.now() - started) / 100) / 10,
     flags: resolved,
@@ -839,13 +846,13 @@ const runPass = async (
   };
   const error = result.error === undefined ? "" : `; error: ${result.error.slice(0, 300)}`;
   console.error(
-    `${pass}: ${info[pass].seconds} s${ns === undefined ? "" : `, ${options.kase} ${ns} ns/op`}${error}`,
+    `${pass}: ${info[pass].seconds} s${ns === undefined ? "" : `, ${options.caseName} ${ns} ns/op`}${error}`,
   );
   return result;
 };
 
 type Run = (
-  pass: Pass,
+  pass: DiagPass,
   flags: string[],
   env?: Record<string, string>,
   bundle?: string,
@@ -894,7 +901,7 @@ const inlinePieces = async (
   const engine = ENGINES[options.engine];
   const top: Compiler = engine.tier === "turbolev" ? "turbolev" : "turbofan";
   const resolved: Resolved[] = [];
-  const passes: [Pass, string[]][] = [
+  const passes: [DiagPass, string[]][] = [
     // Chrome 158: the tree names the function each [TLV] compile inlined into
     [
       "inline",
@@ -1020,30 +1027,31 @@ const perfPieces = async ({ dir }: Context, run: Run, out: Out): Promise<void> =
   out.json["perf"] = parsePerf(csv);
 };
 
-const PIECES: Readonly<Record<Exclude<Pass, "jsc-graph" | "inline-maglev">, typeof jscPieces>> = {
-  log: logPieces,
-  inline: inlinePieces,
-  optcode: optcodePieces,
-  maps: mapsPieces,
-  jsc: jscPieces,
-  profile: profilePieces,
-  perf: perfPieces,
-};
+const PIECES: Readonly<Record<Exclude<DiagPass, "jsc-graph" | "inline-maglev">, typeof jscPieces>> =
+  {
+    log: logPieces,
+    inline: inlinePieces,
+    optcode: optcodePieces,
+    maps: mapsPieces,
+    jsc: jscPieces,
+    profile: profilePieces,
+    perf: perfPieces,
+  };
 
 const header = ({ options, prepared, info, sourceTree }: Context, problems: string[]): string[] => {
-  const { suite, column, kase } = options;
+  const { suite, column, caseName } = options;
   const { js, span, group, check } = prepared;
   const prelude = options.prelude && suite.prelude !== undefined;
   const passes = Object.entries(info).map(
     ([pass, { seconds, nsPerOp: ns, crashes, error }]) =>
-      `${pass} ${seconds} s${ns === undefined ? "" : ` (${kase} ${ns} ns/op)`}${crashes === undefined ? "" : ` (the host crashed ${crashes}×: run again)`}${error === undefined ? "" : " ERROR"}`,
+      `${pass} ${seconds} s${ns === undefined ? "" : ` (${caseName} ${ns} ns/op)`}${crashes === undefined ? "" : ` (the host crashed ${crashes}×: run again)`}${error === undefined ? "" : " ERROR"}`,
   );
   return [
-    `diag ${suite.name} ${column} ${kase} on ${options.engine} [${ENGINES[options.engine].role}]: ${check.version}`,
+    `diag ${suite.name} ${column} ${caseName} on ${options.engine} [${ENGINES[options.engine].role}]: ${check.version}`,
     `variant ${options.variant} from ${options.root} (${sourceTree.sha ?? "unknown commit"})`,
     `bundle ${column}/${group} (--cases=${options.cases}, prelude ${prelude ? "on" : "off"}, ${options.minify}): ${js.length} B, sha ${sha(js)}, the same as run's build`,
     span === undefined
-      ? `case code: not found (no line names "${kase}" in quotes): nothing marked "case"`
+      ? `case code: not found (no line names "${caseName}" in quotes): nothing marked "case"`
       : `case code ("case" below): ${span.file} lines ${span.from}–${span.to}; other cases' code left out`,
     `passes: ${passes.join(", ")}`,
     ...problems.map((problem) => `not available here: ${problem}`),
@@ -1102,7 +1110,7 @@ export const diag = async (options: DiagOptions): Promise<number> => {
         column: options.column,
         variant: options.variant,
         root: context.sourceTree,
-        case: options.kase,
+        case: options.caseName,
         engine: options.engine,
         version: check.version,
         what: options.what,

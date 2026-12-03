@@ -34,7 +34,10 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
   `k` (ref keys), `d` (legacy walk distances), and `p` (encoded ref walk).
 - Use suite for the comparison definition and group for an ordered set of cases. Benchmark group
   exports use `<group>Group` and share `CaseFilter`. Distinguish a variant from a column that runs
-  it. Preserve suite, group, case and variant identifiers, record keys and measured workloads.
+  it. Use engine, not arm, for a runtime configuration. Distinguish a cell (one engine and group
+  within a round) from a result cell (one engine, case and column across rounds); a pass is one
+  attempt to run a cell. Use `caseName` for case identifiers. Preserve suite, group, case and variant
+  identifiers, record keys and measured workloads.
 
 ## Types
 

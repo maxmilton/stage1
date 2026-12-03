@@ -1,10 +1,10 @@
-// Firefox and WebKit (Playwright) for the browser arms (engines.ts): where each runs, how it
+// Firefox and WebKit (Playwright) for the browser engines (engines.ts): where each runs, how it
 // starts, and the pages a bundle runs in.
 // - Target: the revision and browserVersion the client's playwright-core pins (browsers.json; the
 //   reported version is only a cross-check: older WebKit builds report the same 27.2).
 // - Selection (`choosePath`): Playwright's host build at that revision when it starts and reports
 //   that version; else a local Playwright image whose version label is the client's (config.ts
-//   IMAGE_FLAVOR first), run by its full Id and never pulled; else the arm is unsupported, with
+//   IMAGE_FLAVOR first), run by its full Id and never pulled; else the engine is unsupported, with
 //   both reasons. config.ts BROWSER_PATH (BENCH_BROWSER_PATH=host|container) forces one path.
 // - Host: launchServer + connect, so the browser's pid is known; Firefox through a renamed symlink
 //   (lock.ts `link`), which ananicy-cpp's "firefox" rule does not name.
@@ -39,14 +39,14 @@ import {
   PLAYWRIGHT_IMAGE,
   TOOL,
 } from "../config.ts";
-import type { Tier } from "../engines.ts";
+import type { TierProbe } from "../engines.ts";
 import {
   bins,
   link,
   ownerAlive,
   ownerTag,
   pidWhere,
-  resetArm,
+  resetEngineSched,
   type TaskSched,
   treeSched,
 } from "../lock.ts";
@@ -145,7 +145,7 @@ export interface Choice {
 const OVERRIDES = new Set(["auto", "host", "container"]);
 
 /**
- * The path an arm runs on: the host build when `override` allows it and it starts reporting the
+ * The path an engine runs on: the host build when `override` allows it and it starts reporting the
  * target version, then the image (`tryImage` runs only when the host is skipped), else none.
  */
 export const choosePath = async (
@@ -173,7 +173,10 @@ export const choosePath = async (
   return { path: "container", ...image, skipped };
 };
 
-/** Where an arm runs, and the client and target it was chosen for (engines.ts Check.browser). */
+/**
+ * Where an engine runs, and the client and target it was chosen for (engines.ts
+ * EngineCheck.browser).
+ */
 export interface Selection extends Choice {
   revision: string;
   target: string;
@@ -182,7 +185,7 @@ export interface Selection extends Choice {
   core: string;
 }
 
-/** launchServer options of an arm: Firefox's prefs, the start timeout. */
+/** launchServer options of an engine: Firefox's prefs, the start timeout. */
 const serverOptions = (
   prefs: Readonly<Record<string, boolean | number | string>> | undefined,
 ): { timeout: number; firefoxUserPrefs?: Record<string, boolean | number | string> } => ({
@@ -192,9 +195,9 @@ const serverOptions = (
 
 export interface Launched {
   browser: Browser;
-  /** How it started (Check.launch): the executable and options, or the podman argv. */
+  /** How it started (EngineCheck.launch): the executable and options, or the podman argv. */
   launch: string;
-  /** The arm's process roots: the browser (host), or its server inside the container. */
+  /** The engine's process roots: the browser (host), or its server inside the container. */
   roots: number[];
   container: boolean;
   /**
@@ -290,7 +293,7 @@ export interface ContainerSpec {
 }
 
 /**
- * The podman command of a container arm: the image by its full Id (a tag can move between the
+ * The podman command of a container engine: the image by its full Id (a tag can move between the
  * selection and the run). Not --memory or --cpus: they conflict with --cgroups=disabled, and the
  * run's scope limits the container already.
  */
@@ -397,7 +400,7 @@ const launchContainer = async (
   const root = pidWhere(
     (command) => command.startsWith(`/tmp/bench-pw ${SERVER_IN} `) && command.endsWith(` ${token}`),
   );
-  // Without it no thread of the arm is read: its scheduling checks would pass on nothing
+  // Without it no thread of the engine is read: its scheduling checks would pass on nothing
   if (root === undefined) {
     await closeWithin(browser.close());
     return fail(`no process runs /tmp/bench-pw ${SERVER_IN} … ${token}`);
@@ -423,8 +426,8 @@ const launchContainer = async (
   };
 };
 
-/** The arm's browser on its selected path; a container's start resets its tasks' scheduling. */
-export const launchArm = async (
+/** The engine's browser on its selected path; a container's start resets its tasks' scheduling. */
+export const launchBrowserEngine = async (
   name: BrowserName,
   selection: Selection,
   prefs: Readonly<Record<string, boolean | number | string>> | undefined,
@@ -433,7 +436,7 @@ export const launchArm = async (
     return launchHost(name, selection.exe, prefs);
   if (selection.path !== "container") throw new Error(`${name}: no path selected`);
   const launched = await launchContainer(name, selection, prefs);
-  resetArm(launched.roots);
+  resetEngineSched(launched.roots);
   return launched;
 };
 
@@ -474,7 +477,7 @@ const podmanSync = (argv: string[]): { stdout: string; error?: string } => {
 
 const tryImage = (client: string): Attempt => {
   // conmon, rootless podman's processes and the container's own were never checked in the tree
-  if (BY_TREE) return { reason: "BENCH_ACCOUNTING=tree runs no container arm" };
+  if (BY_TREE) return { reason: "BENCH_ACCOUNTING=tree runs no container engine" };
   const { podman } = bins();
   if (podman === undefined) return { reason: "podman not on PATH" };
   const listed = podmanSync([podman, "--cgroup-manager=cgroupfs", "images", "--format", "json"]);
@@ -498,7 +501,7 @@ const tryImage = (client: string): Attempt => {
     : { exe: chosen.id, image: chosen.tag };
 };
 
-/** An arm's path, chosen now (the host attempt launches the browser once: about 0.4 s). */
+/** An engine's path, chosen now (the host attempt launches the browser once: about 0.4 s). */
 export const selectPath = async (
   name: BrowserName,
   prefs: Readonly<Record<string, boolean | number | string>> | undefined,
@@ -694,7 +697,7 @@ export const openServed = async (browser: Browser, head: string, js: string): Pr
   return page;
 };
 
-/** What a Firefox or WebKit arm's gate page and its browser showed (engines.ts pageProblems). */
+/** What a Firefox or WebKit engine's gate page and its browser showed (engines.ts pageProblems). */
 export interface PageFacts {
   path: "host" | "container";
   /** browser.version() and the version the client's Playwright pins. */
@@ -704,7 +707,7 @@ export interface PageFacts {
   isolated: boolean;
   /** The smallest performance.now() step over a 30-ms spin, µs. */
   quantumUs: number;
-  tier: Tier;
+  tier: TierProbe;
   /** SINK_JS, ms (judged on WebKit: FTL's escape analysis tells it apart). */
   sinkMs: number;
   /** The page's gc(): "testutils+xhr" (Firefox) or "none" (WebKit). */
@@ -716,7 +719,7 @@ export interface PageFacts {
   /** benchHeap(): "gcBytes + mallocBytes" (Firefox) or "n/a"; whether it read a number. */
   heapHow: string;
   heap: boolean;
-  /** The arm's threads while the page ran (lock.ts taskSched). */
+  /** The engine's threads while the page ran (lock.ts taskSched). */
   sched: TaskSched;
 }
 
@@ -767,7 +770,7 @@ const GATE_JS = String.raw`try {
 
 type GateResult = Omit<PageFacts, "path" | "version" | "target" | "gcHow" | "heapHow" | "sched">;
 
-/** The gate page in the arm's browser: its facts, the arm's threads sampled while it runs. */
+/** The gate page in the engine's browser: its facts, the engine's threads sampled while it runs. */
 export const gatePage = async (
   launched: Launched,
   name: BrowserName,

@@ -3,11 +3,11 @@
 // rounds is refused → a killed command's leftovers stopped, --weight set → idle check →
 // bundles (one per column and group, the suite's prelude first; Bun, then the second pass) → engine
 // checks (checks.ts version gate, cached per engine, version and flags hash; page engines' timed
-// browsers and their Smi-safe gate, Firefox and WebKit arms' gate pages) → rounds. A round runs
+// browsers and their Smi-safe gate, Firefox and WebKit engines' gate pages) → rounds. A round runs
 // every engine and every group, the columns in a seeded shuffle per round, engine and group, each
 // (column, group) in a fresh process or page, every process in the fixed environment config.ts
 // HOST_ENV. Before each round: whether to go on (`nextStep`: --rounds, then, in timed runs, more
-// until every (engine, group) cell has --rounds clean ones, to stats.ts `capOf`; elapsed + 1.15 ×
+// until every engine/group pair has --rounds clean cells, to stats.ts `capOf`; elapsed + 1.15 ×
 // the slowest round so far, with its quiet check and record write, plus the rounds' mean time in
 // quiet waits, gates and redos must fit (`roundLength`; a gate the budget capped left out), and a
 // timed run goes on only when every round up to the next count worth stopping at fits, so it stops
@@ -35,15 +35,15 @@
 // `busyWindow`). A round a stop cuts (the gates at IDLE_WAIT_S or the busy stop before its last
 // cell, a round without gates past the budget, a signal) is not counted: its samples leave the
 // record (`truncateRounds`). Such a stop, or one before a round, that leaves a timed run under 6
-// rounds is an error (`shortStopText`), and so is a judged arm of a run of 6 or more that ends with
+// rounds is an error (`shortStopText`), and so is a judged engine of a run of 6 or more that ends with
 // too few clean rounds for `*` (report.ts `noStarText`). After a round: its peak process and burst
 // flag, gates and redos, the run's processes' scheduling, the renderers' flag dumps, the machine's
 // state (machine.ts), and the record (.json, .txt) rewritten, so a stopped run keeps its finished
 // rounds. Each process records covariates (machine.ts hostCovariates: last CPU, run-queue wait,
 // huge pages, its CPU count; the first after a gate its wait; with --perf its clock, and each round
-// the package energy). A browser that exits or disconnects drops its arm. A SIGTERM or SIGINT stops
+// the package energy). A browser that exits or disconnects drops its engine. A SIGTERM or SIGINT stops
 // the run at once: nothing starts after it, the round it cut is not counted, and --weight is reset.
-// Problems of information arms are reported, but only the run's own and judged arms' set the exit
+// Problems of information engines are reported, but only the run's own and judged engines' set the exit
 // code.
 
 // A run script: steps run one at a time so they never compete for the CPU; its maps are filled
@@ -81,15 +81,15 @@ import {
   TREE,
 } from "./config.ts";
 import {
-  type Check,
   type Engine,
+  type EngineCheck,
   ENGINES,
   hostArgv,
   launchTimed,
   NO_THREADS,
   pageFamily,
   recheckFlags,
-  type Timed,
+  type TimedBrowser,
 } from "./engines.ts";
 import { codeHash, columnProvenance, env, envEnd, git } from "./env.ts";
 import { closePage, goneWithin, stopPageServer, sweep } from "./hosts/browsers.ts";
@@ -144,13 +144,13 @@ import {
   subsetLines,
   suiteRecords,
 } from "./plan.ts";
-import type { Cell, Mode, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
+import type { Mode, ProcRecord, ResultCell, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, cleanMaxOf, isOver, noStarText, pageText, render } from "./report.ts";
 import { capOf, isGood, MIN_ROUNDS, nextGood, shuffled, uniform } from "./stats.ts";
 import {
   type ColumnSources,
   entryOf,
-  type Loaded,
+  type LoadedVariant,
   rowProblem,
   type Suite,
   variantOf,
@@ -201,7 +201,7 @@ export const columnOrder = (seed: number, columns: readonly string[]): (() => st
   return () => shuffled(columns, random);
 };
 
-interface Outcome {
+interface HostResult {
   rows: Row[];
   error?: string;
   diag: Partial<ProcRecord>;
@@ -220,7 +220,7 @@ export const runProcess = async (
   argv: string[],
   timeoutS: number,
   perfOut?: string,
-): Promise<Outcome> => {
+): Promise<HostResult> => {
   const child = Bun.spawn(argv, {
     stdout: "pipe",
     stderr: "pipe",
@@ -288,12 +288,12 @@ export const runProcess = async (
 };
 
 /**
- * One bundle in a fresh page of the engine's timed browser. Firefox and WebKit: the arm's threads
- * are read once the page has loaded (its content process exists only while it runs), and Firefox's
- * gc() misses are counted. Before the page closes, the covariates of the content process that used
- * the most CPU while it ran, and the CPU count the page saw.
+ * One bundle in a fresh page of the engine's timed browser. Firefox and WebKit: the engine's
+ * threads are read once the page has loaded (its content process exists only while it runs), and
+ * Firefox's gc() misses are counted. Before the page closes, the covariates of the content process
+ * that used the most CPU while it ran, and the CPU count the page saw.
  */
-const runPage = async (timed: Timed, js: string, timeoutS: number): Promise<Outcome> => {
+const runPage = async (timed: TimedBrowser, js: string, timeoutS: number): Promise<HostResult> => {
   const diag: Partial<ProcRecord> = {};
   let page: Page | undefined;
   const ticks = contentTicks(timed.roots);
@@ -344,12 +344,12 @@ export const engineNa = (
   group: string,
 ): boolean => !(engine.heap ?? true) && (heapGroups ?? []).includes(group);
 
-/** Whether a timed run's verdicts on `engine` count (a judged arm, engines.ts). */
+/** Whether a timed run's verdicts on `engine` count (a judged engine, engines.ts). */
 const isJudged = (engine: string): boolean => ENGINES[engine]?.role === "judged";
 
 /**
  * run's exit code from the engine each problem belongs to (undefined: the run's own): 1 when any is
- * the run's or a judged arm's, 0 when every one is an information arm's (reported only).
+ * the run's or a judged engine's, 0 when every one is an information engine's (reported only).
  */
 export const exitCode = (owners: readonly (string | undefined)[]): number =>
   owners.some((engine) => engine === undefined || ENGINES[engine]?.role !== "information") ? 1 : 0;
@@ -442,11 +442,14 @@ export const afterPass = async (
 /** What `nextStep` weighs after `done` rounds. */
 export interface StepInput {
   done: number;
-  /** --rounds: the clean rounds every (engine, group) cell should get. */
+  /** --rounds: the clean cells every engine/group pair should get. */
   target: number;
   /** The most rounds to run: `target`, or more in timed runs (stats.ts `capOf`). */
   cap: number;
-  /** The most clean rounds a cell that ran in the last round still lacks (0: none short). */
+  /**
+   * The most clean rounds an engine/group pair that ran in the last round still lacks (0: none
+   * short).
+   */
   short: number;
   /** Stop only where the rule's power peaks (timed runs). */
   gated: boolean;
@@ -459,13 +462,13 @@ export interface StepInput {
 
 /**
  * Whether a run goes on after `done` rounds (no `stop`), else why it stops; `until` is the round
- * count it went for. It wants `target` rounds, then (up to `cap`) more until no cell is short of
- * clean rounds. The next round must fit the budget. A `gated` run stops only at its target, the
- * cap or a good count (stats.ts `isGood`; the budget aside), and goes on only when every round up
- * to the next of them fits: before the target, the target or the next good count, whichever comes
- * first; past it, the first good count by which every cell could have its clean rounds. So it
- * stops at 6 rather than at 7 or 8, which `*` judges worse, never starts when 6 do not fit, and
- * past 9 goes to 12, not to 10.
+ * count it went for. It wants `target` rounds, then (up to `cap`) more until no engine/group pair
+ * is short of clean rounds. The next round must fit the budget. A `gated` run stops only at its
+ * target, the cap or a good count (stats.ts `isGood`; the budget aside), and goes on only when
+ * every round up to the next of them fits: before the target, the target or the next good count,
+ * whichever comes first; past it, the first good count by which every engine/group pair could have
+ * its clean rounds. So it stops at 6 rather than at 7 or 8, which `*` judges worse, never starts
+ * when 6 do not fit, and past 9 goes to 12, not to 10.
  */
 export const nextStep = ({
   done,
@@ -563,7 +566,7 @@ export const cellClean = (
 
 /**
  * Clean-round stopping's tally: `add` takes a finished round's cells, "engine group" -> clean
- * (`cellClean`); `short` is the most clean rounds a cell of the last round still lacks of `target`.
+ * (`cellClean`); `short` is the most clean rounds a pair in the last round still lacks of `target`.
  */
 export const cleanTally = (
   target: number,
@@ -573,9 +576,9 @@ export const cleanTally = (
   return {
     add: (ran: ReadonlyMap<string, boolean>): void => {
       last = [...ran.keys()];
-      for (const [cell, quiet] of ran) clean.set(cell, (clean.get(cell) ?? 0) + Number(quiet));
+      for (const [pair, quiet] of ran) clean.set(pair, (clean.get(pair) ?? 0) + Number(quiet));
     },
-    short: (): number => Math.max(0, ...last.map((cell) => target - (clean.get(cell) ?? 0))),
+    short: (): number => Math.max(0, ...last.map((pair) => target - (clean.get(pair) ?? 0))),
   };
 };
 
@@ -640,19 +643,19 @@ export const settleRedo = (pass: readonly ProcRecord[], redo: readonly ProcRecor
 };
 
 /**
- * A process's samples into a cell's round: appended, or for a redo that counts, in place of the
- * round's (the originals kept in `replaced`).
+ * A process's samples into a result cell's round: appended, or for a redo that counts, in place of
+ * the round's (the originals kept in `replaced`).
  */
 export const addSamples = (
-  cell: Cell,
+  resultCell: ResultCell,
   round: number,
   samples: readonly number[],
   redo: boolean,
 ): void => {
   if (redo) {
-    (cell.replaced ??= {})[round] = cell.rounds[round] ?? [];
-    cell.rounds[round] = [...samples];
-  } else (cell.rounds[round] ??= []).push(...samples);
+    (resultCell.replaced ??= {})[round] = resultCell.rounds[round] ?? [];
+    resultCell.rounds[round] = [...samples];
+  } else (resultCell.rounds[round] ??= []).push(...samples);
 };
 
 /**
@@ -734,28 +737,29 @@ export const cellMode = ({
 };
 
 /**
- * Leaves `rounds` rounds in every cell of `results`: a round a stop cut (rounds are counted only
- * once finished) is left out, its replaced samples too.
+ * Leaves `rounds` rounds in every result cell of `results`: a round a stop cut (rounds are counted
+ * only once finished) is left out, its replaced samples too.
  */
 export const truncateRounds = (results: RunRecord["results"], rounds: number): void => {
-  const cells = Object.values(results).flatMap((byCase) =>
+  const resultCells = Object.values(results).flatMap((byCase) =>
     Object.values(byCase).flatMap(({ columns }) => Object.values(columns)),
   );
-  for (const cell of cells) {
-    if (cell === null) continue;
-    if (cell.rounds.length > rounds) cell.rounds.length = rounds;
-    if (cell.replaced !== undefined)
-      cell.replaced = Object.fromEntries(
-        Object.entries(cell.replaced).filter(([round]) => Number(round) < rounds),
+  for (const resultCell of resultCells) {
+    if (resultCell === null) continue;
+    if (resultCell.rounds.length > rounds) resultCell.rounds.length = rounds;
+    if (resultCell.replaced !== undefined)
+      resultCell.replaced = Object.fromEntries(
+        Object.entries(resultCell.replaced).filter(([round]) => Number(round) < rounds),
       );
   }
 };
 
 /**
- * A timed run's judged arms (but `dropped` ones) that end with too few clean rounds for `*`, each
- * with why, as its report shows them (report.ts `noStarText`; a round a stop cut left out first, as
- * `finish` does): an error of that arm each. None in a run of fewer than 6 rounds: its stop's own
- * error says so for every arm (`shortStopText`, `stopLine`'s refusal; --rounds is at least 6).
+ * A timed run's judged engines (but `dropped` ones) that end with too few clean rounds for `*`,
+ * each with why, as its report shows them (report.ts `noStarText`; a round a stop cut left out
+ * first, as `finish` does): an error of that engine each. None in a run of fewer than 6 rounds: its
+ * stop's own error says so for every engine (`shortStopText`, `stopLine`'s refusal; --rounds is at
+ * least 6).
  */
 export const starless = (
   record: RunRecord,
@@ -784,9 +788,9 @@ export const starless = (
 };
 
 /**
- * A run's problems at its end, each with its arm: an arm whose checks failed (but `dropped` ones,
- * reported when dropped), and in timed runs (`gated`) the arms with too few clean rounds for `*`
- * (`starless`).
+ * A run's problems at its end, each with its engine: an engine whose checks failed (but `dropped`
+ * ones, reported when dropped), and in timed runs (`gated`) the engines with too few clean rounds
+ * for `*` (`starless`).
  */
 export const endProblems = (
   record: RunRecord,
@@ -818,7 +822,7 @@ const perfCheck = (perf: string, args: string[]): string => {
 
 interface BundleInput {
   options: RunOptions;
-  loaded: Map<string, Loaded>;
+  loadedByColumn: Map<string, LoadedVariant>;
   groups: string[];
   groupCases: (group: string) => string[];
   naCases: (column: string, group: string) => string[];
@@ -830,7 +834,7 @@ interface BundleInput {
 const buildBundles = async (
   input: BundleInput,
 ): Promise<Map<string, { file: string; js: string }>> => {
-  const { options, loaded, groups, groupCases, naCases, record, log } = input;
+  const { options, loadedByColumn, groups, groupCases, naCases, record, log } = input;
   const { columns } = options;
   mkdirSync(SCRATCH, { recursive: true });
   const scratch = mkdtempSync(`${SCRATCH}/run-`);
@@ -853,7 +857,7 @@ const buildBundles = async (
           options.suite,
           options.prelude,
           options.sources[column].variant,
-          loaded.get(column)!,
+          loadedByColumn.get(column)!,
           group,
           options.cases,
           na,
@@ -889,7 +893,7 @@ const buildBundles = async (
 const checkEngines = async (
   names: string[],
   record: RunRecord,
-  browsers: Map<string, Timed>,
+  browsers: Map<string, TimedBrowser>,
   {
     problem,
     log,
@@ -950,10 +954,10 @@ const writeRecord = async (record: RunRecord, out: string, final: boolean): Prom
 };
 
 /**
- * After a round, one line each with the arm it belongs to (none: the run's own): its hosts that
- * ran SCHED_IDLE; the run's own processes that are SCHED_IDLE; per page arm, its processes that are
- * SCHED_IDLE or outside the run's scope; and per Firefox or WebKit arm, its pages whose threads ran
- * SCHED_IDLE or at nice > 0.
+ * After a round, one line each with the engine it belongs to (none: the run's own): its hosts that
+ * ran SCHED_IDLE; the run's own processes that are SCHED_IDLE; per page engine, its processes that
+ * are SCHED_IDLE or outside the run's scope; and per Firefox or WebKit engine, its pages whose
+ * threads ran SCHED_IDLE or at nice > 0.
  */
 export const schedProblems = (
   round: number,
@@ -971,19 +975,19 @@ export const schedProblems = (
   const lines: { text: string; engine?: string }[] = [];
   if (idleHosts > 0)
     lines.push({ text: `${at}: ${idleHosts} of ${hosts.length} hosts ran SCHED_IDLE` });
-  const arms = Object.entries(sched.arms);
-  const ownIdle = arms.reduce((left, [, arm]) => left - arm.idle, sched.idle);
+  const engines = Object.entries(sched.byEngine);
+  const ownIdle = engines.reduce((left, [, counts]) => left - counts.idle, sched.idle);
   if (ownIdle > 0)
     lines.push({ text: `${at}: ${ownIdle} run processes SCHED_IDLE: ${sched.summary}` });
-  for (const [engine, arm] of arms) {
-    if (arm.idle > 0)
+  for (const [engine, counts] of engines) {
+    if (counts.idle > 0)
       lines.push({
-        text: `${at}: ${engine}: ${arm.idle} processes SCHED_IDLE: ${arm.summary}`,
+        text: `${at}: ${engine}: ${counts.idle} processes SCHED_IDLE: ${counts.summary}`,
         engine,
       });
-    if (arm.outsideScope > 0)
+    if (counts.outsideScope > 0)
       lines.push({
-        text: `${at}: ${engine}: ${arm.outsideScope} processes outside the run's scope: ${arm.summary}`,
+        text: `${at}: ${engine}: ${counts.outsideScope} processes outside the run's scope: ${counts.summary}`,
         engine,
       });
   }
@@ -999,7 +1003,7 @@ export const schedProblems = (
 };
 
 /** A check's gate facts for the record's `gate` text. */
-const gateLine = (engine: string, { suite: versionCheck, gate, timed }: Check): string =>
+const gateLine = (engine: string, { suite: versionCheck, gate, timed }: EngineCheck): string =>
   `${engine}: gate ${versionCheck?.tier?.loopMs}/${versionCheck?.tier?.callsMs} ms, cap ${versionCheck?.caps?.active ?? "-"}${gate === undefined ? "" : `, timed gate ${gate.loopMs}/${gate.callsMs} ms`}${timed === undefined ? "" : `, ${pageText(timed)}`}`;
 
 /**
@@ -1015,7 +1019,7 @@ export const roundText = (
     ...(redos === undefined ? [] : [`${redos} redone`]),
     ...(rushed === undefined ? [] : ["finished without gates: the budget"]),
   ];
-  return `round ${round + 1}${round < rounds ? `/${rounds}` : ` (past ${rounds}: a cell short of clean rounds)`}${extra.length === 0 ? "" : ` (${extra.join(", ")})`}: ${(ms / 1000).toFixed(0)} s (busy outside ${busyMean} mean, ${busyMax} peak${contended ? ": CONTENDED" : ""}${peak === undefined ? "" : `; most in ${peak.proc}: ${peak.busy}${(burst ?? false) ? ": BURST" : ""}`})`;
+  return `round ${round + 1}${round < rounds ? `/${rounds}` : ` (past ${rounds}: an engine/group pair short of clean rounds)`}${extra.length === 0 ? "" : ` (${extra.join(", ")})`}: ${(ms / 1000).toFixed(0)} s (busy outside ${busyMean} mean, ${busyMax} peak${contended ? ": CONTENDED" : ""}${peak === undefined ? "" : `; most in ${peak.proc}: ${peak.busy}${(burst ?? false) ? ": BURST" : ""}`})`;
 };
 
 /** A failed wait for quiet: the last window, or the benchmark-like processes that stayed. */
@@ -1044,7 +1048,10 @@ const idleAtStart = async (
 };
 
 /** The groups and cases `cases` selects, and what each column cannot run. */
-const selection = ({ suite, cases, selected }: RunOptions, loaded: Map<string, Loaded>) => {
+const selection = (
+  { suite, cases, selected }: RunOptions,
+  loadedByColumn: Map<string, LoadedVariant>,
+) => {
   const filter = new RegExp(cases, "u");
   const groups = Object.keys(selected);
   const groupCases = (group: string) => selected[group];
@@ -1052,11 +1059,11 @@ const selection = ({ suite, cases, selected }: RunOptions, loaded: Map<string, L
     filter,
     groups,
     groupOf: new Map(
-      groups.flatMap((group) => suite.groups[group].map((kase) => [kase, group] as const)),
+      groups.flatMap((group) => suite.groups[group].map((caseName) => [caseName, group] as const)),
     ),
     groupCases,
     naCases: (column: string, group: string): string[] =>
-      groupCases(group).filter((kase) => loaded.get(column)!.na.has(kase)),
+      groupCases(group).filter((caseName) => loadedByColumn.get(column)!.na.has(caseName)),
   };
 };
 
@@ -1398,9 +1405,9 @@ export const stopLine = ({
   gated: boolean;
   setupS?: number;
 }): { text: string; refused: boolean } => {
-  let text = round > rounds ? `rounds: every cell has ${rounds} clean rounds` : "";
+  let text = round > rounds ? `rounds: every engine/group pair has ${rounds} clean rounds` : "";
   if (step.stop === "cap")
-    text = `rounds: the cap, with a cell still ${short} short of ${rounds} clean rounds`;
+    text = `rounds: the cap, with an engine/group pair still ${short} short of ${rounds} clean rounds`;
   if (step.stop === "budget") {
     text = `budget: ${elapsedS.toFixed(0)} s used, ${step.until === round + 1 ? "the next round needs" : `rounds ${round + 1}–${step.until} (to the next count worth stopping at) need`} ≈ ${needS.toFixed(0)} s${extraS >= 1 ? ` (with ${extraS.toFixed(0)} s per round of waits for quiet, gates and redos)` : ""}${setupS > 0 ? ` (+ ${setupS.toFixed(0)} s setup)` : ""} of ${budgetS} s`;
     if (gated && round < MIN_ROUNDS)
@@ -1442,7 +1449,7 @@ export const loudText = ({
 }): string => {
   const good = [MIN_ROUNDS, nextGood(MIN_ROUNDS), nextGood(nextGood(MIN_ROUNDS))].join(", ");
   const stopping = gated
-    ? `; rounds go on until every (engine, group) cell has ${rounds} clean ones (at most ${cap}), and stop only at ${rounds}, the cap or where \`*\` peaks (${good}, …)`
+    ? `; rounds go on until every engine/group pair has ${rounds} clean cells (at most ${cap}), and stop only at ${rounds}, the cap or where \`*\` peaks (${good}, …)`
     : "";
   return `unclean: a process that sees more than ${cleanMax} cores busy outside the run (of the ${cpus} CPUs it may use${from === undefined ? "" : `; online CPUs from ${from}`})${gated ? " is the gate's and the redo's cue, and a counted one" : ""} leaves its cell out of every statistic; over ${busyMax} (loud) it flags its round's burst${stopping}`;
 };
@@ -1521,7 +1528,7 @@ export const run = async (options: RunOptions): Promise<number> => {
     else if (line.text !== "") log(line.text);
   };
 
-  const browsers = new Map<string, Timed>();
+  const browsers = new Map<string, TimedBrowser>();
   const sampler = new Sampler(busyMax);
   const write = (final: boolean): Promise<void> => {
     record.seconds = elapsedS();
@@ -1611,13 +1618,23 @@ export const run = async (options: RunOptions): Promise<number> => {
     if (early !== undefined) return early;
 
     // ── Columns, groups, bundles ──
-    const loaded = new Map<string, Loaded>();
+    const loadedByColumn = new Map<string, LoadedVariant>();
     for (const column of columns)
-      loaded.set(column, await suite.load(options.sources[column].variant));
-    record.metas = Object.fromEntries(columns.map((column) => [column, loaded.get(column)!.meta]));
-    const { filter, groups, groupOf, groupCases, naCases } = selection(options, loaded);
+      loadedByColumn.set(column, await suite.load(options.sources[column].variant));
+    record.metas = Object.fromEntries(
+      columns.map((column) => [column, loadedByColumn.get(column)!.meta]),
+    );
+    const { filter, groups, groupOf, groupCases, naCases } = selection(options, loadedByColumn);
 
-    const files = await buildBundles({ options, loaded, groups, groupCases, naCases, record, log });
+    const files = await buildBundles({
+      options,
+      loadedByColumn,
+      groups,
+      groupCases,
+      naCases,
+      record,
+      log,
+    });
 
     // ── --perf ──
     const perfed = perfRun(options, record, log);
@@ -1647,28 +1664,28 @@ export const run = async (options: RunOptions): Promise<number> => {
       redo: boolean,
     ): void => {
       const byCase = (record.results[engine] ??= {});
-      for (const [kase, ops, samples] of rows) {
-        const group = groupOf.get(kase);
+      for (const [caseName, ops, samples] of rows) {
+        const group = groupOf.get(caseName);
         if (group === undefined) {
-          problem(`${engine} ${column}: unknown case ${kase}`, engine);
+          problem(`${engine} ${column}: unknown case ${caseName}`, engine);
           continue;
         }
-        if (!filter.test(kase)) continue;
-        const entry = (byCase[kase] ??= { suite: group, columns: {} });
+        if (!filter.test(caseName)) continue;
+        const entry = (byCase[caseName] ??= { suite: group, columns: {} });
         if (samples === null) {
           entry.columns[column] = null;
           continue;
         }
         if (entry.columns[column] === null) continue;
-        const cell = (entry.columns[column] ??= { ops, rounds: [] });
-        if (cell.ops !== ops)
-          problem(`${engine} ${column} ${kase}: ops ${ops}, earlier ${cell.ops}`, engine);
-        addSamples(cell, round, samples, redo);
+        const resultCell = (entry.columns[column] ??= { ops, rounds: [] });
+        if (resultCell.ops !== ops)
+          problem(`${engine} ${column} ${caseName}: ops ${ops}, earlier ${resultCell.ops}`, engine);
+        addSamples(resultCell, round, samples, redo);
       }
     };
     /** "engine column group" that timed out once: not run again. */
     const hung = new Set<string>();
-    /** Page arms whose browser disconnected: no more pages, one problem line. */
+    /** Page engines whose browser disconnected: no more pages, one problem line. */
     const dropped = new Set<string>();
     const drop = async (engine: string, where: string): Promise<void> => {
       dropped.add(engine);
@@ -1721,7 +1738,7 @@ export const run = async (options: RunOptions): Promise<number> => {
         engineNa(ENGINES[engine], suite.heapGroups, group)
           ? groupCases(group)
           : naCases(column, group)
-      ).map((kase): Row => [kase, 0, null]);
+      ).map((caseName): Row => [caseName, 0, null]);
       if (hung.has(key) || na.length === groupCases(group).length) {
         add(na);
         return;

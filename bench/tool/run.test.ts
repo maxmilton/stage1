@@ -26,11 +26,11 @@ import {
   TOOL,
   TREE,
 } from "./config.ts";
-import { type Check, ENGINES, HOST_BUN, HOST_NODE } from "./engines.ts";
+import { type EngineCheck, ENGINES, HOST_BUN, HOST_NODE } from "./engines.ts";
 import {
-  armTree,
   benchLikeIn,
   type Counters,
+  engineTree,
   loadBetween,
   MIN_WINDOW_MS,
   ownersOf,
@@ -43,7 +43,7 @@ import {
   windowBusy,
 } from "./lock.ts";
 import { parseTarget, planText, sigmaOf } from "./plan.ts";
-import type { Cell, ProcRecord, RoundMeta, RunRecord, Stop } from "./record.ts";
+import type { ProcRecord, ResultCell, RoundMeta, RunRecord, Stop } from "./record.ts";
 import { analyse, covariatesText, loadLines, noiseLines, render } from "./report.ts";
 import {
   addSamples,
@@ -625,9 +625,9 @@ describe("benchLikeIn (containers)", () => {
 });
 
 /**
- * A recorded run's processes (`timeout` → bench-bun; pids renumbered): a container WebKit arm
- * (podman's conmon and fuse-overlayfs daemonized to systemd --user 1159) and a Chromium arm, whose
- * crash handlers were daemonized there too. All but systemd --user sit in the run's scope.
+ * A recorded run's processes (`timeout` → bench-bun; pids renumbered): a container WebKit engine
+ * (podman's conmon and fuse-overlayfs daemonized to systemd --user 1159) and a Chromium engine,
+ * whose crash handlers were daemonized there too. All but systemd --user sit in the run's scope.
  */
 const RUN: Proc[] = [
   [9, 8, "timeout"],
@@ -656,29 +656,29 @@ const ANCESTORS = new Set([9, 8]);
 const SCOPE = new Set(RUN.map(({ pid }) => pid));
 const ARMS = { webkit: [17], chrome: [20] };
 
-describe("armTree", () => {
-  // A container arm's scheduling reset covers exactly these: never another arm's processes
+describe("engineTree", () => {
+  // A container engine's scheduling reset covers exactly these: never another engine's processes
   test("covers a container's conmon, init, server, and browser, and nothing else", () => {
     expect.assertions(1);
     expect(
-      [...armTree(RUN, SELF, ANCESTORS, SCOPE, [17])].toSorted((left, right) => left - right),
+      [...engineTree(RUN, SELF, ANCESTORS, SCOPE, [17])].toSorted((left, right) => left - right),
     ).toEqual([15, 16, 17, 18, 19]);
   });
   test("stops a host browser's tree at the browser, whose parent is the run", () => {
     expect.assertions(1);
     expect(
-      [...armTree(RUN, SELF, ANCESTORS, SCOPE, [20])].toSorted((left, right) => left - right),
+      [...engineTree(RUN, SELF, ANCESTORS, SCOPE, [20])].toSorted((left, right) => left - right),
     ).toEqual([20, 22]);
   });
 });
 
 describe("ownersOf", () => {
   // Regression: counted from the scope, ananicy-cpp's crashpad rule (SCHED_IDLE) failed every run
-  test("leaves out the crash handler a Chromium arm left in the run's scope", () => {
+  test("leaves out the crash handler a Chromium engine left in the run's scope", () => {
     expect.assertions(1);
     expect(ownersOf(RUN, SELF, ANCESTORS, SCOPE, ARMS).has(21)).toBe(false);
   });
-  test("gives each arm its own processes", () => {
+  test("gives each engine its own processes", () => {
     expect.assertions(1);
     const owners = ownersOf(RUN, SELF, ANCESTORS, SCOPE, ARMS);
     expect([owners.get(19), owners.get(22)]).toEqual(["webkit", "chrome"]);
@@ -708,31 +708,31 @@ describe("ownersOf", () => {
 });
 
 /** A round's scheduling with one SCHED_IDLE process (ananicy-cpp's node rule: nice 16). */
-const idle = (arms: Record<string, { idle: number; outsideScope: number }>) => ({
+const idle = (byEngine: Record<string, { idle: number; outsideScope: number }>) => ({
   summary: "node-MainThread 16/5×1",
   idle: 1,
   outsideScope: 0,
-  arms: Object.fromEntries(
-    Object.entries(arms).map(([arm, counts]) => [
-      arm,
+  byEngine: Object.fromEntries(
+    Object.entries(byEngine).map(([engine, counts]) => [
+      engine,
       { summary: "node-MainThread 16/5×1", ...counts },
     ]),
   ),
 });
 
 describe("schedProblems", () => {
-  // Regression: filed as the run's own, it made `run` exit 1 for an information arm
-  test("files an arm's SCHED_IDLE process under that arm", () => {
+  // Regression: filed as the run's own, it made `run` exit 1 for an information engine
+  test("files an engine's SCHED_IDLE process under that engine", () => {
     expect.assertions(1);
     expect(schedProblems(0, [], idle({ webkit: { idle: 1, outsideScope: 0 } }))).toEqual([
       { text: "round 1: webkit: 1 processes SCHED_IDLE: node-MainThread 16/5×1", engine: "webkit" },
     ]);
   });
-  test("files a SCHED_IDLE process of no arm as the run's own", () => {
+  test("files a SCHED_IDLE process of no engine as the run's own", () => {
     expect.assertions(1);
     expect(schedProblems(0, [], idle({})).map(({ engine }) => engine)).toEqual([undefined]);
   });
-  test("files an arm's processes outside the run's scope under that arm", () => {
+  test("files an engine's processes outside the run's scope under that engine", () => {
     expect.assertions(1);
     const sched = { ...idle({ webkit: { idle: 0, outsideScope: 2 } }), idle: 0 };
     expect(schedProblems(0, [], sched)).toEqual([
@@ -792,11 +792,11 @@ describe("engineNa", () => {
 });
 
 describe("exitCode", () => {
-  test("is 0 when every problem is an information arm's", () => {
+  test("is 0 when every problem is an information engine's", () => {
     expect.assertions(1);
     expect(exitCode(["webkit", "firefox"])).toBe(0);
   });
-  test("is 1 when a judged arm has a problem", () => {
+  test("is 1 when a judged engine has a problem", () => {
     expect.assertions(1);
     expect(exitCode(["webkit", "chrome"])).toBe(1);
   });
@@ -842,7 +842,7 @@ const aaRun = (drifts: Record<string, (round: number) => number>): RunRecord => 
   };
 };
 
-/** Arms with walls (a smoke-sized record's) but no A/A σ: no A/A run and no fallback. */
+/** Engines with walls (a smoke-sized record's) but no A/A σ: no A/A run and no fallback. */
 const noSigma = (target = "geo:2%"): string => {
   const run = { ...aaRun({ firefox: () => 1, webkit: () => 1 }), results: {} };
   const input = {
@@ -917,12 +917,12 @@ const reachSplit = (): string => {
   return planText(input, parseTarget("geo:2%"), 1200);
 };
 
-describe("planText (an arm out of reach)", () => {
-  test("plans no rounds when one judged arm reaches the target and another cannot", () => {
+describe("planText (an engine out of reach)", () => {
+  test("plans no rounds when one judged engine reaches the target and another cannot", () => {
     expect.assertions(1);
     expect(reachSplit()).toMatch(/: bun \d+, node none -> none up to 100 rounds/u);
   });
-  // Regression: an arm out of reach dropped the smaller engine sets
+  // Regression: an engine out of reach dropped the smaller engine sets
   test("still lists the smaller engine sets", () => {
     expect.assertions(1);
     expect(reachSplit()).toContain("smaller engine sets in this budget");
@@ -930,7 +930,7 @@ describe("planText (an arm out of reach)", () => {
 });
 
 describe("planText", () => {
-  test("counts the rounds the judged arms need, not an information arm's", () => {
+  test("counts the rounds the judged engines need, not an information engine's", () => {
     expect.assertions(1);
     // bun's twin within ±0.5% of its base, webkit's ±20%: webkit alone would need many more rounds
     const run = aaRun({
@@ -948,7 +948,7 @@ describe("planText", () => {
     const text = planText(input, parseTarget("geo:2%"), 1200);
     expect(text).toMatch(/: bun (?<rounds>\d+) -> \k<rounds> rounds /u);
   });
-  test("gives *'s chance for the judged arms only", () => {
+  test("gives *'s chance for the judged engines only", () => {
     expect.assertions(1);
     // As above: webkit's ±20% would reach 80% within no budget
     const run = aaRun({
@@ -968,13 +968,13 @@ describe("planText", () => {
     );
   });
   // Regression: an unknown σ counted as MIN_ROUNDS, and as reaching 80%
-  test("leaves the rounds open for arms with no A/A σ", () => {
+  test("leaves the rounds open for engines with no A/A σ", () => {
     expect.assertions(1);
     expect(noSigma()).toMatch(
       /: firefox \?, webkit \? -> at least 6 rounds minutes unknown \(no A\/A σ for firefox, webkit;/u,
     );
   });
-  test("leaves the chance of * open for arms with no A/A σ", () => {
+  test("leaves the chance of * open for engines with no A/A σ", () => {
     expect.assertions(1);
     expect(noSigma()).toContain("catches geo 2% at 6 rounds: firefox ?, webkit ?");
   });
@@ -990,13 +990,13 @@ describe("planText", () => {
     // Nothing a smaller set or more rounds would reach
     expect(text).not.toMatch(/unclean cells|smaller engine sets/u);
   });
-  test("plans no rounds for a target at the floor on arms with no A/A σ either", () => {
+  test("plans no rounds for a target at the floor on engines with no A/A σ either", () => {
     expect.assertions(1);
     expect(noSigma("geo:1%")).toContain(
       ": firefox ?, webkit ? -> none up to 100 rounds (at the 1%",
     );
   });
-  test("plans the most rounds any judged arm needs", () => {
+  test("plans the most rounds any judged engine needs", () => {
     expect.assertions(1);
     // σ 1.57% and 1.04%: a 2% geomean caught 80% of the time from 12 and from 6 rounds
     const run = aaRun({
@@ -1586,7 +1586,7 @@ const step = (done: number, change: Partial<Parameters<typeof nextStep>[0]> = {}
   });
 
 describe("nextStep", () => {
-  test("stops at the target when every cell has its clean rounds", () => {
+  test("stops at the target when every engine/group pair has its clean rounds", () => {
     expect.assertions(1);
     expect(step(9).stop).toBe("rounds");
   });
@@ -1611,7 +1611,7 @@ describe("nextStep", () => {
     expect.assertions(1);
     expect(step(12).stop).toBe("rounds");
   });
-  test("stops at the cap with a cell still short", () => {
+  test("stops at the cap with an engine/group pair still short", () => {
     expect.assertions(1);
     expect(step(17, { short: 1 }).stop).toBe("cap");
   });
@@ -2070,7 +2070,7 @@ describe("cellMode", () => {
 });
 
 describe("truncateRounds", () => {
-  test("leaves a round a stop cut out of every cell", () => {
+  test("leaves a round a stop cut out of every result cell", () => {
     expect.assertions(1);
     const cell = { ops: 1, rounds: [[1], [2], [3]] };
     truncateRounds({ bun: { read4: { suite: "read", columns: { base: cell } } } }, 2);
@@ -2078,7 +2078,7 @@ describe("truncateRounds", () => {
   });
   test("leaves the samples a cut round's redo replaced out too", () => {
     expect.assertions(1);
-    const cell: Cell = { ops: 1, rounds: [[1], [2]], replaced: { "0": [9], "1": [9] } };
+    const cell: ResultCell = { ops: 1, rounds: [[1], [2]], replaced: { "0": [9], "1": [9] } };
     truncateRounds({ bun: { read4: { suite: "read", columns: { base: cell, next: null } } } }, 1);
     expect(cell.replaced).toEqual({ "0": [9] });
   });
@@ -2384,13 +2384,13 @@ const loudRecord = (procs: ProcRecord[], extra: Partial<RunRecord> = {}): RunRec
   procs,
   ...extra,
 });
-/** A cell of `rounds` rounds of samples, empty (unclean) in the rounds `holes`. */
-const cellOf = (rounds: number, holes: number[] = []): Cell => ({
+/** A result cell of `rounds` rounds of samples, empty (unclean) in the rounds `holes`. */
+const resultCellOf = (rounds: number, holes: number[] = []): ResultCell => ({
   ops: 1,
   rounds: Array.from({ length: rounds }, (_, round) => (holes.includes(round) ? [] : [1, 1, 1])),
 });
 /** A timed record of 6 rounds: each engine's read4, base and A/A twin both `cell`. */
-const ranCells = (byEngine: Record<string, Cell>): RunRecord =>
+const resultRecord = (byEngine: Record<string, ResultCell>): RunRecord =>
   noiseRecord({
     rounds: 6,
     columns: ["base", "base~aa"],
@@ -2404,10 +2404,10 @@ const ranCells = (byEngine: Record<string, Cell>): RunRecord =>
   });
 
 describe("endProblems", () => {
-  test("names an arm whose checks failed, and in timed runs the arms with no * possible", () => {
+  test("names an engine whose checks failed, and in timed runs the engines with no * possible", () => {
     expect.assertions(2);
-    const run = ranCells({ bun: cellOf(6), node: cellOf(4) });
-    run.checks = { bun: { pass: false, problems: ["gate failed"] } as unknown as Check };
+    const run = resultRecord({ bun: resultCellOf(6), node: resultCellOf(4) });
+    run.checks = { bun: { pass: false, problems: ["gate failed"] } as unknown as EngineCheck };
     expect(endProblems(run, { dropped: new Set(), gated: true })).toEqual([
       { engine: "bun", text: "bun: gate failed" },
       { engine: "node", text: "node: geomean needs 6 complete rounds: 4 rounds available" },
@@ -2419,33 +2419,33 @@ describe("endProblems", () => {
 });
 
 describe("starless", () => {
-  test("names a judged arm with fewer than 6 rounds with a clean case", () => {
+  test("names a judged engine with fewer than 6 rounds with a clean case", () => {
     expect.assertions(1);
-    const run = ranCells({ bun: cellOf(6), node: cellOf(6, [2]) });
+    const run = resultRecord({ bun: resultCellOf(6), node: resultCellOf(6, [2]) });
     expect(starless(run, new Set())).toEqual([
       { engine: "node", text: "node: geomean needs 6 complete rounds: 5 rounds available" },
     ]);
   });
-  test("leaves out information arms and dropped arms", () => {
+  test("leaves out information engines and dropped engines", () => {
     expect.assertions(1);
-    const run = ranCells({ "chrome-turbolev": cellOf(3), chrome: cellOf(2) });
+    const run = resultRecord({ "chrome-turbolev": resultCellOf(3), chrome: resultCellOf(2) });
     expect(starless(run, new Set(["chrome"]))).toEqual([]);
   });
   test("counts no round a stop cut", () => {
     expect.assertions(1);
     // Rounds 2–7 have samples, the 7th cut: 5 clean of the 6 counted
-    const run = ranCells({ bun: cellOf(7, [0]) });
+    const run = resultRecord({ bun: resultCellOf(7, [0]) });
     expect(starless(run, new Set())).toEqual([
       { engine: "bun", text: "bun: geomean needs 6 complete rounds: 5 rounds available" },
     ]);
   });
   test("requires six complete rounds even if another case has six", () => {
     expect.assertions(1);
-    const run = ranCells({ bun: cellOf(6, [0]) });
+    const run = resultRecord({ bun: resultCellOf(6, [0]) });
     // Only five rounds include both cases.
     run.results["bun"]["read16"] = {
       suite: "read",
-      columns: { base: cellOf(6), "base~aa": cellOf(6) },
+      columns: { base: resultCellOf(6), "base~aa": resultCellOf(6) },
     };
     expect(starless(run, new Set())).toEqual([
       {
@@ -2454,10 +2454,10 @@ describe("starless", () => {
       },
     ]);
   });
-  // Its stop's own error (shortStopText, a refusal) says so for every arm
-  test("names no arm in a run of fewer than 6 rounds", () => {
+  // Its stop's own error (shortStopText, a refusal) says so for every engine
+  test("names no engine in a run of fewer than 6 rounds", () => {
     expect.assertions(1);
-    const run = { ...ranCells({ bun: cellOf(1), node: cellOf(1) }), rounds: 1 };
+    const run = { ...resultRecord({ bun: resultCellOf(1), node: resultCellOf(1) }), rounds: 1 };
     expect(starless(run, new Set())).toEqual([]);
   });
 });
@@ -2471,13 +2471,13 @@ const lineOf = (run: RunRecord, start: string): string | undefined =>
 describe("header (report)", () => {
   test("names no gates' seconds for a busy stop the gates did not make", () => {
     expect.assertions(1);
-    const run: RunRecord = { ...ranCells({ bun: cellOf(1) }), stop: "busy" };
+    const run: RunRecord = { ...resultRecord({ bun: resultCellOf(1) }), stop: "busy" };
     expect(render(run, analyse(run)).split("\n")[0]).toContain("(stop: busy),");
   });
   test("names the gates' seconds of a run they stopped busy", () => {
     expect.assertions(1);
     const run: RunRecord = {
-      ...ranCells({ bun: cellOf(1) }),
+      ...resultRecord({ bun: resultCellOf(1) }),
       stop: "busy",
       gatesSinceCleanS: 300.2,
     };
@@ -2490,8 +2490,8 @@ describe("header (report)", () => {
 describe("engine sections (report)", () => {
   test("state K from 6 paired rounds, none below", () => {
     expect.assertions(2);
-    const six = ranCells({ bun: cellOf(6) });
-    const three = { ...ranCells({ bun: cellOf(3) }), rounds: 3 };
+    const six = resultRecord({ bun: resultCellOf(6) });
+    const three = { ...resultRecord({ bun: resultCellOf(3) }), rounds: 3 };
     expect(lineOf(six, "## bun")).toContain("6 paired rounds in the geomean (K = 6;");
     expect(lineOf(three, "## bun")).toContain("3 paired rounds in the geomean (no K below 6;");
   });
@@ -2541,10 +2541,10 @@ describe("unclean cells (report)", () => {
       { rounds: 3, roundsPlanned: 3 },
     );
     expect(lineOf(run, "clean rounds")).toBe(
-      "clean rounds per (engine, group) cell, target 3: min 2, median 2.5, of 3 run; short (1): bun read 2",
+      "clean rounds per engine/group pair, target 3: min 2, median 2.5, of 3 run; short (1): bun read 2",
     );
   });
-  // Regression: a run the budget cut at 3 of 9 rounds listed every cell as short
+  // Regression: a run the budget cut at 3 of 9 rounds listed every engine/group pair as short
   test("count clean rounds against the rounds run when the budget cut them", () => {
     expect.assertions(1);
     const run = loudRecord(
@@ -2555,7 +2555,7 @@ describe("unclean cells (report)", () => {
       { rounds: 3, roundsPlanned: 9 },
     );
     expect(lineOf(run, "clean rounds")).toBe(
-      "clean rounds per (engine, group) cell, target 3 (the rounds run, of 9): min 2, median 2.5, of 3 run; short (1): bun read 2",
+      "clean rounds per engine/group pair, target 3 (the rounds run, of 9): min 2, median 2.5, of 3 run; short (1): bun read 2",
     );
   });
 });

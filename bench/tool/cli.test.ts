@@ -155,7 +155,7 @@ test("diag accepts an exact diagnostic case alongside a workload filter", () => 
   expect.assertions(1);
   expect(
     bench("diag", "store", "klass", "--case=read4", "--cases=^read").stderr.toString().trim(),
-  ).toBe("diag: --engine=<arm>");
+  ).toBe("diag: --engine=<engine>");
 });
 
 test("heap-only selections cannot confirm a timing target", () => {

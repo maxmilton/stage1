@@ -12,7 +12,7 @@ import { INFRA } from "./config.ts";
 /** Whether a case is selected and runnable for the variant. */
 export type CaseFilter = (caseName: string) => boolean;
 
-export interface Loaded {
+export interface LoadedVariant {
   /** Recorded in the run's `metas`. */
   meta: unknown;
   /** Cases the variant cannot run: null rows, never run. */
@@ -36,15 +36,21 @@ export interface Suite {
   groups: Readonly<Record<string, readonly string[]>>;
   defaults: { columns: string[]; engines?: string[] };
   /** label -> case shown beside every geomean (create/get/set first). */
-  picks: [label: string, kase: string][];
+  picks: [label: string, caseName: string][];
   /** The stage1 tree whose src/ every import resolves into, unless --root says otherwise. */
   root: string;
   /** Every variant a column can name. */
   variants: () => string[];
   /** Checks the variant (adapter, meta) and says what it cannot run. */
-  load: (variant: string) => Promise<Loaded>;
+  load: (variant: string) => Promise<LoadedVariant>;
   /** The entry source running `group`'s cases matching `cases` (a regex source), less `na`. */
-  entry: (variant: string, loaded: Loaded, group: string, cases: string, na: string[]) => string;
+  entry: (
+    variant: string,
+    loaded: LoadedVariant,
+    group: string,
+    cases: string,
+    na: string[],
+  ) => string;
   /**
    * A module exporting `prelude()`, which every entry calls first, at bundle load: after the
    * modules it imports have loaded, before any case runs. The app-state prelude puts the library in
@@ -61,7 +67,7 @@ export interface Suite {
    * `{ label: object[] }`. The tool bundles it like a case entry (prelude first) and appends the
    * V8 checks: fast properties, one map per label, fast prototypes.
    */
-  objects?: (variant: string, loaded: Loaded) => string;
+  objects?: (variant: string, loaded: LoadedVariant) => string;
   /** Older harnesses' record files the planner also reads (walls and A/A noise). */
   history?: string[];
   /**

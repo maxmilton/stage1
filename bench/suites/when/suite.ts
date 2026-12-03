@@ -6,14 +6,14 @@
 // into this tree, or into --root. Every bundle first calls prelude.ts (the app-state prelude).
 
 import { TREE } from "../../tool/config.ts";
-import type { Loaded, Suite } from "../../tool/suite.ts";
+import type { LoadedVariant, Suite } from "../../tool/suite.ts";
 import { GROUPS } from "./groups.ts";
 import { sizeEntries, sizeSanity } from "./size.ts";
 import { ADAPTER, allVariants, variantFile, variantMeta, variantNa } from "./variants.ts";
 
 const entry = (
   variant: string,
-  _loaded: Loaded,
+  _loaded: LoadedVariant,
   group: string,
   cases: string,
   na: string[],

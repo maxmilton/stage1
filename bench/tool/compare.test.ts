@@ -3,8 +3,8 @@
 
 import { describe, expect, test } from "bun:test";
 import { accountingLine, agree, buildLine, compare, machineLine, setupLine } from "./compare.ts";
-import type { Check } from "./engines.ts";
-import type { Cell, ProcRecord, RoundMeta, RunRecord } from "./record.ts";
+import type { EngineCheck } from "./engines.ts";
+import type { ProcRecord, ResultCell, RoundMeta, RunRecord } from "./record.ts";
 import type { Paired } from "./stats.ts";
 
 /** A comparison: its pooled-median ratio, ± and per-round ratios (each at `rounds`, else `ratio`). */
@@ -18,7 +18,7 @@ const at = (ratio: number, half: number, rounds = ratio): Paired => ({
 });
 
 /** 10 rounds of 7 equal samples at `centre` ms. */
-const cell = (centre: number, ops = 1000): Cell => ({
+const cell = (centre: number, ops = 1000): ResultCell => ({
   ops,
   rounds: Array.from({ length: 10 }, (_, round) =>
     Array.from({ length: 7 }, () => centre * (1 + ((round % 3) - 1) * 0.01)),
@@ -26,7 +26,7 @@ const cell = (centre: number, ops = 1000): Cell => ({
 });
 
 /** A bun record of columns signals (the base) and klass: case -> their cells (null: n/a). */
-const record = (cases: Record<string, [Cell, Cell | null]>): RunRecord => ({
+const record = (cases: Record<string, [ResultCell, ResultCell | null]>): RunRecord => ({
   date: "2026-11-26T00:00:00.000Z",
   seconds: 1,
   smoke: false,
@@ -42,8 +42,8 @@ const record = (cases: Record<string, [Cell, Cell | null]>): RunRecord => ({
   wall: {},
   results: {
     bun: Object.fromEntries(
-      Object.entries(cases).map(([kase, [base, next]]) => [
-        kase,
+      Object.entries(cases).map(([caseName, [base, next]]) => [
+        caseName,
         { suite: "s", columns: { signals: base, klass: next } },
       ]),
     ),
@@ -96,8 +96,8 @@ describe("compare", () => {
     });
     const newer = record({ read4: [cell(10), cell(10, 2000)], read16: [cell(10), null] });
     const lines = compare(newer, older, [["bun", "bun"]]).split("\n");
-    expect(lines.find((line) => line.startsWith("cells:"))).toBe(
-      "cells: 3 differ: cases only in old: track4; read4 klass: ops 2000 vs 1000; read16 klass: n/a in new only",
+    expect(lines.find((line) => line.startsWith("result cells:"))).toBe(
+      "result cells: 3 differences: cases only in old: track4; read4 klass: ops 2000 vs 1000; read16 klass: n/a in new only",
     );
   });
   test("takes the geomean over the cases both ran", () => {
@@ -122,7 +122,7 @@ describe("compare", () => {
     const shifted = cell(10);
     for (const round of [6, 7, 8, 9])
       shifted.rounds[round] = shifted.rounds[round].map((sample) => sample * 1.5);
-    const three = (next: Cell, twin: Cell): RunRecord => {
+    const three = (next: ResultCell, twin: ResultCell): RunRecord => {
       const run = record({ read4: [cell(10), next] });
       run.columns = ["signals", "klass", "signals~aa"];
       run.results["bun"]["read4"].columns["signals~aa"] = twin;
@@ -147,7 +147,7 @@ describe("compare", () => {
   });
   test("says when a column has no timed case with rounds in both records", () => {
     expect.assertions(1);
-    const empty: Cell = { ops: 1000, rounds: [] };
+    const empty: ResultCell = { ops: 1000, rounds: [] };
     const run = record({ read4: [empty, empty] });
     expect(compare(run, run, [["bun", "bun"]])).toContain(
       "klass: no timed case with rounds in both records: ratios not compared",
@@ -177,7 +177,7 @@ describe("compare", () => {
 });
 
 /** `cell(centre)` with each round's first sample at `fast` ms (a fast mode within its process). */
-const fastFirst = (centre: number, fast: number): Cell => {
+const fastFirst = (centre: number, fast: number): ResultCell => {
   const out = cell(centre);
   for (const samples of out.rounds) samples[0] = fast;
   return out;
@@ -196,7 +196,7 @@ describe("compare (a record of the removed per-round min)", () => {
 });
 
 /** A WebKit check on `path`, as a run records it. */
-const webkit = (path: "host" | "container", version: string): Check => ({
+const webkit = (path: "host" | "container", version: string): EngineCheck => ({
   label: "webkit",
   role: "information",
   version,

@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { verify } from "./checks.ts";
 import { buildLine } from "./compare.ts";
-import type { Check } from "./engines.ts";
+import type { EngineCheck } from "./engines.ts";
 import { clientCore } from "./hosts/browsers.ts";
 import {
   chromiumNotes,
@@ -76,7 +76,7 @@ describe("launchText", () => {
     expect.assertions(1);
     expect(text).toContain("| process did exit: exitCode=3, signal=null");
   });
-  test("keeps the launch argv with the arm's switches", () => {
+  test("keeps the launch argv with the engine's switches", () => {
     expect.assertions(2);
     expect(text).toContain(`| argv: ${fake} `);
     expect(text).toContain("--js-flags=--expose-gc,--no-turbolev,--print-flag-values");
@@ -174,7 +174,7 @@ describe("chromiumNotes", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test.serial("put the note with browsers.json's Chromium on a chrome arm's check", async () => {
+  test.serial("put the note with browsers.json's Chromium on a chrome engine's check", async () => {
     expect.assertions(1);
     const { browsers } = JSON.parse(readFileSync(`${clientCore()}/browsers.json`, "utf8")) as {
       browsers: { name: string; browserVersion?: string }[];
@@ -191,11 +191,11 @@ describe("chromiumNotes", () => {
   });
 });
 
-describe("a chrome arm's check on Chrome's headless shell", () => {
+describe("a chrome engine's check on Chrome's headless shell", () => {
   let dir = "";
   let shell = "";
   let pin = "";
-  let checks: { shell: Check; full: Check } | undefined;
+  let checks: { shell: EngineCheck; full: EngineCheck } | undefined;
   const playwright = (
     JSON.parse(
       readFileSync(Bun.resolveSync("@playwright/test/package.json", import.meta.dir), "utf8"),

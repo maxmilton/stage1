@@ -98,7 +98,7 @@ and `mount` alone). Each variant's library is the text above its `// ── adap
 
 A desktop (Ryzen 7 7735HS, governor performance): bun 1.4.5, Chrome for Testing 159.0.8154.6, Firefox
 159.0, WebKit 27.2 (Playwright 1.65.1's pins). `confirm`, 9 rounds, 0 unclean cells in each:
-`click-mount1`, `click-event1` (Chrome arms) and `click-info1` (Firefox and WebKit).
+`click-mount1`, `click-event1` (Chrome engines) and `click-info1` (Firefox and WebKit).
 
 > These runs predate the bounded `handleClick`, and their names are not today's: `bounded-once` is the
 > shipped walk now, and `document`, `root`, `listen` and `lease` ran what is now `unbounded`.

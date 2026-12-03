@@ -43,8 +43,10 @@ the difference to a compiler tier.
 
 ## Machine noise
 
-A **cell** is one round of one group on one engine, across all columns. The runner measures CPU busy
-outside the run over each process or page's lifetime. By default the loud threshold is
+A **cell** is one round of one group on one engine, across all columns. A **pass** is an attempt
+to run those columns in order, including the original attempt or a redo. A **result cell** stores
+the operation count and samples of one case, column and engine across rounds. The runner
+measures CPU busy outside the run over each process or page's lifetime. By default the loud threshold is
 `min(1, available CPUs / 8)` cores, and the clean threshold is half of that. Read the actual
 thresholds in the record. A burst can contaminate one cell even when the round's mean load is low.
 
@@ -75,7 +77,7 @@ and procfs. This requires subreaper support and permission to read the clocks. T
 accounting mode and, for tree reads, retry and inconsistency counts.
 
 Tree accounting has no scope to enforce a memory cap, pin CPUs, or set CPU weight. The CLI refuses
-`--mem`, `--pin` and `--weight` in this mode. Container browser arms require the systemd scope. The
+`--mem`, `--pin` and `--weight` in this mode. Container browser engines require the systemd scope. The
 [cloud kit](cloud/README.md) probes both accounting paths.
 
 ### Small machines
@@ -107,7 +109,7 @@ it checks for optimizing JSC compilation. A loop time alone cannot identify the 
 time-only gate failure can be retried when the other checks pass.
 
 Before timing, each browser also passes a check in the instance used for the run. The runner checks
-Chromium renderer flags each round. A failed version gate leaves the arm `UNSUPPORTED`. Look in the
+Chromium renderer flags each round. A failed version gate leaves the engine `UNSUPPORTED`. Look in the
 record's engine check for the reason, in the log for launch errors and in `.flags.txt` for flag
 dumps.
 
@@ -121,13 +123,13 @@ Keep the browser build fixed for direct comparisons. For installation and fallba
 
 ### Firefox and WebKit
 
-These information arms use Playwright's pinned Firefox and WPE WebKit. The runner tries the host
+These information engines use Playwright's pinned Firefox and WPE WebKit. The runner tries the host
 build, then a matching local Playwright container image where container accounting is available.
 `BENCH_BROWSER_PATH=host` or `container` selects one path. Check the recorded revision, host or
 image, timer step and GC behaviour before interpreting a result.
 
 Firefox can request a collection and reports an approximate heap size. WebKit cannot force a page
-collection, skips heap groups and has coarser page timing. Both arms consume budget even when only
+collection, skips heap groups and has coarser page timing. Both engines consume budget even when only
 the judged engines determine the required rounds. Run them separately when their cost would leave
 too few rounds for the primary comparison.
 

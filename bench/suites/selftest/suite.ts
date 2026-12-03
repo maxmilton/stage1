@@ -6,7 +6,7 @@
 
 import { existsSync, readdirSync } from "node:fs";
 import { TREE } from "../../tool/config.ts";
-import type { Loaded, Suite } from "../../tool/suite.ts";
+import type { LoadedVariant, Suite } from "../../tool/suite.ts";
 import { GROUPS, type Meta } from "./groups.ts";
 
 const VARIANTS = `${import.meta.dir}/variants`;
@@ -18,7 +18,7 @@ const variantFile = (variant: string): string => {
   return file;
 };
 
-const entry = (variant: string, _loaded: Loaded, group: string, cases: string): string => {
+const entry = (variant: string, _loaded: LoadedVariant, group: string, cases: string): string => {
   const quote = JSON.stringify;
   return [
     `import { meta } from ${quote(variantFile(variant))};`,

@@ -1,4 +1,4 @@
-// Firefox and WebKit arms (hosts/browsers.ts): the target, the path and image chosen, the container
+// Firefox and WebKit engines (hosts/browsers.ts): the target, the path and image chosen, the container
 // command, the page head, the page server, and the sweep, on recorded inputs: no browser or
 // container starts. Run under the lock: bun test counts as benchmark-like load.
 //   cd bench && flock ~/.cache/stage1-bench.lock bun test tool
@@ -116,7 +116,7 @@ describe("choosePath", () => {
     );
     expect(choice.skipped).toEqual(["host: version 158.0, the client's Playwright pins 159.0"]);
   });
-  test("leaves the arm unsupported, with both reasons, when no image matches", async () => {
+  test("leaves the engine unsupported, with both reasons, when no image matches", async () => {
     expect.assertions(1);
     const choice = await choosePath(
       "auto",
@@ -321,7 +321,7 @@ describe("ownerAlive", () => {
   });
 });
 
-/** A container WebKit arm's selection (the recorded v1.65.1-resolute image). */
+/** A container WebKit engine's selection (the recorded v1.65.1-resolute image). */
 const CONTAINER: Selection = {
   path: "container",
   exe: ID,
@@ -332,7 +332,7 @@ const CONTAINER: Selection = {
   client: "1.65.1",
   core: "/x/playwright-core",
 };
-/** A container arm's version gate cache key. */
+/** A container engine's version gate cache key. */
 const key = (selection: Selection): string => {
   const { version, exe } = identityOf("webkit", selection);
   return hashOf(ENGINES["webkit"], version, exe);

@@ -143,10 +143,26 @@ A comparison definition containing named **Cases**, **Groups**, and **Variants**
 A named workload with a defined operation.
 
 **Group**:
-An ordered set of **Cases** executed together in one fresh process or page per **Column** per round.
+An ordered set of **Cases** executed together in one fresh process or page per **Column** per **Pass**.
 
 **Variant**:
 An implementation measured by a **Suite**.
 
 **Column**:
 A labelled selection of a **Variant** and its Stage1 source tree in a comparison.
+
+**Engine**:
+A runtime with a particular execution configuration in a benchmark.
+_Avoid_: Arm
+
+**Round**:
+One traversal of the selected **Engines** and **Groups**, across all **Columns**.
+
+**Cell**:
+One **Group** on one **Engine** within a **Round**, across all **Columns**.
+
+**Pass**:
+One attempt to execute a **Cell**, either its original attempt or a redo.
+
+**Result cell**:
+The operation count and samples across rounds for one **Engine**, **Case**, and **Column**.

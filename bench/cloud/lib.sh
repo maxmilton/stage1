@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # What run.sh (and facts.sh) source (bench/cloud/README.md), apart so that bench/tool/cloud.test.ts
 # can run it: the tarball's secret filter, the fallback engine set a refusal names, the engines
-# without the chrome arms, a command line as text, the CPU model, the downloads from npm (their
+# without the chrome engines, a command line as text, the CPU model, the downloads from npm (their
 # integrity; node's bin/node against the kit's pin) and of Chrome for Testing, the newest local
 # Chrome, a launch of Chrome and the headless shell where full Chrome aborts in it, and whether a
 # directory takes a file.
@@ -33,7 +33,7 @@ fallback_set() {
         if (s > 0 && 6 * s + 30 <= left) { gsub(/ /, "", a[1]); print a[1]; exit } } }'
 }
 
-# no_chrome <engines>: the comma-separated list without its chrome arms (chrome, chrome-*); bun,node
+# no_chrome <engines>: the comma-separated list without its chrome engines (chrome, chrome-*); bun,node
 # when none is left
 no_chrome() {
   local e list out=()
@@ -174,7 +174,7 @@ launch_check() {
   return 1
 }
 
-# chrome_pick <executable> <shell> <dir> <lock> <install…>: whether the chrome arms launch Chrome's
+# chrome_pick <executable> <shell> <dir> <lock> <install…>: whether the chrome engines launch Chrome's
 # headless shell <shell> instead of <executable>: yes (exit 0) when a launch of <executable>
 # (`launch_check`) aborts in Chrome's ProcessSingleton, which every full Chrome on Linux sets up
 # first through an AF_UNIX socket() (one a sandbox can deny: a Codex task's), and <shell>, which has

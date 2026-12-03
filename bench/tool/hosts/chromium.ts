@@ -1,11 +1,11 @@
-// Chromium (Playwright) for the page engines (engines.ts): launch with the arm's switches, the page
+// Chromium (Playwright) for the page engines (engines.ts): launch with the engine's switches, the page
 // a bundle runs in (`open`: COOP/COEP, 5 µs timers), and the effective V8 flags of every renderer.
 // `--js-flags=--print-flag-values` makes each V8-initialising renderer print its flag values once
 // at startup to the browser's stdout; Playwright's `launch` hides that stream, so this uses
 // launchServer + connect and reads the server process's stdout.
 
 // oxlint-disable node/no-process-env -- CHROMIUM=<exe> overrides Playwright's build
-// oxlint-disable node/no-sync -- one-off reads when an arm is checked
+// oxlint-disable node/no-sync -- one-off reads when an engine is checked
 
 import { readFileSync, realpathSync } from "node:fs";
 import { basename } from "node:path";
@@ -38,7 +38,7 @@ export interface Chrome {
   /** Everything the browser printed to stdout and stderr so far, when launched with `keep`. */
   stdout: () => string;
   stderr: () => string;
-  /** The browser process's pid (lock.ts schedOf attributes its tree to the arm). */
+  /** The browser process's pid (lock.ts schedOf attributes its tree to the engine). */
   pid: number | undefined;
   /** Settles when the browser process exits (its connection outlives it) or disconnects. */
   closed: Promise<true>;
@@ -48,7 +48,7 @@ export interface Chrome {
 export interface ChromeLaunch {
   /** Keep the field-trial testing config (drop Playwright's --disable-field-trial-config). */
   fieldTrials: boolean;
-  /** V8 flags after --expose-gc (the arm's tier, explicit). */
+  /** V8 flags after --expose-gc (the engine's tier, explicit). */
   jsFlags: readonly string[];
   /**
    * V8 flags after --print-flag-values: the unknown-flag probe, last so that a V8 that stops
@@ -116,7 +116,7 @@ const real = (path: string): string => {
 export const isShell = (exe: string): boolean => basename(real(exe)) === "chrome-headless-shell";
 
 /**
- * A chrome arm's notes when CHROMIUM=<exe> (`chosen`) is another build than Playwright's own
+ * A chrome engine's notes when CHROMIUM=<exe> (`chosen`) is another build than Playwright's own
  * (`own`, by real path; `pinned`: its version): the version gate and `compare` key on the version
  * alone, so the records compare only with records of this build. The headless shell's says how it
  * differs (bench/METHODOLOGY.md "Chrome's headless shell").

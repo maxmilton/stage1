@@ -50,7 +50,7 @@ export const LOCK_VAR = "STAGE1_BENCH_LOCK";
  * (bench/METHODOLOGY.md "Tree accounting"). "systemd" (the default): its own scope (lock.ts
  * `underLock`), whose cgroup counts it. "tree": no scope (where `systemd-run --user --scope` fails:
  * a container without a user manager; cloud/run.sh sets it then), its process tree (tree.ts),
- * without a memory cap, --mem, --pin, --weight or container arms. bench.ts refuses any other
+ * without a memory cap, --mem, --pin, --weight or container engines. bench.ts refuses any other
  * value.
  */
 export const ACCOUNTING = process.env["BENCH_ACCOUNTING"] ?? "systemd";
@@ -214,7 +214,7 @@ export const GATE_MS = 10;
 /**
  * A Chromium timed browser's Smi-safe gate passes within this many times its own version gate's
  * reading (same host, build and flags, the tier proven there by natives) where that is above the
- * arm's limit. The limits leave this desktop ×2.3–2.4 (TF tier) and ×2.8–2.9 (Maglev), a slower
+ * engine's limit. The limits leave this desktop ×2.3–2.4 (TF tier) and ×2.8–2.9 (Maglev), a slower
  * host less: a Codex task (2026-11-29) ran the TF tier in 6.7–6.8 ms, Maglev in 12.2–12.6, and its
  * timed browser read 11.5/10.4 ms, every loop of the gate ×1.5–1.8 (host contention: the round
  * that followed measured 0.79 cores of steal), a drop at 10 ms. Sparkplug runs ×5.7 Maglev's time
@@ -230,26 +230,26 @@ export const TIMED_GATE_RATIO = 2.5;
  */
 export const TIMED_GATE_MAX_MS = 30;
 /**
- * Re-runs of a check suite that fails on the gate's time alone (engines.ts `judgeRuns`): the limits
- * stay absolute and contention only adds time, so a passing re-run is a real reading (on every arm
- * but Firefox's, the other checks also prove the tier), and host contention passes in seconds: a
- * Codex task's slowed two consecutive suites, node's and chrome's, by ×1.6–1.9, and not the next,
- * chrome-maglev's.
+ * Re-runs of a version check that fails on the gate's time alone (engines.ts `judgeRuns`): the
+ * limits stay absolute and contention only adds time, so a passing re-run is a real reading (on
+ * every engine but Firefox's, the other checks also prove the tier), and host contention passes in
+ * seconds: a Codex task's slowed two consecutive suites, node's and chrome's, by ×1.6–1.9, and not
+ * the next, chrome-maglev's.
  */
 export const GATE_RERUNS = 2;
 /** Process or page timeout, s (--timeout). */
 export const PROCESS_TIMEOUT_S = 300;
 
 /**
- * Firefox and WebKit arms (hosts/browsers.ts): the Playwright image repository, and the tag flavor
- * preferred among its local images whose version label is the client's Playwright version.
+ * Firefox and WebKit engines (hosts/browsers.ts): the Playwright image repository, and the tag
+ * flavor preferred among its local images whose version label is the client's Playwright version.
  */
 export const PLAYWRIGHT_IMAGE = "mcr.microsoft.com/playwright";
 export const IMAGE_FLAVOR = "resolute";
 /**
- * BENCH_BROWSER_PATH=auto|host|container: where Firefox and WebKit arms may run (auto: Playwright's
- * host build when it starts, else a local Playwright image).
+ * BENCH_BROWSER_PATH=auto|host|container: where Firefox and WebKit engines may run (auto:
+ * Playwright's host build when it starts, else a local Playwright image).
  */
 export const BROWSER_PATH = process.env["BENCH_BROWSER_PATH"] ?? "auto";
-/** A browser arm's start (a container's first line, a launch, a connect) timeout, s. */
+/** A browser engine's start (a container's first line, a launch, a connect) timeout, s. */
 export const BROWSER_START_S = 30;

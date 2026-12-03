@@ -28,14 +28,14 @@
 #              under bench/records/<suite>/
 #   --engines  the engines of the smoke run, plan and timed run, comma-separated (default
 #              bun,node,chrome,chrome-maglev); without a Chrome that launches, or when the smoke
-#              run fails with them, the chrome arms are left out (none left: bun,node)
+#              run fails with them, the chrome engines are left out (none left: bun,node)
 #   --cases    the cases' regex (JavaScript) for the smoke run, plan and timed run (default
 #              ^(?!mem): every case but the mem group's, whose bytes are the same on every
 #              machine: take them from a local run; selftest has no mem cases)
 #   --validate timed runs back to back, each of --minutes: a, the control (bun, node, chrome, and
 #              chrome-maglev on every case, mem too), and b, the profile (chrome,chrome-maglev
-#              without mem; bun,node where the chrome arms are left out; selftest has no mem
-#              cases, so there the two differ in engines only, and without the chrome arms they
+#              without mem; bun,node where the chrome engines are left out; selftest has no mem
+#              cases, so there the two differ in engines only, and without the chrome engines they
 #              are the same run), in the given order: ab (the default) or ba, as records
 #              <name>-a and <name>-b, or abba, as <name>-a1, <name>-b1, <name>-b2, and <name>-a2;
 #              the smoke run takes a's engines and cases, and no smaller engine set replaces a
@@ -52,7 +52,7 @@
 #   3  the tool cannot run here: a missing tool, bun/node off the pins, or (without a systemd
 #      user scope) no subreaper or no other process's CPU clock for tree accounting
 #   4  setup failed: bun install (10 min at most), Playwright's pin unreadable, or the smoke run
-#      (when it fails with the chrome arms, it runs once more with bun and node only)
+#      (when it fails with the chrome engines, it runs once more with bun and node only)
 #   Every exit after the start (1, 3, 4 included, and a SIGTERM's) writes the tarball; the log's
 #   last line is "run.sh ends: …". Each download takes at most about twice its time limit (a retry
 #   only within it): 93 min for bun, node (nodejs.org, then npm) and Chrome for Testing's two zips
@@ -134,7 +134,7 @@ if [ -n "$VALIDATE" ]; then
 else
   ENGINES=${ENGINES:-$ENGINES_ALL} CASES=${CASES:-$NO_MEM} PROFILE="" PROFILE_CASES=""
 fi
-# The chrome arms left out of every engine list (lib.sh no_chrome)
+# The chrome engines left out of every engine list (lib.sh no_chrome)
 drop_chrome() {
   ENGINES=$(no_chrome "$ENGINES")
   [ -z "$PROFILE" ] || PROFILE=$(no_chrome "$PROFILE")
@@ -206,19 +206,19 @@ run.sh --dry-run: name $NAME, suite $SUITE (${COLUMNS[*]}), timed budget $MINUTE
     the pinned bun checks its subreaper and another process's CPU clock (bench/tool/tree.ts)
  4. packages, under the shared lock: bun install --frozen-lockfile (the root, then bench/), its
     package cache in $BUN_CACHE
- 5. With a chrome arm among the engines, Chromium at Playwright's pin in $PWDIR: present (or
+ 5. With a Chromium engine selected, Chromium at Playwright's pin in $PWDIR: present (or
     CHROMIUM set: no more of this step), else Playwright's download when cdn.playwright.dev
     answers, else the same Chrome for Testing build from storage.googleapis.com (unpacked by
     unzip, else python3); else the newest Chrome here (a complete chromium-* in $PWDIR,
     CHROME_PATH, /usr/bin/google-chrome) through CHROMIUM, not Playwright's build (compare only
-    with records of that build); with none, the chrome arms are left out of every later step (none
+    with records of that build); with none, the chrome engines are left out of every later step (none
     left: bun,node). Then a headless launch of it (--dump-dom about:blank); when that aborts in Chrome's
     ProcessSingleton (an AF_UNIX socket() denied), Chrome's headless shell at the pin
     (chromium_headless_shell-<revision>, from the same sources), launched the same way, through
     CHROMIUM (compare only with records of that build)
  6. $(shown cmd_env)
  7. $(shown cmd_engines)
- 8. $(shown cmd_smoke "$NAME-smoke"); when it fails with the chrome arms, once more without them
+ 8. $(shown cmd_smoke "$NAME-smoke"); when it fails with the chrome engines, once more without them
     (--name=$NAME-smoke2), and so every later step
  9. $plan_step
 10. $timed_step
@@ -429,9 +429,9 @@ install_shell() {
 }
 OWN_CHROMIUM=${CHROMIUM:-}
 if [[ $ENGINES != *chrome* ]]; then
-  log "no chrome arm among the engines ($ENGINES): no Chromium"
+  log "no Chromium engine selected ($ENGINES): no Chromium"
 elif [ -n "$OWN_CHROMIUM" ]; then
-  log "CHROMIUM is set: the chrome arms launch it, not Playwright's build $VER (compare only with records of the same build)"
+  log "CHROMIUM is set: the chrome engines launch it, not Playwright's build $VER (compare only with records of the same build)"
 elif chromium_ok; then
   log "Chromium $VER (revision $REV) present"
 else
@@ -452,7 +452,7 @@ else
   if chromium_ok; then log "Chromium: $("$EXE" --version 2>/dev/null)"
   elif read -r LOCAL_VER LOCAL_EXE < <(newest_chrome "${local_chromes[@]}" "${CHROME_PATH:-}" /usr/bin/google-chrome); then
     export CHROMIUM=$LOCAL_EXE
-    log "no Chromium $VER (Playwright's pin): the chrome arms launch the newest Chrome here, $LOCAL_EXE ($LOCAL_VER), through CHROMIUM: not Playwright's pinned build: compare only with records of this build"
+    log "no Chromium $VER (Playwright's pin): the chrome engines launch the newest Chrome here, $LOCAL_EXE ($LOCAL_VER), through CHROMIUM: not Playwright's pinned build: compare only with records of this build"
   else drop_chrome && log "no Chromium: engines $ENGINES${PROFILE:+ (b: $PROFILE)}"; fi
 fi
 # A headless launch of that Chrome; where it aborts in its ProcessSingleton (a sandbox that denies
@@ -461,7 +461,7 @@ if [ -z "$OWN_CHROMIUM" ] && [[ $ENGINES == *chrome* ]]; then
   chrome_pick "${CHROMIUM:-$EXE}" "$SHELL_EXE" "$ROOT/$OUT" "$LOCK" install_shell | while IFS= read -r line; do log "$line"; done
   if [ "${PIPESTATUS[0]}" = 0 ]; then
     export CHROMIUM=$SHELL_EXE
-    log "the chrome arms launch Chrome's headless shell through CHROMIUM: not Playwright's pinned build (Chromium $VER): compare only with records of this build (bench/METHODOLOGY.md \"Chrome's headless shell\")"
+    log "the chrome engines launch Chrome's headless shell through CHROMIUM: not Playwright's pinned build (Chromium $VER): compare only with records of this build (bench/METHODOLOGY.md \"Chrome's headless shell\")"
   fi
 fi
 
@@ -481,7 +481,7 @@ cmd_smoke "$NAME-smoke"
 if ! step smoke.txt smoke "${CMD[@]}"; then
   [[ $ENGINES == *chrome* ]] || die 4 "the smoke run failed: $OUT/smoke.txt"
   drop_chrome
-  log "the smoke run failed: once more with engines $ENGINES${PROFILE:+ (b: $PROFILE)} (a Chromium failure leaves the chrome arms out)"
+  log "the smoke run failed: once more with engines $ENGINES${PROFILE:+ (b: $PROFILE)} (a Chromium failure leaves the chrome engines out)"
   cmd_smoke "$NAME-smoke2"
   step smoke2.txt smoke "${CMD[@]}" \
     || die 4 "the smoke run failed, also with engines $ENGINES: $OUT/smoke.txt, $OUT/smoke2.txt"
