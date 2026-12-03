@@ -69,8 +69,8 @@ export type { Sync } from "./transaction-stage.ts";
 
 /** A transaction's handle: stages writes and reads them back, untracked. */
 export interface Transaction {
-  /** The value staged for `signal` here or in an enclosing savepoint's transaction, else `.v`. */
-  get<T>(signal: ReadonlySignal<T>): T;
+  /** The value staged for `source` here or in an enclosing savepoint's transaction, else `.v`. */
+  get<T>(source: ReadonlySignal<T>): T;
   /** Stages `value` for `signal`, replacing a value staged for it before. */
   set<T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void;
   /**

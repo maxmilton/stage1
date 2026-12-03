@@ -5,7 +5,7 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
 ## Names
 
 - Use `source` for read and subscription parameters (including the lite tiers), `signal` for
-  writes and forced invalidation, and `handle` for disposal.
+  writes and forced invalidation, and `handle` for `dispose`, `ownerOf` and `within`.
 - Name graph endpoints `source` and `target`, and use dependency and subscriber when describing
   their relationship. Prefer domain names for internal types (e.g. `Source` rather than `Head`);
   use representation names such as `Node` and `Link` where they describe the role more accurately.

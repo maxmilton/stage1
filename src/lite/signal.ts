@@ -214,7 +214,7 @@ export const signal = <T>(value: T): Signal<T> =>
   ({ v: value, s: undefined, q: false }) satisfies Head as unknown as Signal<T>;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: ReadonlySignal<T>) => T = ((s: Head): unknown => {
+export const get: <T>(source: ReadonlySignal<T>) => T = ((s: Head): unknown => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
   return s.v;
 }) as never;
@@ -250,7 +250,7 @@ export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void 
  * frame's end. If the initial call or its at-rest drain throws, dispose the sub before rethrowing
  * (no handle is returned). A throw in a later enclosing drain does not dispose the sub.
  */
-export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
+export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: (value: unknown) => void,
 ): Node => {
@@ -392,7 +392,7 @@ export type Scheduler = (run: () => void) => unknown;
  * without cancelling its host request.
  */
 export const scheduledSub: <T>(
-  signal: ReadonlySignal<T>,
+  source: ReadonlySignal<T>,
   fn: (value: T) => void,
   schedule?: Scheduler,
 ) => Effect = ((

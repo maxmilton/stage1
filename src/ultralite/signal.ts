@@ -104,7 +104,7 @@ export const signal = <T>(value: T): Signal<T> =>
   ({ v: value, g: undefined }) satisfies Head as unknown as Signal<T>;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: ReadonlySignal<T>) => T = ((s: Head): unknown => {
+export const get: <T>(source: ReadonlySignal<T>) => T = ((s: Head): unknown => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
   return s.v;
 }) as never;
@@ -132,7 +132,7 @@ export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void 
  * sub: dev builds throw when it has one; production replaces it. If the first call throws, the
  * signal is left with no sub and the error rethrown.
  */
-export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
+export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: (value: unknown) => void,
 ): Head => {

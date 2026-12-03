@@ -366,8 +366,8 @@ export const defer = (fn: () => void): void => {
   create(F.S, undefined, fn);
 };
 
-export const get = <T>(node: ReadonlySignal<T> | Computed<T>): T => {
-  const n = node as unknown as Node;
+export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
+  const n = source as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(n, "get", "a signal or computed");
   // Signals and current computeds take one test; dev builds also send disposed and running ones,
   // and runners (a cast reaches them: a tracked read would overwrite their climb target, `o`)
@@ -734,13 +734,13 @@ const kill = (n: Node): void => {
 };
 
 /**
- * Disposes `node` and what it owns: children first, then its cleanup. Idempotent. Cleanup
+ * Disposes `handle` and what it owns: children first, then its cleanup. Idempotent. Cleanup
  * exceptions do not interrupt teardown; notifications caused by cleanup writes may throw when
  * this call delivers them. A body already running continues; its remaining disposal work is
  * finished when that run ends (LIFE-01 in ../docs/signal-semantics.md).
  */
-export const dispose = (node: Effect | Scope | Computed<unknown>): void => {
-  const n = node as unknown as Node;
+export const dispose = (handle: Effect | Scope | Computed<unknown>): void => {
+  const n = handle as unknown as Node;
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "dispose inside a computed");
     checkNode(n, "dispose", "an effect, sub, scope, or computed");
@@ -787,47 +787,47 @@ const getOwner = (): Effect | Scope | undefined => {
 export { getOwner as owner };
 
 /**
- * The effect, sub or scope that owns `node`, if any: undefined for a root, and for a node disposed
- * and detached. Teardown keeps it linked until detachment, which reentrant disposal may finish
- * before an outer cleanup returns. Not its climb target
- * (`o`, I3): that skips scopes. Walks the newer siblings (I3: the owner is the `p` whose newest
- * child is the node walked from), so it takes one step for its owner's newest child and one more
- * per newer sibling, however they were made.
+ * The effect, sub or scope that owns `handle`, if any: undefined for a root, and for a node
+ * disposed and detached. Teardown keeps it linked until detachment, which reentrant disposal may
+ * finish before an outer cleanup returns. Not its climb target (`o`, I3): that skips scopes. Walks
+ * the newer siblings (I3: the owner is the `p` whose newest child is the node walked from), so it
+ * takes one step for its owner's newest child and one more per newer sibling, however they were
+ * made.
  */
-export const ownerOf = (node: Effect | Scope | Computed<unknown>): Effect | Scope | undefined => {
-  let n = node as unknown as Node;
+export const ownerOf = (handle: Effect | Scope | Computed<unknown>): Effect | Scope | undefined => {
+  let n = handle as unknown as Node;
   let p = n.p;
   while (p !== undefined && p.s !== n) p = (n = p).p;
   return p as unknown as Effect | Scope | undefined;
 };
 
 /**
- * Runs `fn` untracked as the owner `target`: what it creates belongs to `target`, as if its run had
- * created it (an effect disposes it before its next run). Not batched, as a scope's body. Gives
- * back the owner and tracker it found, even if `fn` throws, and returns what `fn` returns. A
- * disposed `target`: does not call `fn` and returns undefined. Only `fn`'s synchronous part runs as
- * the owner: after an `await`, nothing owns.
+ * Runs `fn` untracked as the owner identified by `handle`: what it creates belongs to that owner,
+ * as if its run had created it (an effect disposes it before its next run). Not batched, as a
+ * scope's body. Gives back the owner and tracker it found, even if `fn` throws, and returns what
+ * `fn` returns. A disposed owner: does not call `fn` and returns undefined. Only `fn`'s synchronous
+ * part runs as the owner: after an `await`, nothing owns.
  */
-export const within = <T>(target: Effect | Scope, fn: () => T): T | undefined => {
+export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined => {
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "within inside a computed");
-    checkNode(target, "within", "an effect, sub, or scope");
-    if (!((target as unknown as Node).f & (F.E | F.S))) {
+    checkNode(handle, "within", "an effect, sub, or scope");
+    if (!((handle as unknown as Node).f & (F.E | F.S))) {
       report("critical", "within of a signal or computed");
     }
   }
-  if ((target as unknown as Node).f & F.D) return undefined;
+  if ((handle as unknown as Node).f & F.D) return undefined;
   const pt = tracker;
   const po = owner;
   tracker = undefined;
-  owner = target as unknown as Node;
+  owner = handle as unknown as Node;
   try {
     if (process.env.NODE_ENV !== "production") {
       // Its caller chose the owner: no list's row check applies to what fn makes
       const value = unwatched(fn);
       // Disposed during fn, which made something under it after: unless a run of it (or of an
       // owner above it) is open, nothing disposes that; the check does not tell the cases apart
-      if ((target as unknown as Node).f & F.D && (target as unknown as Node).s !== undefined) {
+      if ((handle as unknown as Node).f & F.D && (handle as unknown as Node).s !== undefined) {
         report(
           "critical",
           "effect, sub, computed, scope, or defer under a within target disposed during its fn",

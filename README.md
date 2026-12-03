@@ -204,7 +204,7 @@ scope(() => {
 });
 ```
 
-`within(target, fn)` runs `fn` untracked as the target's own code, and returns what it returns: what `fn` creates belongs to the target and goes when the target is disposed (an effect disposes it before its next run). Like a scope's body, it does not batch. On a disposed target it does not call `fn` and returns `undefined`, so a callback that arrives after its component was disposed does nothing. Only `fn`'s synchronous part runs as the owner: after an `await`, nothing owns. Keep `owner()` rather than the component's own handle (`const root = scope(() => … within(root, …))`): a handler that runs during the body (a synchronous `click()` or `focus()`) would find `root` not yet assigned.
+`within(handle, fn)` runs `fn` untracked as the code of the owner identified by `handle`, and returns what it returns: what `fn` creates belongs to that owner and goes when it is disposed (an effect disposes it before its next run). Like a scope's body, it does not batch. On a disposed owner it does not call `fn` and returns `undefined`, so a callback that arrives after its component was disposed does nothing. Only `fn`'s synchronous part runs as the owner: after an `await`, nothing owns. Keep `owner()` rather than the component's own handle (`const root = scope(() => … within(root, …))`): a handler that runs during the body (a synchronous `click()` or `focus()`) would find `root` not yet assigned.
 
 Rows own nothing: what `create` makes belongs to the sub that calls the rows function and lives until that sub is disposed (a development build warns once when the `create` of a list without `drop` makes an effect, sub, computed or cleanup outside a scope). A row opts in through `drop`:
 
@@ -268,7 +268,7 @@ scope(() => {
 - Provide before making children: a value provided first is still registered while those children's cleanups run (newest first), one provided after them is already gone.
 - `inject` and `provide` inside a computed's getter are errors (development builds throw): a computed has no owner of its own, so resolve outside it and read the result inside.
 - Cost: nothing when unused (an app that does not import them ships none of it). The first `provide` on an owner adds a cleanup and a small entry; a replace is a lookup and a field write. `inject` does one `WeakMap` lookup per owner it climbs, and owners keep their children newest first with no parent pointer, so climbing from an owner also steps over every sibling made after it. While a tree is built each owner is its owner's newest child, so inject during building is cheap. Later, from an old owner with many newer siblings, it is not: `within` the first of 10,000 rows steps over the other 9,999 (tens of microseconds even in optimized code).
-- `ownerOf(node)` returns the owner of an effect, sub, scope or computed, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
+- `ownerOf(handle)` returns the owner of an effect, sub, scope or computed, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
 - Context needs `WeakMap` (Chrome 36, Edge 12, Firefox 6, Safari 8).
 
 ### Events

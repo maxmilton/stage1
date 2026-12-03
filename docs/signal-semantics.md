@@ -238,11 +238,11 @@ theirs across calls. Scope bodies execute once, untracked, and retain resources 
 Their reads do not subscribe an enclosing effect; nested effects and computeds still track their
 own reads.
 
-`owner()` returns the current owner. `within(target, fn)` executes untracked under `target`,
-restores owner and tracker on return or throw, and returns the result. It does not invoke `fn`
-for an already disposed target and returns `undefined` instead. Neither `within` nor a scope
-implicitly batches; their writes at rest can deliver immediately. The target dying during
-`within` is subject to the documented limitation.
+`owner()` returns the current owner. `within(handle, fn)` executes untracked under the owner
+identified by `handle`, restores owner and tracker on return or throw, and returns the result.
+It does not invoke `fn` for an already disposed owner and returns `undefined` instead. Neither
+`within` nor a scope implicitly batches; their writes at rest can deliver immediately. The owner
+dying during `within` is subject to the documented limitation.
 
 When an invalidated descendant is eligible for synchronous delivery, invalidated reactive
 ancestors are validated first. A rerunning effect can therefore dispose its old descendant
@@ -337,7 +337,7 @@ replacement and restoration. It is consumed by live execution or disposal.
 
 **Owner inspection and context — full.**
 
-`ownerOf(node)` returns its immediate owner, including scopes, or `undefined` for a root. The
+`ownerOf(handle)` returns its immediate owner, including scopes, or `undefined` for a root. The
 owner remains inspectable until teardown detaches the node; after detachment it is `undefined`.
 Reentrant disposal can finish that detachment before an outer cleanup invocation returns.
 
