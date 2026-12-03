@@ -4,7 +4,7 @@ A graph of computeds that consumers open (an effect reading every leaf) and clos
 lifetime strategy: how leaseScope works as an explicit cold computed (root README "Cold computeds,
 explicitly"). Columns are `variants/*.ts` (variants/README.md has the adapter contract):
 
-| column       | strategy                                                                                  |
+| variant      | strategy                                                                                  |
 | ------------ | ----------------------------------------------------------------------------------------- |
 | `lease`      | a `leaseScope` generation: built at the first open, disposed at the last close (the base) |
 | `persistent` | built once and kept; consumers only observe it (stage1 computeds never go cold alone)     |
@@ -43,11 +43,11 @@ bun $T plan cold --target=geo:2%
 bun $T run cold --mode=confirm --rounds=12        # adds lease~aa itself
 ```
 
-**Research columns.** Other libraries' cold computeds (Preact Signals') would add a dependency to
+**Research variants.** Other libraries' cold computeds (Preact Signals') would add a dependency to
 bench/, so they run from a directory outside the repo through `BENCH_VARIANTS`, as the store suite's
-research columns do. That directory holds every column the run names (link `lease.ts` and
+research variants do. That directory holds every variant the run names (link `lease.ts` and
 `persistent.ts` into it) and a `node_modules` with the library; a variant there imports only
-`../groups.ts`'s types, which are erased. A Preact column:
+`../groups.ts`'s types, which are erased. A Preact variant:
 
 ```ts
 // preact.ts: a graph built once that goes cold on its own (unsubscribes with its last subscriber)
@@ -58,7 +58,7 @@ export const source = (value: number): object => signal(value);
 export const write = (s: object, value: number): void => {
   (s as { value: number }).value = value;
 };
-export const read = (node: object): number => (node as { readonly value: number }).value;
+export const read = (source: object): number => (source as { readonly value: number }).value;
 export const computed = (fn: () => number): object => make(fn);
 export const subsystem = (build: () => readonly object[]) => {
   const leaves = build();

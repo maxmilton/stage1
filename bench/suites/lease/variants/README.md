@@ -1,10 +1,10 @@
 # Lease suite variants: the adapter contract
 
-One file per column, `variants/<name>.ts`; every file not starting with `_` or `.` is a column.
+One file per variant, `variants/<name>.ts`; every file not starting with `_` or `.` is a variant.
 Each imports the library as `stage1/src/…` (the root tree's, or `--root`'s: tool/bundle.ts
 `rootPlugin`):
 
-| column       | design                                                                                         |
+| variant      | design                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------- |
 | `lease`      | stage1's `lease` and `leaseScope` (the base)                                                   |
 | `idempotent` | a lease returning an idempotent release per acquisition (a closure each), `leaseScope` over it |

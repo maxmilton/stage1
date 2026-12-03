@@ -1,13 +1,10 @@
 // The selftest suite's groups and case names (stable: records compare by them). The runner runs each
 // group in a fresh process or page per column per round; cases.ts implements them, in this order.
 
-/** A column: the work it does in every case, in percent of the base's (base 100). */
+/** A variant: the work it does in every case, in percent of the base's (base 100). */
 export interface Meta {
   percent: number;
 }
-
-/** Whether to run a case (run.ts --cases). */
-export type Want = (name: string) => boolean;
 
 export const GROUPS = {
   alu: { cases: ["alu_imul", "alu_branch", "alu_float"] },

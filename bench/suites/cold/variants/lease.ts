@@ -11,20 +11,20 @@ import {
   set,
   signal,
 } from "stage1/src/signal.ts";
-import type { Node, Observe, Subsystem } from "../groups.ts";
+import type { Observe, Source, Subsystem } from "../groups.ts";
 
-type Value = ReturnType<typeof signal<number>>;
+type Signal = ReturnType<typeof signal<number>>;
 
 export const meta = { strategy: "disposed" };
-export const source = (value: number): Node => signal(value);
-export const write = (target: Node, value: number): void => {
-  set(target as Value, value);
+export const source = (value: number): Source => signal(value);
+export const write = (sig: Source, value: number): void => {
+  set(sig as Signal, value);
 };
-export const read = (node: Node): number => get(node as Value);
-export const computed = (fn: () => number): Node => make(fn);
+export const read = (src: Source): number => get(src as Signal);
+export const computed = (fn: () => number): Source => make(fn);
 
-export const subsystem = (build: () => readonly Node[]): Subsystem => {
-  let current: readonly Node[] = [];
+export const subsystem = (build: () => readonly Source[]): Subsystem => {
+  let current: readonly Source[] = [];
   const acquire = leaseScope(
     // oxlint-disable-next-line no-empty-function -- a provider with no work of its own
     scope(() => {}),

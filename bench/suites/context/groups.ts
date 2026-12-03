@@ -12,13 +12,13 @@
 /** A context key, opaque to the cases. */
 export type Key = object;
 
-/** What a column says about itself (variants/README.md). */
+/** What a variant says about itself (variants/README.md). */
 export interface Meta {
   /** Resolves through owners: false for `none`, whose lookup and width cases are n/a. */
   lookup: boolean;
 }
 
-/** The column's adapter (variants/README.md), bound by suite.ts's entry. */
+/** The variant's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface ContextApi {
   meta: Meta;
   context: () => Key;
@@ -27,9 +27,6 @@ export interface ContextApi {
   /** The value of the nearest owner, from the current one up, that registered one for `key`. */
   inject: (key: Key) => unknown;
 }
-
-/** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
 
 export const GROUPS = {
   lookup: {

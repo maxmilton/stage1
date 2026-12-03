@@ -4,7 +4,7 @@ What stage1's shared lifetimes (`src/composables/lease.ts`, `src/composables/lea
 against the designs weighed with them. Columns are `variants/*.ts` (variants/README.md has the
 adapter contract):
 
-| column       | design                                                                                         |
+| variant      | design                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------- |
 | `lease`      | stage1's `lease` and `leaseScope` (the base)                                                   |
 | `idempotent` | a lease returning an idempotent release per acquisition (a closure each), `leaseScope` over it |

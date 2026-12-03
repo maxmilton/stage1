@@ -1,5 +1,5 @@
 // Store variant lookup for the suite and its sizes (ported from the earlier store harness). The
-// columns are variants/*.ts (variants/README.md); BENCH_VARIANTS=<dir> takes them from another
+// variants are defined in variants/*.ts (variants/README.md); BENCH_VARIANTS=<dir> takes them from another
 // directory (such as research variants kept outside this tree). A variant's src/ imports resolve
 // into the run's root tree (bundle.ts rootPlugin).
 // oxlint-disable node/no-sync typescript/no-non-null-assertion unicorn/prefer-type-error -- kept as ported
@@ -87,7 +87,7 @@ export const variantMeta = async (column: string): Promise<Meta> => {
   return meta as Meta;
 };
 
-/** The cases the column cannot run, from its meta. */
+/** The cases the variant cannot run, from its meta. */
 export const unrunnable = (meta: Meta): ReadonlySet<string> =>
   new Set([...(meta.tracked ? [] : TRACKED), ...(meta.signalOf ? [] : SIGNAL_OF)]);
 

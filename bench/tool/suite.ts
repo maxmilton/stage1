@@ -9,6 +9,9 @@ import { basename, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { INFRA } from "./config.ts";
 
+/** Whether a case is selected and runnable for the variant. */
+export type CaseFilter = (caseName: string) => boolean;
+
 export interface Loaded {
   /** Recorded in the run's `metas`. */
   meta: unknown;
@@ -137,7 +140,7 @@ export const entryOf = (
   ...args: Parameters<Suite["entry"]>
 ): string => withPrelude(suite, prelude, suite.entry(...args));
 
-/** Source for suites that call a group synchronously with an adapter and a case predicate. */
+/** Source calling the `<group>Group` export synchronously with an adapter and a case predicate. */
 export const adapterEntry =
   (
     adapter: readonly string[],
@@ -145,7 +148,7 @@ export const adapterEntry =
     casesFile: string,
   ): Suite["entry"] =>
   (variant, _loaded, group, cases, na) => {
-    const fn = `${group}Suite`;
+    const fn = `${group}Group`;
     const quote = JSON.stringify;
     return [
       `import { ${adapter.join(", ")} } from ${quote(variantFile(variant))};`,

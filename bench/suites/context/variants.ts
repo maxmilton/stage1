@@ -1,5 +1,5 @@
 // Context variant lookup for the suite and its sizes (the lease suite's, for this adapter). The
-// columns are variants/*.ts (variants/README.md); BENCH_VARIANTS=<dir> takes them from another
+// variants are defined in variants/*.ts (variants/README.md); BENCH_VARIANTS=<dir> takes them from another
 // directory. A variant's src/ imports resolve into the run's root tree (bundle.ts rootPlugin).
 // oxlint-disable node/no-sync unicorn/prefer-type-error -- one check per command; as the store suite's
 

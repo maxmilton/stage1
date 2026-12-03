@@ -1,5 +1,5 @@
 // The selftest suite: columns that differ from the base by known amounts of work, so a run shows
-// the tool's own detection and false positives (README.md). Columns are variants/*.ts (any not
+// the tool's own detection and false positives (README.md). Variants are defined in variants/*.ts (any not
 // starting with `_` or `.`), each only `meta = { percent }`: `base` 100, `up2` 102, `up5` 105,
 // `up10` 110, `down5` 95. It imports nothing from stage1's src/, so it has no prelude.
 // oxlint-disable node/no-sync -- one check per command
@@ -22,12 +22,12 @@ const entry = (variant: string, _loaded: Loaded, group: string, cases: string): 
   const quote = JSON.stringify;
   return [
     `import { meta } from ${quote(variantFile(variant))};`,
-    `import { ${group}Suite } from ${quote(`${import.meta.dir}/cases.ts`)};`,
+    `import { ${group}Group } from ${quote(`${import.meta.dir}/cases.ts`)};`,
     "globalThis.benchLoaded = performance.now();",
     `const cases = new RegExp(${quote(cases)}, "u");`,
     "let rows = [];",
     "let error;",
-    `try { rows = ${group}Suite(meta.percent, (name) => cases.test(name)); }`,
+    `try { rows = ${group}Group(meta.percent, (name) => cases.test(name)); }`,
     "catch (caught) { error = String(caught?.stack ?? caught); }",
     "globalThis.benchReport(rows, error);",
   ].join("\n");

@@ -8,11 +8,11 @@ imports nothing from stage1's `src/`, so it has no prelude and `--root` changes 
 
 ## Columns
 
-A column is `variants/<name>.ts`, which holds only `export const meta = { percent: P }`: each case of
-the column does P% of the base's work per sample at the base's op count, so its true ratio to the
+A variant is defined in `variants/<name>.ts`, which holds only `export const meta = { percent: P }`: each case of
+the variant does P% of the base's work per sample at the base's op count, so its true ratio to the
 base is P / 100 in every case and in the geomean.
 
-| column    | percent | true ratio                             |
+| variant   | percent | true ratio                             |
 | --------- | ------- | -------------------------------------- |
 | `base`    | 100     | the base                               |
 | `up2`     | 102     | 1.02                                   |
@@ -88,7 +88,7 @@ its true ratio: over blocks of 7 repetitions (a process's median, as a run's per
 within 0.36%, with 95% intervals of ±0.1–0.4%; per repetition within 0.25% (`scan_gather` 0.52%,
 its intervals ±0.7–1.1% from its samples' tail). The largest bias an interval excluded was +0.36%
 (bun `chase_objects` at 1.05, blocks: [+0.08, +0.63]). `CASES` (cases.ts) is how such a script
-reaches a case's sample function. Chromium arms have no such check; the first runs (below) cover
+reaches a case's sample function. Chromium engines have no such check; the first runs (below) cover
 them, but for `scan_gather`, whose per-case intervals there (about ±2% on bun, ±1.2–1.7% on
 chrome-maglev) are too wide to check ±0.5% end to end: its per-case known answer is unverified on
 bun and chrome-maglev outside one process.

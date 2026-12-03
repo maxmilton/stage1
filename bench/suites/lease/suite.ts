@@ -1,5 +1,5 @@
 // The lease suite: what stage1's shared lifetimes cost (src/composables/lease.ts, src/composables/lease-scope.ts) against the
-// designs weighed with them. Columns are variants/*.ts (variants/README.md): `lease` (stage1's, the
+// designs weighed with them. Variants are defined in variants/*.ts (variants/README.md): `lease` (stage1's, the
 // base), `idempotent` (a release closure per acquisition), `direct` (leaseScope as one counter) and
 // `noshare` (a generation per acquisition). Every src/ import resolves into this tree, or into
 // --root. Every bundle first calls prelude.ts (the app-state prelude).

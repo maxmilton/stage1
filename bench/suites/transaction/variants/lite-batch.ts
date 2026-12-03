@@ -3,7 +3,7 @@
 import { batch, set, type Signal } from "stage1/src/lite/signal.ts";
 
 interface Handle {
-  get: <T>(signal: Signal<T>) => T;
+  get: <T>(source: Signal<T>) => T;
   set: <T>(signal: Signal<T>, value: T) => void;
   savepoint: <R>(fn: (tx: Handle) => R) => R;
 }

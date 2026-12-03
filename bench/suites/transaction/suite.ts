@@ -1,5 +1,5 @@
 // The transaction suite: what stage1's staged writes cost (src/composables/transaction.ts) against
-// the designs weighed with them and a plain batch. Columns are variants/*.ts (variants/README.md):
+// the designs weighed with them and a plain batch. Variants are defined in variants/*.ts (variants/README.md):
 // `transaction` (stage1's, the base), `flat` (one interleaved array), `map` (a Map per handle),
 // `eager` (writes at once, undone on a throw) and `batch` (writes at once, kept on a throw), and on
 // stage1/lite `lite-transaction` (lite's base) and `lite-batch`. Every src/ import resolves into

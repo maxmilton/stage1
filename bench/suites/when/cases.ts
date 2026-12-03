@@ -17,7 +17,8 @@
 
 import { collect, measure, measureParts, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Handle, Sig, Want, WhenApi } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
+import type { Handle, Source, WhenApi } from "./groups.ts";
 
 let sink = 0;
 const hit = (): void => {
@@ -25,8 +26,8 @@ const hit = (): void => {
 };
 const odd = (value: number): boolean => (value & 1) === 1;
 
-/** Conditions per pass in the `*_1000` cases. */
-const OBSERVERS = 1000;
+/** Conditions per repetition in the `*_1000` cases. */
+const CONDITIONS = 1000;
 
 /** A holder of `count` handles, filled by index (it never grows). */
 const holder = (count: number): Handle[] => Array.from({ length: count }, (): Handle => undefined);
@@ -40,21 +41,21 @@ const dropAll = ({ drop }: WhenApi, all: Handle[], count: number): void => {
   }
 };
 
-const nowCase = (api: WhenApi, name: string, passes: number): Row => {
+const nowCase = (api: WhenApi, name: string, reps: number): Row => {
   const { signal, whenSource } = api;
   const s = signal(1);
-  const all = holder(OBSERVERS);
+  const all = holder(CONDITIONS);
   const samples = measureParts(() => {
     let ms = 0;
-    for (let p = 0; p < passes; p++) {
+    for (let p = 0; p < reps; p++) {
       const start = performance.now();
-      for (let i = 0; i < OBSERVERS; i++) all[i] = whenSource(s, odd, hit);
+      for (let i = 0; i < CONDITIONS; i++) all[i] = whenSource(s, odd, hit);
       ms += performance.now() - start;
-      dropAll(api, all, OBSERVERS);
+      dropAll(api, all, CONDITIONS);
     }
     return ms;
   });
-  return [name, passes * OBSERVERS, samples];
+  return [name, reps * CONDITIONS, samples];
 };
 
 const cycleCase = (api: WhenApi, name: string, ops: number): Row => {
@@ -73,29 +74,29 @@ const cycleCase = (api: WhenApi, name: string, ops: number): Row => {
   return [name, ops, samples];
 };
 
-export const onceSuite = (api: WhenApi, want: Want): Row[] => {
+export const onceGroup = (api: WhenApi, want: CaseFilter): Row[] => {
   const { signal, set, whenSource, drop } = api;
   const rows: Row[] = [];
   if (want("now_1000")) rows.push(nowCase(api, "now_1000", n([18, 21, 12])));
   if (want("later_1000")) {
-    const passes = n([27, 13, 17]);
+    const reps = n([27, 13, 17]);
     const s = signal(0);
-    const all = holder(OBSERVERS);
+    const all = holder(CONDITIONS);
     let t = 0;
     const samples = measureParts(() => {
       let ms = 0;
-      for (let p = 0; p < passes; p++) {
+      for (let p = 0; p < reps; p++) {
         t += 2;
         set(s, t);
         const start = performance.now();
-        for (let i = 0; i < OBSERVERS; i++) all[i] = whenSource(s, odd, hit);
+        for (let i = 0; i < CONDITIONS; i++) all[i] = whenSource(s, odd, hit);
         set(s, t + 1);
         ms += performance.now() - start;
-        dropAll(api, all, OBSERVERS);
+        dropAll(api, all, CONDITIONS);
       }
       return ms;
     });
-    rows.push(["later_1000", passes * OBSERVERS, samples]);
+    rows.push(["later_1000", reps * CONDITIONS, samples]);
   }
   if (want("cycle")) rows.push(cycleCase(api, "cycle", n([48_000, 18_000, 25_000])));
   if (want("wait10")) {
@@ -144,7 +145,7 @@ export const onceSuite = (api: WhenApi, want: Want): Row[] => {
   return rows;
 };
 
-export const multiSuite = (api: WhenApi, want: Want): Row[] => {
+export const multiGroup = (api: WhenApi, want: CaseFilter): Row[] => {
   const { signal, get, set, whenSource, drop } = api;
   const rows: Row[] = [];
   if (want("and3")) {
@@ -207,7 +208,7 @@ export const multiSuite = (api: WhenApi, want: Want): Row[] => {
 };
 
 /** The once group's now and cycle cases, made inside a scope's body (an owner for every one). */
-export const ownedSuite = (api: WhenApi, want: Want): Row[] => {
+export const ownedGroup = (api: WhenApi, want: CaseFilter): Row[] => {
   const scope = api.scope!;
   const rows: Row[] = [];
   const root = scope(() => {
@@ -220,7 +221,7 @@ export const ownedSuite = (api: WhenApi, want: Want): Row[] => {
 };
 
 /** Bytes per condition of one signal, handles kept: pending, then after one write satisfied all. */
-export const memSuite = (api: WhenApi, want: Want): Row[] => {
+export const memGroup = (api: WhenApi, want: CaseFilter): Row[] => {
   const { signal, set, whenSource } = api;
   const heap = (): number => {
     collect();
@@ -235,7 +236,7 @@ export const memSuite = (api: WhenApi, want: Want): Row[] => {
   for (const [name, satisfy] of cases) {
     if (!want(name)) continue;
     const run = (): number => {
-      const s: Sig = signal(0);
+      const s: Source = signal(0);
       // A new holder per run, so the last run's conditions are garbage before `before`
       const all = holder(count);
       const before = heap();

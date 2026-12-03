@@ -32,6 +32,9 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
 - Use ref key for the marker's key, ref index for its numeric position, ref path for a route from
   the root, and ref walk for traversal across refs. Preserve the compiler's compact metadata:
   `k` (ref keys), `d` (legacy walk distances), and `p` (encoded ref walk).
+- Use suite for the comparison definition and group for an ordered set of cases. Benchmark group
+  exports use `<group>Group` and share `CaseFilter`. Distinguish a variant from a column that runs
+  it. Preserve suite, group, case and variant identifiers, record keys and measured workloads.
 
 ## Types
 

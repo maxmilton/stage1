@@ -4,9 +4,9 @@
 
 import type { Signal } from "stage1/src/signal.ts";
 
-/** What a column says about itself (variants/README.md). */
+/** What a variant says about itself (variants/README.md). */
 export interface Meta {
-  /** The core the column's transaction publishes through. */
+  /** The core the variant's transaction publishes through. */
   tier: "stage1" | "lite";
   /** Writes wait for the callback's return (false: `tx.set` writes at once). */
   staged: boolean;
@@ -16,29 +16,26 @@ export interface Meta {
 
 /** A transaction's handle, as the cases use it. */
 export interface Tx {
-  get: <T>(signal: Signal<T>) => T;
+  get: <T>(source: Signal<T>) => T;
   set: <T>(signal: Signal<T>, value: T) => void;
   savepoint: <R>(fn: (tx: Tx) => R) => R;
 }
 
-/** The column's adapter (variants/README.md), bound by suite.ts's entry. */
+/** The variant's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface TxApi {
   meta: Meta;
   transaction: <R>(fn: (tx: Tx) => R) => R;
   /** The tier's `signal`. */
   signal: <T>(value: T) => Signal<T>;
   /**
-   * Calls `fn` with each value of `signal` (stage1: `effect`; lite: `sub`); returns its
+   * Calls `fn` with each value of `source` (stage1: `effect`; lite: `sub`); returns its
    * disposal.
    */
-  watch: <T>(signal: Signal<T>, fn: (value: T) => void) => () => void;
+  watch: <T>(source: Signal<T>, fn: (value: T) => void) => () => void;
 }
 
 /** Cases that need stage1's effects or computeds: n/a on lite columns. */
 export const STAGE1_ONLY: readonly string[] = ["pub_shared_8", "pub_diamond"];
-
-/** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
 
 export const GROUPS = {
   stage: { cases: ["write_1", "write_8", "write_32", "rmw_8", "read_8", "abort_8", "abort_early"] },

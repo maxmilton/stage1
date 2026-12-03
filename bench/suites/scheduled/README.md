@@ -6,7 +6,7 @@ K writes, then the drain of a manual scheduler that every column shares, so the 
 core's, not the event loop's. Columns are `variants/*.ts` (variants/README.md has the adapter
 contract):
 
-| column           | tier   | runners                                                                                 |
+| variant          | tier   | runners                                                                                 |
 | ---------------- | ------ | --------------------------------------------------------------------------------------- |
 | `effect`         | stage1 | `effect()` and `sub()`: fn on every write (the stage1 base)                             |
 | `scheduled`      | stage1 | `scheduledEffect()` and `scheduledSub()`                                                |

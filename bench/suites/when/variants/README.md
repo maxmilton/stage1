@@ -1,10 +1,10 @@
 # When suite variants: the adapter contract
 
-One file per column, `variants/<name>.ts`; every file not starting with `_` or `.` is a column.
+One file per variant, `variants/<name>.ts`; every file not starting with `_` or `.` is a variant.
 Each imports the library as `stage1/src/…` (the root tree's, or `--root`'s: tool/bundle.ts
 `rootPlugin`):
 
-| column      | tier   | form      | design                                                                                             |
+| variant     | tier   | form      | design                                                                                             |
 | ----------- | ------ | --------- | -------------------------------------------------------------------------------------------------- |
 | `when`      | stage1 | predicate | stage1's `when` (src/composables/when.ts): self-disposal, fn under the caller's owner (base)       |
 | `self`      | stage1 | predicate | Option A: self-disposal through `owner()`, fn untracked under the disposed effect                  |
@@ -19,14 +19,14 @@ Each imports the library as `stage1/src/…` (the root tree's, or `--root`'s: to
 | `lite`      | lite   | source    | examples/when-lite.ts: `.v` checked first, else a self-disposing lite subscription (the lite base) |
 | `lite-flag` | lite   | source    | a lite subscription with a completion flag, disposed after `sub()` returns when it held at once    |
 
-Adapter exports (all required; `undefined` where the column has no such thing):
+Adapter exports (all required; `undefined` where the variant has no such thing):
 
 | export                         | does                                                                                   |
 | ------------------------------ | -------------------------------------------------------------------------------------- |
 | `meta`                         | `{ tier: "stage1" \| "lite", form: "predicate" \| "source" }` (groups.ts `unrunnable`) |
 | `signal`, `get`, `set`         | the tier's own                                                                         |
 | `computed`, `scope`            | stage1's (chain2, scope8, the owned group); `undefined` on lite                        |
-| `when(predicate, fn)`          | the column's one-shot condition on any reads; `undefined` in the source form           |
+| `when(predicate, fn)`          | the variant's one-shot condition on any reads; `undefined` in the source form          |
 | `whenSource(source, test, fn)` | one signal's condition: the source form's own, or `when(() => test(get(source)), fn)`  |
 | `drop(handle)`                 | the tier's `dispose`; cases skip it for an undefined handle                            |
 

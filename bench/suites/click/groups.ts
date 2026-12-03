@@ -15,7 +15,7 @@ export type Handler = (event: Event) => unknown;
 /** A click root: a component's own element, or a web component's shadow root. */
 export type Root = Element | ShadowRoot;
 
-/** What a column says about itself (variants/README.md). */
+/** What a variant says about itself (variants/README.md). */
 export interface Meta {
   /** Where its click listeners sit. */
   listens: "page" | "root" | "element";
@@ -30,7 +30,7 @@ export interface Meta {
   shadow: boolean;
 }
 
-/** The column's adapter (variants/README.md), bound by suite.ts's entry. */
+/** The variant's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface ClickApi {
   meta: Meta;
   /** Listens for the whole page, once, before anything is mounted. */
@@ -42,9 +42,6 @@ export interface ClickApi {
   /** What its listener calls. */
   dispatch: (event: Event) => unknown;
 }
-
-/** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
 
 export const GROUPS = {
   walk: { cases: ["walk_hit0", "walk_hit3", "walk_hit16", "walk_miss8", "walk_miss40"] },
@@ -77,7 +74,7 @@ const EACH_CASES: readonly string[] = [
   "elements",
 ];
 
-/** The cases the column cannot run as the same work, from its meta. */
+/** The cases the variant cannot run as the same work, from its meta. */
 export const unrunnable = (meta: Meta): ReadonlySet<string> =>
   new Set([
     ...(meta.plain ? [] : GROUPS.walk.cases),

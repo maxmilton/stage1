@@ -7,7 +7,7 @@ reaches its owner through its newer siblings: `ownerOf`, src/signal.ts I3). Colu
 `variants/*.ts` (variants/README.md has the adapter contract). `inlined` differs from `inject` only in
 the walk; the other columns that walk owners inline it too, so compare them with `inlined`:
 
-| column     | design                                                                                  |
+| variant    | design                                                                                  |
 | ---------- | --------------------------------------------------------------------------------------- |
 | `inject`   | stage1's: a WeakMap per key from owner to a box `{ v }`, the walk `ownerOf` (the base)  |
 | `inlined`  | the same storage, the walk inlined                                                      |

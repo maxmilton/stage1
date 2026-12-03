@@ -4,7 +4,7 @@
 
 import type { Scope } from "stage1/src/signal.ts";
 
-/** What a column says about itself (variants/README.md). */
+/** What a variant says about itself (variants/README.md). */
 export interface Meta {
   /** Acquisitions share one generation (false: each acquisition starts its own). */
   shared: boolean;
@@ -13,16 +13,13 @@ export interface Meta {
 /** A lease's acquire: every call returns the release of that acquisition. */
 export type Acquire = () => () => void;
 
-/** The column's adapter (variants/README.md), bound by suite.ts's entry. */
+/** The variant's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface LeaseApi {
   meta: Meta;
   lease: (start: () => () => void) => Acquire;
   // oxlint-disable-next-line typescript/no-invalid-void-type -- scope()'s own init type
   leaseScope: (provider: Scope, init: () => void | (() => void)) => Acquire;
 }
-
-/** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
 
 export const GROUPS = {
   hot: { cases: ["acquire_running", "cycle", "cycle_1024"] },

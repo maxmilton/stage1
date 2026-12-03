@@ -5,7 +5,7 @@ What stage1's `transaction` (`src/composables/transaction.ts` and
 against the designs weighed with it and against a plain `batch`. Columns are `variants/*.ts`
 (variants/README.md has the adapter contract):
 
-| column             | tier   | design                                                                                                                |
+| variant            | tier   | design                                                                                                                |
 | ------------------ | ------ | --------------------------------------------------------------------------------------------------------------------- |
 | `transaction`      | stage1 | stage1's: two parallel arrays per handle (signals, values) searched with `indexOf`, one `batch` at the end (the base) |
 | `flat`             | stage1 | one interleaved `[signal, value, …]` array per handle                                                                 |
@@ -146,4 +146,4 @@ Sizes (`size`, brotli, Bun + terser; Bun + swc within 10 B): `transaction` adds 
 
 Not in this suite: the earlier per-study harness this suite replaces also ran the designs on V8
 5.1 and 6.8 (Node 6 and 10, for TV-era Chromium), where `flat` and `map` stood about where they
-do here; the tool has no old-Chromium arm yet.
+do here; the tool has no old-Chromium engine yet.

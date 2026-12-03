@@ -19,7 +19,8 @@
 
 import { collect, measure, measureParts, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Handle, ScheduledApi, Sig, Want } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
+import type { Handle, ScheduledApi, Source } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -41,19 +42,19 @@ const drain = (): void => {
   queued = 0;
 };
 
-/** Runners per life pass. */
-const OBSERVERS = 1000;
+/** Runners per repetition of the life cases. */
+const RUNNERS = 1000;
 /** Runners of one signal in fan-out cases. */
 const FAN = 256;
 
 /** `count` signals of `api`, values 0…count-1. */
-const signals = ({ signal }: ScheduledApi, count: number): Sig[] =>
+const signals = ({ signal }: ScheduledApi, count: number): Source[] =>
   Array.from({ length: count }, (_, i) => signal(i));
 
 /** A holder of `count` handles, filled by index (it never grows). */
 const holder = (count: number): Handle[] => Array.from({ length: count }, () => jobs as Handle);
 
-export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const windowGroup = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, set, batch, drop } = api;
   const observe = api.observe!;
   const rows: Row[] = [];
@@ -80,21 +81,21 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   }
   if (want("d4_k8")) {
     const reps = n([15_000, 7300, 7900]);
-    const src = signals(api, 4);
+    const sources = signals(api, 4);
     const h = observe(
       () => {
         let sum = 0;
-        for (let i = 0; i < 4; i++) sum = (sum + get(src[i])) & 0xfffff;
+        for (let i = 0; i < 4; i++) sum = (sum + get(sources[i])) & 0xfffff;
         sink = (sink + sum) & 0xfffff;
       },
       schedule,
-      src,
+      sources,
     );
     drain();
     let t = 100;
     const samples = measure(() => {
       for (let r = 0; r < reps; r++) {
-        for (let k = 0; k < 8; k++) set(src[k & 3], ++t);
+        for (let k = 0; k < 8; k++) set(sources[k & 3], ++t);
         drain();
       }
     });
@@ -103,21 +104,21 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   }
   if (want("d16_k64")) {
     const reps = n([670, 980, 310]);
-    const src = signals(api, 16);
+    const sources = signals(api, 16);
     const h = observe(
       () => {
         let sum = 0;
-        for (let i = 0; i < 16; i++) sum = (sum + get(src[i])) & 0xfffff;
+        for (let i = 0; i < 16; i++) sum = (sum + get(sources[i])) & 0xfffff;
         sink = (sink + sum) & 0xfffff;
       },
       schedule,
-      src,
+      sources,
     );
     drain();
     let t = 100;
     const samples = measure(() => {
       for (let r = 0; r < reps; r++) {
-        for (let k = 0; k < 64; k++) set(src[k & 15], ++t);
+        for (let k = 0; k < 64; k++) set(sources[k & 15], ++t);
         drain();
       }
     });
@@ -126,21 +127,21 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   }
   if (want("d64_k64")) {
     const reps = n([240, 330, 100]);
-    const src = signals(api, 64);
+    const sources = signals(api, 64);
     const h = observe(
       () => {
         let sum = 0;
-        for (let i = 0; i < 64; i++) sum = (sum + get(src[i])) & 0xfffff;
+        for (let i = 0; i < 64; i++) sum = (sum + get(sources[i])) & 0xfffff;
         sink = (sink + sum) & 0xfffff;
       },
       schedule,
-      src,
+      sources,
     );
     drain();
     let t = 100;
     const samples = measure(() => {
       for (let r = 0; r < reps; r++) {
-        for (let k = 0; k < 64; k++) set(src[k], ++t);
+        for (let k = 0; k < 64; k++) set(sources[k], ++t);
         drain();
       }
     });
@@ -149,46 +150,46 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   }
   if (want("comp4_k64")) {
     const reps = n([330, 740, 430]);
-    const src = signals(api, 4);
-    const computed = api.computed!;
-    const reads = src.map((s) => computed(() => get(s) * 2));
+    const sources = signals(api, 4);
+    const makeComputed = api.computed!;
+    const computeds = sources.map((s) => makeComputed(() => get(s) * 2));
     const h = observe(
       () => {
         let sum = 0;
-        for (let i = 0; i < 4; i++) sum = (sum + get(reads[i])) & 0xfffff;
+        for (let i = 0; i < 4; i++) sum = (sum + get(computeds[i])) & 0xfffff;
         sink = (sink + sum) & 0xfffff;
       },
       schedule,
-      reads,
+      computeds,
     );
     drain();
     let t = 100;
     const samples = measure(() => {
       for (let r = 0; r < reps; r++) {
-        for (let k = 0; k < 64; k++) set(src[k & 3], ++t);
+        for (let k = 0; k < 64; k++) set(sources[k & 3], ++t);
         drain();
       }
     });
     drop(h);
-    for (const c of reads) drop(c);
+    for (const c of computeds) drop(c);
     rows.push(["comp4_k64", reps, samples]);
   }
   if (want("batch16_k64")) {
     const reps = n([6900, 8000, 11_000]);
-    const src = signals(api, 16);
+    const sources = signals(api, 16);
     const h = observe(
       () => {
         let sum = 0;
-        for (let i = 0; i < 16; i++) sum = (sum + get(src[i])) & 0xfffff;
+        for (let i = 0; i < 16; i++) sum = (sum + get(sources[i])) & 0xfffff;
         sink = (sink + sum) & 0xfffff;
       },
       schedule,
-      src,
+      sources,
     );
     drain();
     let t = 100;
     const writes = (): void => {
-      for (let k = 0; k < 64; k++) set(src[k & 15], ++t);
+      for (let k = 0; k < 64; k++) set(sources[k & 15], ++t);
     };
     const samples = measure(() => {
       for (let r = 0; r < reps; r++) {
@@ -201,22 +202,22 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   }
   if (want("fn2000_k8")) {
     const reps = n([96, 53, 120]);
-    const src = signals(api, 4);
+    const sources = signals(api, 4);
     const h = observe(
       () => {
         let v = 0;
-        for (let i = 0; i < 4; i++) v = (v + get(src[i])) & 0xfffff;
+        for (let i = 0; i < 4; i++) v = (v + get(sources[i])) & 0xfffff;
         for (let i = 0; i < 2000; i++) v = (v * 31 + i) % 1_000_003;
         sink = (sink + v) & 0xfffff;
       },
       schedule,
-      src,
+      sources,
     );
     drain();
     let t = 100;
     const samples = measure(() => {
       for (let r = 0; r < reps; r++) {
-        for (let k = 0; k < 8; k++) set(src[k & 3], ++t);
+        for (let k = 0; k < 8; k++) set(sources[k & 3], ++t);
         drain();
       }
     });
@@ -280,7 +281,7 @@ export const windowSuite = (api: ScheduledApi, want: Want): Row[] => {
   return rows;
 };
 
-export const fanoutSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const fanoutGroup = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, set, drop } = api;
   const observe = api.observe!;
   const rows: Row[] = [];
@@ -326,7 +327,7 @@ export const fanoutSuite = (api: ScheduledApi, want: Want): Row[] => {
   return rows;
 };
 
-export const subSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const subGroup = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { set, drop, observeSub } = api;
   const rows: Row[] = [];
   if (want("sub_k1")) {
@@ -434,95 +435,95 @@ export const subSuite = (api: ScheduledApi, want: Want): Row[] => {
 };
 
 /**
- * OBSERVERS runners of one signal per pass, made then dropped; rows time one side (ops =
+ * RUNNERS runners of one signal per repetition, made then dropped; rows time one side (ops =
  * runners).
  */
-export const lifeSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const lifeGroup = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, drop, observeSub } = api;
   const rows: Row[] = [];
   if (want("create_effect")) {
-    const passes = n([80, 130, 140]);
+    const reps = n([80, 130, 140]);
     const observe = api.observe!;
     const [a] = signals(api, 1);
-    const deps = [a];
+    const dependencies = [a];
     const fn = (): void => {
       sink = (sink + get(a)) & 0xfffff;
     };
-    const all = holder(OBSERVERS);
+    const all = holder(RUNNERS);
     const samples = measureParts(() => {
       let ms = 0;
-      for (let p = 0; p < passes; p++) {
+      for (let p = 0; p < reps; p++) {
         const start = performance.now();
-        for (let i = 0; i < OBSERVERS; i++) all[i] = observe(fn, schedule, deps);
+        for (let i = 0; i < RUNNERS; i++) all[i] = observe(fn, schedule, dependencies);
         ms += performance.now() - start;
         // composed's first runs, never drained
         queued = 0;
-        for (let i = 0; i < OBSERVERS; i++) drop(all[i]);
+        for (let i = 0; i < RUNNERS; i++) drop(all[i]);
       }
       return ms;
     });
-    rows.push(["create_effect", passes * OBSERVERS, samples]);
+    rows.push(["create_effect", reps * RUNNERS, samples]);
   }
   if (want("dispose_effect")) {
-    const passes = n([120, 120, 150]);
+    const reps = n([120, 120, 150]);
     const observe = api.observe!;
     const [a] = signals(api, 1);
-    const deps = [a];
+    const dependencies = [a];
     const fn = (): void => {
       sink = (sink + get(a)) & 0xfffff;
     };
-    const all = holder(OBSERVERS);
+    const all = holder(RUNNERS);
     const samples = measureParts(() => {
       let ms = 0;
-      for (let p = 0; p < passes; p++) {
-        for (let i = 0; i < OBSERVERS; i++) all[i] = observe(fn, schedule, deps);
+      for (let p = 0; p < reps; p++) {
+        for (let i = 0; i < RUNNERS; i++) all[i] = observe(fn, schedule, dependencies);
         queued = 0;
         const start = performance.now();
-        for (let i = 0; i < OBSERVERS; i++) drop(all[i]);
+        for (let i = 0; i < RUNNERS; i++) drop(all[i]);
         ms += performance.now() - start;
       }
       return ms;
     });
-    rows.push(["dispose_effect", passes * OBSERVERS, samples]);
+    rows.push(["dispose_effect", reps * RUNNERS, samples]);
   }
   if (want("create_sub")) {
-    const passes = n([84, 100, 58]);
+    const reps = n([84, 100, 58]);
     const [a] = signals(api, 1);
-    const all = holder(OBSERVERS);
+    const all = holder(RUNNERS);
     const samples = measureParts(() => {
       let ms = 0;
-      for (let p = 0; p < passes; p++) {
+      for (let p = 0; p < reps; p++) {
         const start = performance.now();
-        for (let i = 0; i < OBSERVERS; i++) all[i] = observeSub(a, add, schedule);
+        for (let i = 0; i < RUNNERS; i++) all[i] = observeSub(a, add, schedule);
         ms += performance.now() - start;
-        for (let i = 0; i < OBSERVERS; i++) drop(all[i]);
+        for (let i = 0; i < RUNNERS; i++) drop(all[i]);
       }
       return ms;
     });
-    rows.push(["create_sub", passes * OBSERVERS, samples]);
+    rows.push(["create_sub", reps * RUNNERS, samples]);
   }
   if (want("dispose_sub")) {
-    const passes = n([150, 150, 100]);
+    const reps = n([150, 150, 100]);
     const [a] = signals(api, 1);
-    const all = holder(OBSERVERS);
+    const all = holder(RUNNERS);
     const samples = measureParts(() => {
       let ms = 0;
-      for (let p = 0; p < passes; p++) {
-        for (let i = 0; i < OBSERVERS; i++) all[i] = observeSub(a, add, schedule);
+      for (let p = 0; p < reps; p++) {
+        for (let i = 0; i < RUNNERS; i++) all[i] = observeSub(a, add, schedule);
         const start = performance.now();
-        for (let i = 0; i < OBSERVERS; i++) drop(all[i]);
+        for (let i = 0; i < RUNNERS; i++) drop(all[i]);
         ms += performance.now() - start;
       }
       return ms;
     });
-    rows.push(["dispose_sub", passes * OBSERVERS, samples]);
+    rows.push(["dispose_sub", reps * RUNNERS, samples]);
   }
   bench.benchSink = sink;
   return rows;
 };
 
 /** Bytes per runner of one signal, retained (drained once: each in its resting state). */
-export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
+export const memGroup = (api: ScheduledApi, want: CaseFilter): Row[] => {
   const { get, drop, observeSub } = api;
   const heap = (): number => {
     collect();
@@ -530,11 +531,14 @@ export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
   };
   const count = Math.min(CAPACITY, n(100_000));
   const [a] = signals(api, 1);
-  const deps = [a];
+  const dependencies = [a];
   const fn = (): void => {
     sink = (sink + get(a)) & 0xfffff;
   };
-  /** Bytes per runner: pins `all` (a global reference, so no engine collects it early), reads. */
+  /**
+   * Bytes per runner: pins `all` (a global reference, so no engine collects it early), reads the
+   * heap.
+   */
   const per = (all: Handle[], before: number): number => {
     bench.benchSink = all;
     const bytes = (heap() - before) / count;
@@ -552,7 +556,7 @@ export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
         const all = holder(count);
         jobs.fill(idle);
         const before = heap();
-        for (let i = 0; i < count; i++) all[i] = observe(fn, schedule, deps);
+        for (let i = 0; i < count; i++) all[i] = observe(fn, schedule, dependencies);
         drain();
         return per(all, before);
       },

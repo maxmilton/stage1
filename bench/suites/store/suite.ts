@@ -1,5 +1,5 @@
 // The store suite (the earlier store harness, ported as the tool's first client): how fast app
-// state reads, writes and tracks in each form stage1 offers. Columns are variants/*.ts
+// state reads, writes and tracks in each form stage1 offers. Variants are defined in variants/*.ts
 // (variants.ts; any not starting with `_` or `.`): `signals` (a record of signals, get/set),
 // `klass` (a hand-written class, the README recipe) and `reactive` (the removed reactive()). That
 // harness's groups and cases, unchanged. Every src/ import resolves into this tree, or into
@@ -8,7 +8,7 @@
 
 import { TREE } from "../../tool/config.ts";
 import type { Loaded, Suite } from "../../tool/suite.ts";
-import { SUITES } from "./groups.ts";
+import { GROUPS } from "./groups.ts";
 import { sizeEntries, sizeSanity } from "./size.ts";
 import {
   ADAPTER,
@@ -22,7 +22,7 @@ import {
 
 const FORM_EXPORTS = ["readB", "writeA", "writeB", "writeC", "writeD"];
 
-/** The earlier store harness's entry source, unchanged but for the cases path. */
+/** The entry source ported from the earlier store harness. */
 const entry = (
   variant: string,
   { meta }: Loaded,
@@ -30,7 +30,7 @@ const entry = (
   cases: string,
   na: string[],
 ): string => {
-  const fn = `${group}Suite`;
+  const fn = `${group}Group`;
   const quote = JSON.stringify;
   return [
     `import { ${ADAPTER.join(", ")} } from ${quote(variantFile(variant))};`,
@@ -71,7 +71,7 @@ const objects = (variant: string): string => {
 
 export const suite: Suite = {
   name: "store",
-  groups: Object.fromEntries(Object.entries(SUITES).map(([group, { cases }]) => [group, cases])),
+  groups: Object.fromEntries(Object.entries(GROUPS).map(([group, { cases }]) => [group, cases])),
   defaults: { columns: ["signals", "klass", "reactive"] },
   picks: [
     ["create", "create4"],

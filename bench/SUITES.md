@@ -28,7 +28,12 @@ directory.
 ## Build and time the workload
 
 For a synchronous group that takes an adapter and a case predicate, use `adapterEntry` as in the
-[lease suite](suites/lease/suite.ts). A custom `entry` returns source code that sets
+[lease suite](suites/lease/suite.ts). Export each group as `<group>Group` (e.g. `readGroup`) and
+use the shared [`CaseFilter`](tool/suite.ts) type for the predicate. Existing external suites using
+`adapterEntry` must rename their former `<group>Suite` exports; suite, group and case identifiers
+and record keys are unchanged.
+
+A custom `entry` returns source code that sets
 `globalThis.benchLoaded = performance.now()` before the workload and calls
 `globalThis.benchReport(rows, error)` once when it finishes. Apply the case filter and skip the
 variant's `na` set.

@@ -51,7 +51,7 @@ export const sizeEntries = async (variant: string): Promise<SizeSet> => {
   const libPath = `${VARIANTS}/.size-lib-${variant}.ts`;
   const tier = quote(`${TREE}/src/${meta.tier === "lite" ? "lite/" : ""}signal.ts`);
   const fn = meta.form === "predicate" ? "when" : "whenSource";
-  const observer = meta.tier === "lite" ? "sub" : "effect";
+  const runnerApi = meta.tier === "lite" ? "sub" : "effect";
   const show =
     meta.tier === "lite"
       ? (i: number): string => `sub(s${i}, (v) => { nodes[${i}].className = String(v); });`
@@ -60,12 +60,12 @@ export const sizeEntries = async (variant: string): Promise<SizeSet> => {
   const lib = `import { ${fn} } from ${quote(libPath)};`;
   const owned = meta.tier === "stage1";
   const scopeImport = owned ? "scope, " : "";
-  const app = `import { ${scopeImport}${observer}, get, set, signal } from ${tier};\n${lib}`;
+  const app = `import { ${scopeImport}${runnerApi}, get, set, signal } from ${tier};\n${lib}`;
   return {
     files: { [libPath]: text.slice(0, at) },
     entries: {
       base: view(
-        `import { ${scopeImport}${observer}, get, set, signal } from ${tier};`,
+        `import { ${scopeImport}${runnerApi}, get, set, signal } from ${tier};`,
         1,
         [show],
         owned,

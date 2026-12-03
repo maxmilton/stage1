@@ -1,8 +1,8 @@
 // The click suite: what click handling costs through stage1's `handleClick` (src/events.ts) and
-// without it, from setting a handler to a click reaching it. Columns are variants/*.ts
+// without it, from setting a handler to a click reaching it. Variants are defined in variants/*.ts
 // (variants/README.md): `document` (one listener on the page, as apps write it: the base), the other
 // places to listen, direct listeners, and the dispatchers weighed with stage1's. The only suite that
-// needs a DOM: page arms only, so it names its own default engines. Every src/ import resolves into
+// needs a DOM: page engines only, so it names its own default engines. Every src/ import resolves into
 // this tree, or into --root. Every bundle first calls prelude.ts (the app-state prelude).
 
 import { TREE } from "../../tool/config.ts";
@@ -18,7 +18,7 @@ const entry = (
   cases: string,
   na: string[],
 ): string => {
-  const fn = `${group}Suite`;
+  const fn = `${group}Group`;
   const quote = JSON.stringify;
   return [
     `import { ${ADAPTER.join(", ")} } from ${quote(variantFile(variant))};`,
@@ -30,7 +30,7 @@ const entry = (
     "const log = [];",
     "let rows = [];",
     "try {",
-    'if (typeof document === "undefined") throw new Error("no DOM: the click suite runs on page arms only (--engines=chrome,…)");',
+    'if (typeof document === "undefined") throw new Error("no DOM: the click suite runs on page engines only (--engines=chrome,…)");',
     `rows = ${fn}(api, (name) => cases.test(name) && !skip.has(name));`,
     "} catch (error) { log.push(String(error?.stack ?? error)); }",
     `globalThis.benchReport(rows, log.length > 0 ? log.join("\\n") : undefined);`,

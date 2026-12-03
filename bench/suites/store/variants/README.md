@@ -1,10 +1,10 @@
 # Store suite variants: the adapter contract
 
-One file per column, `variants/<name>.ts`; every file not starting with `_` or `.` is a column.
+One file per variant, `variants/<name>.ts`; every file not starting with `_` or `.` is a variant.
 Each benchmarks the library as an app would use it, importing it as `stage1/src/…` (the root
 tree's, or `--root`'s: tool/bundle.ts `rootPlugin`):
 
-| column     | form                                                                                                |
+| variant    | form                                                                                                |
 | ---------- | --------------------------------------------------------------------------------------------------- |
 | `signals`  | a record of signals, read with `get()` and written with `set()` (the base)                          |
 | `klass`    | a hand-written class: a `$key` signal field plus a prototype get/set pair per key (README recipe)   |

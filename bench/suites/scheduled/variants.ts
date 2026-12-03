@@ -1,4 +1,4 @@
-// Scheduled variant lookup for the suite and its sizes. The columns are variants/*.ts
+// Scheduled variant lookup for the suite and its sizes. Variants are defined in variants/*.ts
 // (variants/README.md); a variant's src/ imports resolve into the run's root tree (bundle.ts
 // rootPlugin).
 // oxlint-disable node/no-sync -- one check per command

@@ -36,9 +36,9 @@ export const suite: Suite = {
   load: () => Promise.resolve({ meta: {}, na: new Set<string>() }),
   entry: (variant, _loaded, _group, pattern) => `
     import { list } from ${JSON.stringify(file(variant))};
-    import { run } from ${JSON.stringify(`${import.meta.dir}/cases.ts`)};
+    import { listGroup } from ${JSON.stringify(`${import.meta.dir}/cases.ts`)};
     globalThis.benchLoaded = performance.now();
-    try { globalThis.benchReport(run(list,${JSON.stringify(cases.filter((name) => new RegExp(pattern, "u").test(name)))})); }
+    try { globalThis.benchReport(listGroup(list,${JSON.stringify(cases.filter((name) => new RegExp(pattern, "u").test(name)))})); }
     catch(e) { globalThis.benchReport([],String(e.stack)); }`,
   size: {
     entries: (variant) =>

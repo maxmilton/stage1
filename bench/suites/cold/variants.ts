@@ -1,5 +1,5 @@
-// Cold variant lookup (the store suite's, for this adapter). The columns are variants/*.ts
-// (variants/README.md); BENCH_VARIANTS=<dir> takes them from another directory (research columns).
+// Cold variant lookup (the store suite's, for this adapter). Variants are defined in variants/*.ts
+// (variants/README.md); BENCH_VARIANTS=<dir> takes them from another directory (research variants).
 // oxlint-disable node/no-sync unicorn/prefer-type-error -- one check per command; as the store suite's
 
 import { existsSync, readdirSync } from "node:fs";

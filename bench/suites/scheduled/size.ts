@@ -60,11 +60,11 @@ const FORMS: Record<string, Form> = {
   composed: {
     head: [
       `import { effect, get, set, signal, sub, within } from ${FULL};`,
-      "const later = (deps, fn, schedule) => {",
+      "const later = (dependencies, fn, schedule) => {",
       "  let pending = false;",
       "  const commit = () => { pending = false; within(handle, fn); };",
       "  const handle = effect(() => {",
-      "    for (const dep of deps) get(dep);",
+      "    for (const dependency of dependencies) get(dependency);",
       "    if (!pending) { pending = true; schedule(commit); }",
       "  });",
       "  return handle;",

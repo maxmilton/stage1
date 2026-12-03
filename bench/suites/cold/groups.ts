@@ -2,10 +2,10 @@
 // group in a fresh process or page per column per round; cases.ts implements them, in this order.
 
 /** A source, opaque to the cases: only the adapter's functions touch it. */
-export type Node = object;
+export type Source = object;
 
 /** A callback called in the consumer's effect with the running generation's leaves. */
-export type Observe = (leaves: readonly Node[]) => void;
+export type Observe = (leaves: readonly Source[]) => void;
 
 /** A subsystem the cases open (a consumer observing its leaves) and close again. */
 export interface Subsystem {
@@ -13,26 +13,23 @@ export interface Subsystem {
   open: (observe: Observe) => () => void;
 }
 
-/** What a column says about itself (variants/README.md). */
+/** What a variant says about itself (variants/README.md). */
 export interface Meta {
   /** How the graph lives while no consumer is open, in a word. */
   strategy: string;
 }
 
-/** The column's adapter (variants/README.md), bound by suite.ts's entry. */
+/** The variant's adapter (variants/README.md), bound by suite.ts's entry. */
 export interface ColdApi {
   meta: Meta;
-  source: (value: number) => Node;
-  write: (source: Node, value: number) => void;
+  source: (value: number) => Source;
+  write: (signal: Source, value: number) => void;
   /** A tracked read of a source. */
-  read: (node: Node) => number;
-  computed: (fn: () => number) => Node;
+  read: (source: Source) => number;
+  computed: (fn: () => number) => Source;
   /** The strategy's subsystem around `build` (which makes the graph and returns its leaves). */
-  subsystem: (build: () => readonly Node[]) => Subsystem;
+  subsystem: (build: () => readonly Source[]) => Subsystem;
 }
-
-/** Whether to run a case (run.ts --cases, less the cases the column cannot run). */
-export type Want = (name: string) => boolean;
 
 export const GROUPS = {
   inactive: { cases: ["inactive_layered", "inactive_fanout100", "inactive_fanout"] },

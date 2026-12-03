@@ -107,7 +107,7 @@ function edit(makeList: typeof list, name: string): Row {
   return [name, count, samples];
 }
 
-export function run(makeList: typeof list, cases: string[]): Row[] {
+export function listGroup(makeList: typeof list, cases: string[]): Row[] {
   const items = Array.from({ length: 1024 }, (_, id) => ({ id }));
   const fresh = items.map(({ id }) => ({ id: id + 1024 }));
   const swap = items.slice();

@@ -4,7 +4,7 @@ What click handling costs through stage1's `handleClick` (`src/events.ts`) and w
 handler, the click that reaches it, and the component that holds both. Columns are `variants/*.ts`
 (variants/README.md has the adapter contract):
 
-| column         | what it is                                                                              |
+| variant        | what it is                                                                              |
 | -------------- | --------------------------------------------------------------------------------------- |
 | `document`     | one `handleClick` on the page, `document.onclick`, as an app writes it (the base)       |
 | `lease`        | one `handleClick` on the document, through a `lease` each root acquires                 |
@@ -32,9 +32,9 @@ bun $T run click listen unbounded bounded bounded-lazy marked path --mode=confir
 
 `bun $T run click` runs `document root onclick listener` (timed modes add `document~aa`).
 
-**It needs a DOM**, the only suite that does: page arms only, and its default engines are `chrome`
+**It needs a DOM**, the only suite that does: page engines only, and its default engines are `chrome`
 and `chrome-maglev` instead of the tool's four. On `bun` or `node` every group stops with an error.
-Firefox and WebKit run it as information arms.
+Firefox and WebKit run it as information engines.
 
 ## Groups and cases
 

@@ -5,7 +5,7 @@ What a one-shot reactive condition costs in each form stage1 can write it: `when
 (`examples/when-lite.ts`). Columns are `variants/*.ts` (variants/README.md has the adapter
 contract):
 
-| column      | tier   | form      | what it is                                                                        |
+| variant     | tier   | form      | what it is                                                                        |
 | ----------- | ------ | --------- | --------------------------------------------------------------------------------- |
 | `when`      | stage1 | predicate | stage1's `when` (the base)                                                        |
 | `self`      | stage1 | predicate | Option A: fn under the disposed effect                                            |

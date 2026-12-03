@@ -1,20 +1,20 @@
 // The scheduled suite: what scheduledEffect() and scheduledSub() cost and save against the forms an
-// app has without them. Columns are variants/*.ts (variants.ts; any not starting with `_` or `.`):
+// app has without them. Variants are defined in variants/*.ts (variants.ts; any not starting with `_` or `.`):
 // on stage1 `effect` (effect() and sub() on every write: the base), `scheduled` (scheduledEffect()
 // and scheduledSub()) and `composed` (the same windows from the public API); on stage1/lite
-// `lite-sub` (lite's base), `lite-scheduled` and `lite-composed`. Lite columns run the `sub`, `life`
+// `lite-sub` (lite's base), `lite-scheduled` and `lite-composed`. Lite variants run the `sub`, `life`
 // and mem groups' `sub` cases only (`--cases=sub`). Every src/ import resolves into this tree, or
 // into --root. Every bundle first calls prelude.ts (the app-state prelude).
 
 import { TREE } from "../../tool/config.ts";
 import { adapterEntry, type Suite } from "../../tool/suite.ts";
-import { SUITES } from "./groups.ts";
+import { GROUPS } from "./groups.ts";
 import { sizeEntries } from "./size.ts";
 import { ADAPTER, allVariants, unrunnable, variantFile, variantMeta } from "./variants.ts";
 
 export const suite: Suite = {
   name: "scheduled",
-  groups: Object.fromEntries(Object.entries(SUITES).map(([group, { cases }]) => [group, cases])),
+  groups: Object.fromEntries(Object.entries(GROUPS).map(([group, { cases }]) => [group, cases])),
   defaults: { columns: ["effect", "scheduled", "composed"] },
   picks: [
     ["k1", "d1_k1"],

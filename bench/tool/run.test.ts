@@ -86,7 +86,14 @@ import {
   weightRun,
 } from "./run.ts";
 import { capOf } from "./stats.ts";
-import { entryOf, loadSuite, parseColumns, rowProblem, selectedCases } from "./suite.ts";
+import {
+  adapterEntry,
+  entryOf,
+  loadSuite,
+  parseColumns,
+  rowProblem,
+  selectedCases,
+} from "./suite.ts";
 
 const COLUMNS = ["a", "b", "c", "d"];
 /** `rounds` orders as a run draws them. */
@@ -153,6 +160,28 @@ const bundleFile = (js: string): { path: string } & Disposable => {
     },
   };
 };
+
+test("adapterEntry runs selected cases through a group export", async () => {
+  expect.assertions(1);
+  const dir = mkdtempSync(`${tmpdir()}/stage1-bench-group-`);
+  try {
+    writeFileSync(`${dir}/variant.js`, "export const ops = 3;");
+    writeFileSync(
+      `${dir}/cases.js`,
+      'export const readGroup = (api, want) => ["read_a", "read_b", "write"].filter(want).map((name) => [name, api.ops, [7]]);',
+    );
+    const entry = adapterEntry(["ops"], () => `${dir}/variant.js`, `${dir}/cases.js`);
+    writeFileSync(
+      `${dir}/entry.js`,
+      entry("fixture", { meta: null, na: new Set(["read_b"]) }, "read", "^read", ["read_b"]),
+    );
+    using bundle = bundleFile(await bunBundle({ entry: `${dir}/entry.js`, root: TREE }));
+    const { rows, error } = await runProcess([process.execPath, HOST_BUN, bundle.path], 30);
+    expect([rows, error]).toEqual([[["read_a", 3, [7]]], undefined]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe("hosts load nothing before the bundle", () => {
   test("bun: no module in the cache when the bundle starts", async () => {

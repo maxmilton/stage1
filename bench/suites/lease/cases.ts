@@ -26,7 +26,8 @@ import {
 } from "stage1/src/signal.ts";
 import { collect, measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { LeaseApi, Want } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
+import type { LeaseApi } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -44,7 +45,7 @@ const expensive = (value: number): number => {
 };
 
 /** Lease only (no owners): ops = acquire + release pairs. */
-export const hotSuite = ({ lease }: LeaseApi, want: Want): Row[] => {
+export const hotGroup = ({ lease }: LeaseApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   // Another holder keeps the resource running: each pair only counts
   if (want("acquire_running")) {
@@ -98,7 +99,7 @@ const producer = (input: ReturnType<typeof signal<number>>) => (): void => {
  * Consumers (a scope holding a lease and an effect reading `input`) made and disposed while another
  * holder keeps the resource running: ops = consumers.
  */
-export const consumerSuite = ({ leaseScope }: LeaseApi, want: Want): Row[] => {
+export const consumerGroup = ({ leaseScope }: LeaseApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("consumer_defer")) {
     const input = signal(1);
@@ -168,7 +169,7 @@ export const consumerSuite = ({ leaseScope }: LeaseApi, want: Want): Row[] => {
 };
 
 /** Generations with reactive work, and one expensive computed shared by 100 consumers. */
-export const generationSuite = ({ leaseScope }: LeaseApi, want: Want): Row[] => {
+export const generationGroup = ({ leaseScope }: LeaseApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   // 0 → 1 → 0: each pair makes and disposes a generation (a computed and an effect): ops = pairs
   if (want("generation")) {
@@ -219,7 +220,7 @@ export const generationSuite = ({ leaseScope }: LeaseApi, want: Want): Row[] => 
 };
 
 /** Bytes held per live consumer (a scope with a lease and an effect); ops 1. */
-export const memSuite = ({ leaseScope }: LeaseApi, want: Want): Row[] => {
+export const memGroup = ({ leaseScope }: LeaseApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (!want("mem_consumer")) return rows;
   const heap = (): number => {

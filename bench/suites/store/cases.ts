@@ -22,7 +22,8 @@
 import { batch, dispose, type Effect, effect, get, set, signal, sub } from "stage1/src/signal.ts";
 import { collect, measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Store, StoreApi, Want } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
+import type { Store, StoreApi } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -40,17 +41,16 @@ const many = (make: (seed: number) => Store): Store[] =>
   Array.from({ length: STORES }, (_, i) => make(i));
 
 /** make4 / make16 in a loop, 1000 retained at a time (ops = stores). */
-export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): Row[] => {
+export const createGroup = ({ make4, make16, makePoly }: StoreApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("create4")) {
     const total = n([240_000, 260_000, 380_000]);
-    const passes = Math.max(1, Math.round(total / STORES));
+    const reps = Math.max(1, Math.round(total / STORES));
     let all: unknown[] = [];
     const samples = measure(
       () => {
         const into = all;
-        for (let pass = 0; pass < passes; pass++)
-          for (let i = 0; i < STORES; i++) into[i] = make4(i);
+        for (let rep = 0; rep < reps; rep++) for (let i = 0; i < STORES; i++) into[i] = make4(i);
       },
       () => {
         all = slots(STORES);
@@ -60,17 +60,16 @@ export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): 
         all = [];
       },
     );
-    rows.push(["create4", passes * STORES, samples]);
+    rows.push(["create4", reps * STORES, samples]);
   }
   if (want("create16")) {
     const total = n([50_000, 60_000, 100_000]);
-    const passes = Math.max(1, Math.round(total / STORES));
+    const reps = Math.max(1, Math.round(total / STORES));
     let all: unknown[] = [];
     const samples = measure(
       () => {
         const into = all;
-        for (let pass = 0; pass < passes; pass++)
-          for (let i = 0; i < STORES; i++) into[i] = make16(i);
+        for (let rep = 0; rep < reps; rep++) for (let i = 0; i < STORES; i++) into[i] = make16(i);
       },
       () => {
         all = slots(STORES);
@@ -80,7 +79,7 @@ export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): 
         all = [];
       },
     );
-    rows.push(["create16", passes * STORES, samples]);
+    rows.push(["create16", reps * STORES, samples]);
   }
   // create4 again after an untimed pass calling make16 and makePoly as often as one create16 sample
   // makes stores, interleaved (the library's constructor tiers up on six shapes, where JSC's
@@ -95,13 +94,12 @@ export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): 
     }
     bench.benchSink = [held16[0], heldPoly[0]];
     const total = n([240_000, 260_000, 380_000]);
-    const passes = Math.max(1, Math.round(total / STORES));
+    const reps = Math.max(1, Math.round(total / STORES));
     let all: unknown[] = [];
     const samples = measure(
       () => {
         const into = all;
-        for (let pass = 0; pass < passes; pass++)
-          for (let i = 0; i < STORES; i++) into[i] = make4(i);
+        for (let rep = 0; rep < reps; rep++) for (let i = 0; i < STORES; i++) into[i] = make4(i);
       },
       () => {
         all = slots(STORES);
@@ -111,78 +109,78 @@ export const createSuite = ({ make4, make16, makePoly }: StoreApi, want: Want): 
         all = [];
       },
     );
-    rows.push(["create4_after", passes * STORES, samples]);
+    rows.push(["create4_after", reps * STORES, samples]);
   }
   return rows;
 };
 
 /** Untracked reads (no effect runs): ops = key reads. */
-export const readSuite = (
+export const readGroup = (
   { make4, make16, sum4, sum16, makePoly, readA }: StoreApi,
-  want: Want,
+  want: CaseFilter,
 ): Row[] => {
   const rows: Row[] = [];
   // sum4 over 1000 stores of one shape
   if (want("read4")) {
     const stores = many(make4);
-    const passes = n([2000, 2000, 3800]);
+    const reps = n([2000, 2000, 3800]);
     const samples = measure(() => {
       let sum = 0;
-      for (let pass = 0; pass < passes; pass++)
+      for (let rep = 0; rep < reps; rep++)
         for (let i = 0; i < STORES; i++) sum = (sum + sum4(stores[i])) & 0xfffff;
       bench.benchSink = sum;
     });
-    rows.push(["read4", passes * STORES * 4, samples]);
+    rows.push(["read4", reps * STORES * 4, samples]);
   }
   // sum4 over 1000 references to one store (made after read4's): hot in cache, and loads the
   // engine cannot hoist out of the loop (the store comes from the array)
   if (want("read4_one")) {
     const one = make4(0);
     const refs = Array.from({ length: STORES }, () => one);
-    const passes = n([2800, 2500, 4200]);
+    const reps = n([2800, 2500, 4200]);
     const samples = measure(() => {
       let sum = 0;
-      for (let pass = 0; pass < passes; pass++)
+      for (let rep = 0; rep < reps; rep++)
         for (let i = 0; i < STORES; i++) sum = (sum + sum4(refs[i])) & 0xfffff;
       bench.benchSink = sum;
     });
-    rows.push(["read4_one", passes * STORES * 4, samples]);
+    rows.push(["read4_one", reps * STORES * 4, samples]);
   }
   if (want("read16")) {
     const stores = many(make16);
-    const passes = n([540, 440, 900]);
+    const reps = n([540, 440, 900]);
     const samples = measure(() => {
       let sum = 0;
-      for (let pass = 0; pass < passes; pass++)
+      for (let rep = 0; rep < reps; rep++)
         for (let i = 0; i < STORES; i++) sum = (sum + sum16(stores[i])) & 0xfffff;
       bench.benchSink = sum;
     });
-    rows.push(["read16", passes * STORES * 16, samples]);
+    rows.push(["read16", reps * STORES * 16, samples]);
   }
   // readA at one site over 4 shapes × 250 stores, interleaved P1 P2 P3 P4 P1 …
   if (want("read_poly")) {
     const stores: Store[] = [];
     for (let i = 0; i < STORES / 4; i++) stores.push(...makePoly(i));
-    const passes = n([6500, 4300, 7300]);
+    const reps = n([6500, 4300, 7300]);
     const samples = measure(() => {
       let sum = 0;
-      for (let pass = 0; pass < passes; pass++)
+      for (let rep = 0; rep < reps; rep++)
         for (let i = 0; i < STORES; i++) sum = (sum + readA(stores[i])) & 0xfffff;
       bench.benchSink = sum;
     });
-    rows.push(["read_poly", passes * STORES, samples]);
+    rows.push(["read_poly", reps * STORES, samples]);
   }
   // read4 again, last: read16 and read_poly have run sum16 and readA (other shapes' getters)
   if (want("read4_after")) {
     const stores = many(make4);
-    const passes = n([2000, 2000, 3800]);
+    const reps = n([2000, 2000, 3800]);
     const samples = measure(() => {
       let sum = 0;
-      for (let pass = 0; pass < passes; pass++)
+      for (let rep = 0; rep < reps; rep++)
         for (let i = 0; i < STORES; i++) sum = (sum + sum4(stores[i])) & 0xfffff;
       bench.benchSink = sum;
     });
-    rows.push(["read4_after", passes * STORES * 4, samples]);
+    rows.push(["read4_after", reps * STORES * 4, samples]);
   }
   return rows;
 };
@@ -191,7 +189,7 @@ export const readSuite = (
  * Tracked reads: one effect per store (1000) reads `get(tick)` and every key; each write of tick
  * re-runs all of them (ops = tracked key reads, tick's not counted).
  */
-export const trackSuite = ({ make4, make16, sum4, sum16 }: StoreApi, want: Want): Row[] => {
+export const trackGroup = ({ make4, make16, sum4, sum16 }: StoreApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (want("track4")) {
     const tick = signal(0);
@@ -228,31 +226,30 @@ export const trackSuite = ({ make4, make16, sum4, sum16 }: StoreApi, want: Want)
 };
 
 /** Writes of key a through the design's write syntax over 1000 stores (ops = writes). */
-export const writeSuite = (
+export const writeGroup = (
   { make4, write4, readA, signal4, makePoly, writeA }: StoreApi,
-  want: Want,
+  want: CaseFilter,
 ): Row[] => {
   const rows: Row[] = [];
   // No subscriber
   if (want("write_nosub")) {
     const stores = many(make4);
-    const passes = n([3600, 2700, 4500]);
+    const reps = n([3600, 2700, 4500]);
     const samples = measure((sample) => {
-      const from = sample * passes;
-      for (let v = from + 1; v <= from + passes; v++)
+      const from = sample * reps;
+      for (let v = from + 1; v <= from + reps; v++)
         for (let i = 0; i < STORES; i++) write4(stores[i], v);
     });
-    rows.push(["write_nosub", passes * STORES, samples]);
+    rows.push(["write_nosub", reps * STORES, samples]);
   }
   // Each store's own value again: no-op writes (no subscriber)
   if (want("write_equal")) {
     const stores = many(make4);
-    const passes = n([4000, 4600, 5300]);
+    const reps = n([4000, 4600, 5300]);
     const samples = measure(() => {
-      for (let pass = 0; pass < passes; pass++)
-        for (let i = 0; i < STORES; i++) write4(stores[i], i);
+      for (let rep = 0; rep < reps; rep++) for (let i = 0; i < STORES; i++) write4(stores[i], i);
     });
-    rows.push(["write_equal", passes * STORES, samples]);
+    rows.push(["write_equal", reps * STORES, samples]);
   }
   // Each store has an effect reading key a (through readA): a write re-runs it (counted in the op)
   if (want("write_effect")) {
@@ -262,54 +259,54 @@ export const writeSuite = (
         sink = (sink + readA(s)) & 0xfffff;
       }),
     );
-    const passes = n([960, 680, 880]);
+    const reps = n([960, 680, 880]);
     const samples = measure((sample) => {
-      const from = sample * passes;
-      for (let v = from + 1; v <= from + passes; v++)
+      const from = sample * reps;
+      for (let v = from + 1; v <= from + reps; v++)
         for (let i = 0; i < STORES; i++) write4(stores[i], v);
     });
-    rows.push(["write_effect", passes * STORES, samples]);
+    rows.push(["write_effect", reps * STORES, samples]);
     for (const each of effects) dispose(each);
   }
   // sub(signal4(s), add) per store, then writes through the property
   if (want("write_sub")) {
     const stores = many(make4);
     const handles: Effect[] = stores.map((s) => sub(signal4!(s), add));
-    const passes = n([1000, 640, 580]);
+    const reps = n([1000, 640, 580]);
     const samples = measure((sample) => {
-      const from = sample * passes;
-      for (let v = from + 1; v <= from + passes; v++)
+      const from = sample * reps;
+      for (let v = from + 1; v <= from + reps; v++)
         for (let i = 0; i < STORES; i++) write4(stores[i], v);
     });
-    rows.push(["write_sub", passes * STORES, samples]);
+    rows.push(["write_sub", reps * STORES, samples]);
     for (const each of handles) dispose(each);
   }
   // signal4 over 1000 stores (ops = lookups; each result's `.v` read keeps it used)
   if (want("signalof")) {
     const stores = many(make4);
-    const passes = n([5000, 4600, 4200]);
+    const reps = n([5000, 4600, 4200]);
     const samples = measure(() => {
       let sum = 0;
-      for (let pass = 0; pass < passes; pass++)
+      for (let rep = 0; rep < reps; rep++)
         for (let i = 0; i < STORES; i++) sum = (sum + signal4!(stores[i]).v) & 0xfffff;
       bench.benchSink = sum;
     });
-    rows.push(["signalof", passes * STORES, samples]);
+    rows.push(["signalof", reps * STORES, samples]);
   }
   // write_nosub again, last, after an untimed pass of as many writeA calls (key a of the four poly
   // shapes, interleaved; values above any seed, so every write changes it): other shapes' setters
   if (want("write_after")) {
     const polys: Store[] = [];
     for (let i = 0; i < STORES / 4; i++) polys.push(...makePoly(i));
-    const passes = n([3600, 2700, 4500]);
-    for (let v = 1; v <= passes; v++) for (let i = 0; i < STORES; i++) writeA(polys[i], STORES + v);
+    const reps = n([3600, 2700, 4500]);
+    for (let v = 1; v <= reps; v++) for (let i = 0; i < STORES; i++) writeA(polys[i], STORES + v);
     const stores = many(make4);
     const samples = measure((sample) => {
-      const from = sample * passes;
-      for (let v = from + 1; v <= from + passes; v++)
+      const from = sample * reps;
+      for (let v = from + 1; v <= from + reps; v++)
         for (let i = 0; i < STORES; i++) write4(stores[i], v);
     });
-    rows.push(["write_after", passes * STORES, samples]);
+    rows.push(["write_after", reps * STORES, samples]);
   }
   bench.benchSink = sink;
   return rows;
@@ -319,9 +316,9 @@ export const writeSuite = (
  * batch(() => write all four keys of a store) per store, each store with an effect reading all
  * four: one re-run per batch (ops = batches).
  */
-export const batchSuite = (
+export const batchGroup = (
   { make4, sum4, write4, writeB, writeC, writeD }: StoreApi,
-  want: Want,
+  want: CaseFilter,
 ): Row[] => {
   const rows: Row[] = [];
   if (want("batch4")) {
@@ -339,10 +336,10 @@ export const batchSuite = (
       writeC(current, value);
       writeD(current, value);
     };
-    const passes = n([320, 230, 300]);
+    const reps = n([320, 230, 300]);
     const samples = measure((sample) => {
-      const from = sample * passes;
-      for (let v = from + 1; v <= from + passes; v++) {
+      const from = sample * reps;
+      for (let v = from + 1; v <= from + reps; v++) {
         value = v;
         for (let i = 0; i < STORES; i++) {
           current = stores[i];
@@ -350,7 +347,7 @@ export const batchSuite = (
         }
       }
     });
-    rows.push(["batch4", passes * STORES, samples]);
+    rows.push(["batch4", reps * STORES, samples]);
     for (const each of effects) dispose(each);
   }
   bench.benchSink = sink;
@@ -361,7 +358,10 @@ export const batchSuite = (
  * An app-like lifecycle per op: make4, an effect reading a and b, write a, write b (two re-runs),
  * dispose the effect (ops = components).
  */
-export const appSuite = ({ make4, readA, readB, write4, writeB }: StoreApi, want: Want): Row[] => {
+export const appGroup = (
+  { make4, readA, readB, write4, writeB }: StoreApi,
+  want: CaseFilter,
+): Row[] => {
   const rows: Row[] = [];
   if (want("component")) {
     let current = make4(0);
@@ -391,7 +391,7 @@ export const appSuite = ({ make4, readA, readB, write4, writeB }: StoreApi, want
  * own, twice (a warm-up, then the reading): V8 kept an earlier case's objects alive from a shared
  * function's optimized frame. make4/make16's init literal is garbage by then.
  */
-export const memSuite = ({ make4, make16 }: StoreApi, want: Want): Row[] => {
+export const memGroup = ({ make4, make16 }: StoreApi, want: CaseFilter): Row[] => {
   const heap = (): number => {
     collect();
     return bench.benchHeap();

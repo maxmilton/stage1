@@ -1,6 +1,6 @@
 // The when suite: what a one-shot reactive condition costs in each form stage1 can write it
 // (src/composables/when.ts, the designs weighed with it, and the lite recipe
-// examples/when-lite.ts). Columns are variants/*.ts (variants.ts; any not starting with `_` or
+// examples/when-lite.ts). Variants are defined in variants/*.ts (variants.ts; any not starting with `_` or
 // `.`): `when` (stage1's: the base), the other predicate forms, the source forms using `sub()`, and lite's
 // (`--cases` without the multi and owned groups, which are n/a there). Every src/ import resolves
 // into this tree, or into --root. Every bundle first calls prelude.ts (the app-state prelude).
@@ -18,7 +18,7 @@ const entry = (
   cases: string,
   na: string[],
 ): string => {
-  const fn = `${group}Suite`;
+  const fn = `${group}Group`;
   const quote = JSON.stringify;
   return [
     `import { ${ADAPTER.join(", ")} } from ${quote(variantFile(variant))};`,

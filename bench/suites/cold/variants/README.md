@@ -1,17 +1,17 @@
 # Cold suite variants: the adapter contract
 
-One file per column, `variants/<name>.ts`; every file not starting with `_` or `.` is a column.
-A column is a lifetime strategy for the same subsystem: a graph of computeds that consumers open
+One file per variant, `variants/<name>.ts`; every file not starting with `_` or `.` is a variant.
+A variant is a lifetime strategy for the same subsystem: a graph of computeds that consumers open
 (an effect over every leaf) and close again.
 
-| column       | strategy                                                                                  |
+| variant      | strategy                                                                                  |
 | ------------ | ----------------------------------------------------------------------------------------- |
 | `lease`      | a `leaseScope` generation: built at the first open, disposed at the last close (the base) |
 | `persistent` | built once and kept; consumers only observe it                                            |
 
-Research columns kept outside this repo (such as Preact's cold computeds, which would add a
+Research variants kept outside this repo (such as Preact's cold computeds, which would add a
 dependency) run with `BENCH_VARIANTS=<their dir> bun $T run cold <column…>`: that directory then
-holds every column the run names (copy or link `lease.ts` and `persistent.ts` into it; ../README.md shows a Preact column), and its own
+holds every variant the run names (copy or link `lease.ts` and `persistent.ts` into it; ../README.md shows a Preact variant), and its own
 `node_modules` for what they import. A research variant imports `../groups.ts`'s types only (type
 imports are erased).
 

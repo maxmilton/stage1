@@ -1,5 +1,5 @@
 // The context suite: what stage1's context, provide and inject (src/signal.ts) cost against the
-// designs weighed with them. Columns are variants/*.ts (variants/README.md): `inject` (stage1's,
+// designs weighed with them. Variants are defined in variants/*.ts (variants/README.md): `inject` (stage1's,
 // the base), `hasfirst` (has() before get()), `inlined` (the owner walk inlined), storage
 // alternatives (`sentinel`,
 // `unboxed`, `counted`, `map`, `indexed`, `arrays`) and `none` (no context: the floor of the provide

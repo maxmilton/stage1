@@ -1,6 +1,6 @@
 // The cold suite: a graph of computeds that consumers open and close, under each lifetime strategy
-// (columns, variants/*.ts: variants/README.md): `lease` (a leaseScope generation, disposed while no
-// consumer is open: the base) and `persistent` (built once and kept). Research columns of other
+// (variants/*.ts: variants/README.md): `lease` (a leaseScope generation, disposed while no
+// consumer is open: the base) and `persistent` (built once and kept). Research variants of other
 // libraries (Preact's cold computeds) run from outside this repo through BENCH_VARIANTS. Every src/
 // import resolves into this tree, or into --root. Every bundle first calls prelude.ts.
 

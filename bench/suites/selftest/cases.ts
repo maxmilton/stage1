@@ -19,7 +19,7 @@
 
 import { collect, n, random, SAMPLES, WARMUP } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { Want } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
 
 /** The base's units per sample: every row's ops are this many units' worth. */
 const BASE_UNITS = 100;
@@ -270,9 +270,9 @@ const samples = (run: (units: number) => void, units: number): number[] => {
 };
 
 /** One group's rows: each wanted case built, then measured at `units` units per sample. */
-const suiteOf =
+const groupOf =
   (cases: Record<string, Case>) =>
-  (units: number, want: Want): Row[] => {
+  (units: number, want: CaseFilter): Row[] => {
     const rows: Row[] = [];
     for (const [name, { k: size, build }] of Object.entries(cases)) {
       if (!want(name)) continue;
@@ -284,6 +284,6 @@ const suiteOf =
   };
 
 // Pure, so a group's bundle leaves the other groups out
-export const aluSuite = /* @__PURE__ */ suiteOf(ALU);
-export const scanSuite = /* @__PURE__ */ suiteOf(SCAN);
-export const chaseSuite = /* @__PURE__ */ suiteOf(CHASE);
+export const aluGroup = /* @__PURE__ */ groupOf(ALU);
+export const scanGroup = /* @__PURE__ */ groupOf(SCAN);
+export const chaseGroup = /* @__PURE__ */ groupOf(CHASE);

@@ -16,7 +16,8 @@
 
 import { collect, measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { ColdApi, Node, Observe, Subsystem, Want } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
+import type { ColdApi, Observe, Source, Subsystem } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -38,8 +39,8 @@ const expensive = (value: number): number => {
 
 /** The builder of a `shape` graph of `count` computeds over `sources` (run in the subsystem). */
 const graph =
-  (api: ColdApi, shape: "layered" | "fanout", sources: readonly Node[], count: number) =>
-  (): Node[] => {
+  (api: ColdApi, shape: "layered" | "fanout", sources: readonly Source[], count: number) =>
+  (): Source[] => {
     const { computed, read } = api;
     if (shape === "fanout") {
       return Array.from({ length: count }, (_, i) => {
@@ -47,7 +48,7 @@ const graph =
         return computed(() => (read(s) * 2 + i) & 0xfffff);
       });
     }
-    let layer: Node[] = [];
+    let layer: Source[] = [];
     for (let i = 0; i < WIDTH; i++) {
       const a = sources[i % SOURCES];
       const b = sources[(i + 1) % SOURCES];
@@ -75,7 +76,7 @@ const observer =
   };
 
 interface Fixture {
-  sources: Node[];
+  sources: Source[];
   system: Subsystem;
   observe: Observe;
 }
@@ -90,7 +91,7 @@ const fixture = (api: ColdApi, shape: "layered" | "fanout", count: number): Fixt
 };
 
 /** Writes while no consumer is open (after one has opened and closed it): ops = writes. */
-export const inactiveSuite = (api: ColdApi, want: Want): Row[] => {
+export const inactiveGroup = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   const { write } = api;
   const inactive = (name: string, shape: "layered" | "fanout", count: number, size: number) => {
@@ -112,7 +113,7 @@ export const inactiveSuite = (api: ColdApi, want: Want): Row[] => {
 };
 
 /** Writes while consumers are open (the active steady state): ops = writes. */
-export const activeSuite = (api: ColdApi, want: Want): Row[] => {
+export const activeGroup = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   const { write } = api;
   const active = (
@@ -157,7 +158,7 @@ export const activeSuite = (api: ColdApi, want: Want): Row[] => {
  * Churn: per op, a write while closed (none in the _quiet case), then a consumer opens the graph
  * (reading every leaf) and closes it: ops = open + close pairs.
  */
-export const churnSuite = (api: ColdApi, want: Want): Row[] => {
+export const churnGroup = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   const { write } = api;
   const churn = (
@@ -187,7 +188,7 @@ export const churnSuite = (api: ColdApi, want: Want): Row[] => {
 };
 
 /** Bytes per graph node still held after a consumer opened and closed it (layered, N=1000). */
-export const memSuite = (api: ColdApi, want: Want): Row[] => {
+export const memGroup = (api: ColdApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (!want("mem_released")) return rows;
   const heap = (): number => {

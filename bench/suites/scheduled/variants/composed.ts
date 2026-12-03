@@ -20,7 +20,7 @@ export const meta = { tier: "stage1" } as const;
 export const observe = (
   fn: () => void,
   schedule: Scheduler,
-  deps: readonly (Signal<number> | Computed<number>)[],
+  dependencies: readonly (Signal<number> | Computed<number>)[],
 ): Effect => {
   let pending = false;
   const commit = (): void => {
@@ -30,7 +30,7 @@ export const observe = (
   };
   // oxlint-disable-next-line oxclippy/let-and-return -- commit reads handle
   const handle = effect(() => {
-    for (const dep of deps) get(dep);
+    for (const dependency of dependencies) get(dependency);
     if (!pending) {
       pending = true;
       schedule(commit);

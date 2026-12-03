@@ -31,7 +31,8 @@ import {
 } from "stage1/src/signal.ts";
 import { collect, measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
-import type { ContextApi, Key, Want } from "./groups.ts";
+import type { CaseFilter } from "../../tool/suite.ts";
+import type { ContextApi, Key } from "./groups.ts";
 
 type Owner = Effect | Scope;
 
@@ -122,7 +123,7 @@ const check = (
 };
 
 /** Lookups along one chain of owners: ops = injects. */
-export const lookupSuite = (api: ContextApi, want: Want): Row[] => {
+export const lookupGroup = (api: ContextApi, want: CaseFilter): Row[] => {
   const { context, provide, inject } = api;
   const rows: Row[] = [];
   if (want("self")) {
@@ -291,7 +292,7 @@ export const lookupSuite = (api: ContextApi, want: Want): Row[] => {
 };
 
 /** Lookups from older children: each newer sibling is a step of the owner walk. ops = injects. */
-export const widthSuite = (api: ContextApi, want: Want): Row[] => {
+export const widthGroup = (api: ContextApi, want: CaseFilter): Row[] => {
   const { inject } = api;
   const rows: Row[] = [];
   if (want("w10_oldest")) {
@@ -398,7 +399,7 @@ const verify = ({ meta }: ContextApi, name: string, got: unknown, expected: unkn
 };
 
 /** Provider work: registration, replacement and removal, with what it rides on. */
-export const provideSuite = (api: ContextApi, want: Want): Row[] => {
+export const provideGroup = (api: ContextApi, want: CaseFilter): Row[] => {
   const { context, provide, inject } = api;
   const rows: Row[] = [];
   // A scope that provides one key, made and disposed: ops = scopes
@@ -531,7 +532,7 @@ export const provideSuite = (api: ContextApi, want: Want): Row[] => {
 };
 
 /** Bytes per providing owner: 20 000 scopes, each providing one key, held after a collection. */
-export const memSuite = ({ context, provide }: ContextApi, want: Want): Row[] => {
+export const memGroup = ({ context, provide }: ContextApi, want: CaseFilter): Row[] => {
   const rows: Row[] = [];
   if (!want("mem_provide")) return rows;
   const heap = (): number => {

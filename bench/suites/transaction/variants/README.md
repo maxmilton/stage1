@@ -1,10 +1,10 @@
 # Transaction suite variants: the adapter contract
 
-One file per column, `variants/<name>.ts`; every file not starting with `_` or `.` is a column
-(`_stage1.ts` and `_lite.ts` hold the subscribers the columns of each tier share). Each imports the
+One file per variant, `variants/<name>.ts`; every file not starting with `_` or `.` is a variant
+(`_stage1.ts` and `_lite.ts` hold the subscribers the variants of each tier share). Each imports the
 library as `stage1/src/…` (the root tree's, or `--root`'s: tool/bundle.ts `rootPlugin`):
 
-| column             | tier   | design                                                                                                 |
+| variant            | tier   | design                                                                                                 |
 | ------------------ | ------ | ------------------------------------------------------------------------------------------------------ |
 | `transaction`      | stage1 | stage1's `transaction`: two parallel arrays per handle, published once the callback returns (the base) |
 | `flat`             | stage1 | one interleaved `[signal, value, …]` array per handle                                                  |
@@ -28,6 +28,6 @@ Rules:
 - `transaction` and the handle's methods are the only transaction sites the cases use, written as
   app code would call them. Signals and subscribers come from the adapter; `pub_shared_8` and
   `pub_diamond` use stage1's effects and computeds directly, so they are n/a on lite columns.
-- Every column's handle throws once its transaction has ended (the cases never rely on it).
+- Every variant's handle throws once its transaction has ended (the cases never rely on it).
 - Size (`bench.ts size transaction`): the text above the `// ── adapter ──` line is what would ship,
   so it exports `transaction` and nothing else.

@@ -1,20 +1,20 @@
 // The graph is built once, under a scope that is never disposed, and kept: consumers only observe
 // it (stage1 computeds never go cold on their own; an unread one stays linked to its sources).
 import { dispose, effect, get, computed as make, scope, set, signal } from "stage1/src/signal.ts";
-import type { Node, Observe, Subsystem } from "../groups.ts";
+import type { Observe, Source, Subsystem } from "../groups.ts";
 
-type Value = ReturnType<typeof signal<number>>;
+type Signal = ReturnType<typeof signal<number>>;
 
 export const meta = { strategy: "kept" };
-export const source = (value: number): Node => signal(value);
-export const write = (target: Node, value: number): void => {
-  set(target as Value, value);
+export const source = (value: number): Source => signal(value);
+export const write = (sig: Source, value: number): void => {
+  set(sig as Signal, value);
 };
-export const read = (node: Node): number => get(node as Value);
-export const computed = (fn: () => number): Node => make(fn);
+export const read = (src: Source): number => get(src as Signal);
+export const computed = (fn: () => number): Source => make(fn);
 
-export const subsystem = (build: () => readonly Node[]): Subsystem => {
-  let leaves: readonly Node[] = [];
+export const subsystem = (build: () => readonly Source[]): Subsystem => {
+  let leaves: readonly Source[] = [];
   scope(() => {
     leaves = build();
   });

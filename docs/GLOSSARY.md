@@ -133,3 +133,20 @@ A synchronous operation whose staged signal writes are published together on suc
 
 **Savepoint**:
 A nested staging boundary whose successful writes join its containing **Transaction** or savepoint.
+
+## Benchmarks
+
+**Suite**:
+A comparison definition containing named **Cases**, **Groups**, and **Variants**.
+
+**Case**:
+A named workload with a defined operation.
+
+**Group**:
+An ordered set of **Cases** executed together in one fresh process or page per **Column** per round.
+
+**Variant**:
+An implementation measured by a **Suite**.
+
+**Column**:
+A labelled selection of a **Variant** and its Stage1 source tree in a comparison.
