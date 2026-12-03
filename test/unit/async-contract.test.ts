@@ -799,7 +799,7 @@ describe("task", () => {
         });
       });
       expect(said).toStrictEqual([
-        "stage1: abortable in a sub's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
+        "stage1: abortable in a subscription's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
       ]);
     });
 
@@ -1246,8 +1246,8 @@ describe("in an app's build", () => {
   const CHECKS = [
     "a task's fn wrote a signal",
     "abortable that nothing owns",
-    "abortable in a sub's callback",
-    "taskRuns",
+    "abortable in a subscription's callback",
+    "taskRunners",
     "reload of what was only called untracked",
   ];
 

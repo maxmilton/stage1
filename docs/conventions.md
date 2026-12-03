@@ -20,6 +20,9 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
   implementation shapes.
 - Use `fn` for generic callbacks and role names for specific ones, such as `cleanup` and
   `schedule`.
+- Use `fn` for the callback passed to `task`, `abortable` and `reloadable`. A load's result is
+  the callback's immediate return (possibly a thenable); its outcome is the eventual value or
+  error, including synchronous completion. Use `ok` and `err` for the outcome handlers.
 
 ## Types
 

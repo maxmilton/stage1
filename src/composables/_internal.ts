@@ -1,6 +1,6 @@
-// What counts as a load, for task and abortable: a promise, or anything else with a `then` that is
-// a function; undefined means a plain value, which needs no global Promise (so the `then` is looked
-// at before it). Pinned by test/unit/async-outcome.test.ts.
+// Normalizes a thenable result from task or abortable to a promise. Undefined means a plain value,
+// which needs no global Promise (so `then` is looked at before it). Pinned by
+// test/unit/async-outcome.test.ts.
 // - A promise keeps its own reaction schedule: no tick is added.
 // - The `then` of a thenable that is no instance of Promise (another realm's promise is none) is
 //   read once (a getter may give it only once), bound with no `bind` of its own, and called by
@@ -11,13 +11,13 @@
 // - A `then` that is no function makes a promise a plain value. With handlers that is so only of an
 //   instance that Promise.resolve does not pass through, as in an `await`.
 
-export const loadPromise = <T>(out: unknown): Promise<T> | undefined => {
+export const loadPromise = <T>(result: unknown): Promise<T> | undefined => {
   // oxlint-disable-next-line typescript/unbound-method -- bind it to the original receiver below
-  const then = (out as PromiseLike<T> | undefined)?.then;
+  const then = (result as PromiseLike<T> | undefined)?.then;
   if (typeof then !== "function") return undefined;
-  if (!(out instanceof Promise)) {
+  if (!(result instanceof Promise)) {
     // oxlint-disable-next-line no-param-reassign unicorn/no-thenable -- called in a job
-    out = { then: Function.prototype.bind.call(then, out) as typeof then };
+    result = { then: Function.prototype.bind.call(then, result) as typeof then };
   }
-  return Promise.resolve(out as PromiseLike<T>);
+  return Promise.resolve(result as PromiseLike<T>);
 };

@@ -66,8 +66,8 @@ const calls = /* @__PURE__ */ new WeakMap<Signal<number>, boolean>();
 const checkCall = (tick: Signal<number>): void => {
   // The signal's `s` points to its first subscriber link; a nonempty list proves a tracked read
   // oxlint-disable-next-line id-length
-  const { s: reader } = tick as unknown as { readonly s: unknown };
-  calls.set(tick, (calls.get(tick) ?? false) || reader !== undefined);
+  const { s: firstLink } = tick as unknown as { readonly s: unknown };
+  calls.set(tick, (calls.get(tick) ?? false) || firstLink !== undefined);
 };
 
 /**

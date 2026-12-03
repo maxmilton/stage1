@@ -10,12 +10,12 @@
 // disposal), a load that has not landed is aborted, and its outcome goes nowhere: no handler is
 // called, not with an AbortError either. So the latest run wins, without a flag.
 //
-// - `load` is called at once, as its caller's code: what it reads before its first `await` is an
+// - `fn` is called at once, as its caller's code: what it reads before its first `await` is an
 //   input (call it `untracked` if it reads signals that are none).
-// - In a task, a plain value or a throw is the task's at once, as if `load` were its `fn`; only a
-//   promise is waited for. With handlers, every outcome comes in a job, in the turn the load's own
+// - In a task, a plain value or a throw passes through at once, as if the task's `fn` produced it
+//   directly; only a promise is waited for. With handlers, every outcome comes in a job, in the turn the load's own
 //   promise settles, and a handler's throw is reported, never the other handler's error.
-// - `load`'s outcome is what `await` would give (but for odd `then`s: ./_internal.ts): one that a
+// - The load's outcome is what `await` would give (but for odd `then`s: ./_internal.ts): one that a
 //   library set on a native promise is not asked, so nothing is told inside the call, twice, or in
 //   a teardown. With handlers, `IDLE` is a value like any other: it is a task's.
 // - The handlers are called with no owner: make reactive things there inside `within(parent, …)`.
@@ -49,86 +49,87 @@
 // - Handlers, not a promise to chain on: a promise's `then` comes a microtask after the end was
 //   last asked, so a superseded outcome gets through (one promise with two consumers, a batching
 //   loader), and a call of both handlers through `.catch` makes one's throw the other's error.
-// - All that a closure here may name is `to`, `after`, and the controller: the closures of one call
-//   share what they keep (V8), so one that named `load`, a handler, or the promise would keep it
-//   for as long as a load that never settles, or the aborted signal, is held.
+// - All that a closure here may name is `handlers`, `failedController`, and `controller`: the
+//   closures of one call share what they keep (V8), so one that named `fn`, an individual handler,
+//   or the promise would keep it for as long as a load that never settles, or the aborted signal,
+//   is held.
 //   Drop the controller too: otherwise a held promise or a live owner keeps its signal's listeners.
 // - A landing gives up the right before it tells: a handler that ends the run then finds nothing to
 //   abort.
 // - The intrinsic `then`: one that was set on the promise may throw, call back at once (a handler
 //   would run tracked, in the run), or call back in the teardown.
-// - In a task a plain value and a throw go straight through: told in a job, a gate inside `load`
+// - In a task a plain value and a throw go straight through: told in a job, a gate inside `fn`
 //   that closes and opens again in one turn would keep the last user's value.
 // - The `defer` comes first, before the controller (where there is none, the call still ends with
-//   its run) and `load` (one that ends its own run, or throws, is aborted).
+//   its run) and `fn` (a load that ends its own run, or throws, is aborted).
 //
 // Dev checks read process.env, and their helpers sit after the code that uses them; the promise and
 // then(ok, err) are deliberate, and so is what they pass on (a load's own reason):
 // oxlint-disable node/no-process-env no-use-before-define promise/avoid-new
 
-import { report, taskRuns } from "../dev.ts";
+import { report, taskRunners } from "../dev.ts";
 import { defer, owner } from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 import type { Idle } from "./task.ts";
 
-type Settle = (outcome: never) => void;
+type Handler = (outcome: never) => void;
 
 /**
- * Calls `load` with an abort signal that aborts when the current owner ends (an effect: before it
+ * Calls `fn` with an abort signal that aborts when the current owner ends (an effect: before it
  * runs again, too), unless the load has landed. Its outcome goes to `ok` or `err` or, without them,
  * to the task whose `fn` returns this; nowhere once the owner has ended.
  */
 export const abortable: {
-  <T>(load: (abort: AbortSignal) => T | Idle | PromiseLike<T | Idle>): T | Idle | Promise<T | Idle>;
+  <T>(fn: (abort: AbortSignal) => T | Idle | PromiseLike<T | Idle>): T | Idle | Promise<T | Idle>;
   <T>(
-    load: (abort: AbortSignal) => T | PromiseLike<T>,
+    fn: (abort: AbortSignal) => T | PromiseLike<T>,
     ok: (value: T) => void,
     err: (error: unknown) => void,
   ): void;
-} = (load: (abort: AbortSignal) => unknown, ...handlers: [] | [Settle, Settle]): unknown => {
-  const ok = handlers[0];
+} = (fn: (abort: AbortSignal) => unknown, ...callbacks: [] | [Handler, Handler]): unknown => {
+  const ok = callbacks[0];
   if (process.env.NODE_ENV !== "production") checkOwner(ok);
   // Whom to tell; undefined once the load has landed or the owner has ended. Clear this and the
   // controller slots when their rights end: a held promise then keeps nobody from the ended run.
-  let to: (Settle | undefined)[] | undefined = handlers;
-  // Only a synchronous throw keeps the controller past delivery, until its owner ends.
-  let after: AbortController | undefined;
+  let handlers: (Handler | undefined)[] | undefined = callbacks;
+  // Only a synchronous throw keeps the controller past the landing, until its owner ends.
+  let failedController: AbortController | undefined;
   const land =
     (which: 0 | 1) =>
     (outcome: unknown): void => {
-      const settle = to?.[which];
-      // Release delivery and the ordinary controller before a handler can end the run.
-      to = undefined;
-      ac = after;
-      settle?.(outcome as never);
+      const handler = handlers?.[which];
+      // Release the handlers and ordinary controller before a handler can end the run.
+      handlers = undefined;
+      controller = failedController;
+      handler?.(outcome as never);
     };
-  let ac: AbortController | undefined;
+  let controller: AbortController | undefined;
   if (process.env.NODE_ENV === "production" || owner() !== undefined) {
     defer(() => {
       // First detach the slots: what the abort leads to finds that the call has ended.
-      const controller = ac;
+      const current = controller;
       // oxlint-disable-next-line no-multi-assign -- release all three slots before aborting
-      to = ac = after = undefined;
-      controller?.abort();
+      handlers = controller = failedController = undefined;
+      current?.abort();
     });
   }
-  let out: unknown;
+  let result: unknown;
   let promise: Promise<unknown> | undefined;
   try {
-    ac = new AbortController();
-    out = load(ac.signal);
-    promise = ok ? Promise.resolve(out) : loadPromise(out);
+    controller = new AbortController();
+    result = fn(controller.signal);
+    promise = ok ? Promise.resolve(result) : loadPromise(result);
   } catch (error) {
     if (!ok) throw error;
-    // Even after delivery, cleanup must abort work started before the throw
-    after = ac;
+    // Even after the landing, cleanup must abort work started before the throw
+    failedController = controller;
     // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the loader's reason
     promise = Promise.reject(error);
   }
   if (!promise) {
-    // oxlint-disable-next-line no-multi-assign -- no delivery or abort right survives a plain value
-    to = ac = undefined;
-    return out;
+    // oxlint-disable-next-line no-multi-assign -- no landing or abort right survives a plain value
+    handlers = controller = undefined;
+    return result;
   }
   // Intrinsic reactions run in a job, so after the settlers below are there
   // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
@@ -137,13 +138,13 @@ export const abortable: {
     ? undefined
     : new Promise((...settlers) => {
         // Unless load ended the owner: then it never settles
-        if (to) to = settlers;
+        if (handlers) handlers = settlers;
       });
 };
 
 /** Dev builds only: warns where a call would not end, or where its promise would outrun its end. */
 const checkOwner = (ok: unknown): void => {
-  // The core's node and its flags: an effect (2) that keeps its children (4) is a subscription
+  // The core's flags: F.Runner (2) and F.Persistent (4) are both set on subscriptions.
   // oxlint-disable-next-line id-length
   const node = owner() as unknown as { readonly f: number } | undefined;
   if (node === undefined) {
@@ -155,9 +156,9 @@ const checkOwner = (ok: unknown): void => {
   } else if ((node.f & 6) === 6) {
     report(
       "warn",
-      "abortable in a sub's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
+      "abortable in a subscription's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
     );
-  } else if (ok === undefined && !taskRuns.has(node)) {
+  } else if (ok === undefined && !taskRunners.has(node)) {
     report(
       "warn",
       "abortable without handlers outside a task; a superseded outcome can get through (pass ok and err)",

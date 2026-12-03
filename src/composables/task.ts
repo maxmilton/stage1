@@ -158,7 +158,7 @@
 //   only at the next run would miss disposal; a record as the token makes a local `set` drop the
 //   load, or, put back, gives a superseded run its right again; a key as the token lets a key's
 //   first load land for its second.
-// - `then(ok, fail)`: with `.catch`, or an `await` in the `try`, what a subscriber throws becomes the
+// - `then(ok, err)`: with `.catch`, or an `await` in the `try`, what a subscriber throws becomes the
 //   task's error; with any wrapper (`new Promise`, an async function, one more `then`) a native
 //   promise lands a turn late, after those who await it. The intrinsic `then`: one that was set on
 //   the promise lands in the run, twice, or in the teardown (the old run's value under the next
@@ -203,7 +203,7 @@
 // ../signal.ts); then(ok, err) is deliberate (below):
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 
-import { report, taskRuns } from "../dev.ts";
+import { report, taskRunners } from "../dev.ts";
 import { effect, owner, set, type Signal, signal } from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 
@@ -264,11 +264,11 @@ export const task: {
       Fallback
     >,
   );
-  let watch: Watch;
-  if (process.env.NODE_ENV !== "production") watch = checkCreate();
+  let checks: Checks;
+  if (process.env.NODE_ENV !== "production") checks = checkCreate();
   effect(() =>
     process.env.NODE_ENV !== "production"
-      ? runTask(fn, state, fallback, watch)
+      ? runTask(fn, state, fallback, checks)
       : runTask(fn, state, fallback),
   );
   return state;
@@ -276,16 +276,16 @@ export const task: {
 
 // One call context per effect run: the reactions share only the landing slots that cleanup clears.
 // No reaction or cleanup captures `fn` itself.
-/* oxlint-disable typescript/non-nullable-type-assertion-style -- a live dev run has its watch */
+/* oxlint-disable typescript/non-nullable-type-assertion-style -- a live dev run has its checks */
 const runTask = <T, Fallback>(
   fn: () => T | Idle | PromiseLike<T | Idle>,
   state: Task<T, Fallback> | undefined,
   fallback: Fallback | undefined,
-  watch?: Watch,
+  checks?: Checks,
 ): (() => void) | undefined => {
   if (process.env.NODE_ENV !== "production") {
-    checkRun(watch as Watch);
-    taskRuns.add(owner() as object);
+    checkRun(checks as Checks);
+    taskRunners.add(owner() as object);
   }
   // Every outcome is told to one of the two: a plain value or a throw now, a promise's in a job
   const ok = (value: T | Idle): void => {
@@ -294,46 +294,46 @@ const runTask = <T, Fallback>(
         status: value === IDLE ? TaskStatus.Idle : TaskStatus.Ready,
         value: value === IDLE ? fallback : value,
       } as TaskState<T, Fallback>;
-      if (process.env.NODE_ENV !== "production") land(watch as Watch, state, next);
+      if (process.env.NODE_ENV !== "production") land(checks as Checks, state, next);
       else set(state, next);
     }
   };
-  const fail = (error: unknown): void => {
+  const err = (error: unknown): void => {
     if (state) {
       // Written out twice, not held in a const: Bun would keep that const (it reads `state`)
       if (process.env.NODE_ENV !== "production") {
         checkError(error);
-        land(watch as Watch, state, { status: TaskStatus.Error, value: state.v.value, error });
+        land(checks as Checks, state, { status: TaskStatus.Error, value: state.v.value, error });
       } else set(state, { status: TaskStatus.Error, value: state.v.value, error });
     }
   };
   try {
-    const out = fn();
-    if (process.env.NODE_ENV !== "production") checkOwn(watch as Watch);
-    const promise = loadPromise<T | Idle>(out);
+    const result = fn();
+    if (process.env.NODE_ENV !== "production") checkSelfWrite(checks as Checks);
+    const promise = loadPromise<T | Idle>(result);
     if (promise) {
       // Already pending (the first run, or a load it supersedes): no write, no subscriber runs. `.v`,
       // not get: a tracked read of its own state would re-run it on every landing. Read after fn:
       // what fn wrote to it stays. Pending is zero; falsy. Cleanup is not registered yet.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- this run is still active
       if (state!.v.status) set(state!, { status: TaskStatus.Pending, value: state!.v.value });
-      if (process.env.NODE_ENV !== "production") (watch as Watch).loading = true;
+      if (process.env.NODE_ENV !== "production") (checks as Checks).loading = true;
       // A thenable settles once, in a job, after any teardown cleared its run's slots. An ordinary
       // promise passes through without an extra tick or object (./_internal.ts). Reactions use the
-      // intrinsic then(ok, fail), not .catch: a subscriber's throw stays reported; an overwritten
+      // intrinsic then(ok, err), not .catch: a subscriber's throw stays reported; an overwritten
       // `then` on the promise cannot call back at once, twice, in a teardown, or never.
       // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
-      void Promise.prototype.then.call(promise, ok, fail);
+      void Promise.prototype.then.call(promise, ok, err);
       return () => {
         // oxlint-disable-next-line no-multi-assign no-param-reassign -- detach both retained slots
         state = fallback = undefined;
-        // oxlint-disable-next-line no-param-reassign -- the dev watch is a retained slot too
-        if (process.env.NODE_ENV !== "production") watch = undefined;
+        // oxlint-disable-next-line no-param-reassign -- dev check state is a retained slot too
+        if (process.env.NODE_ENV !== "production") checks = undefined;
       };
     }
-    ok(out as T | Idle);
+    ok(result as T | Idle);
   } catch (error) {
-    fail(error);
+    err(error);
   }
   // Synchronous runs need no cleanup.
   return undefined;
@@ -348,34 +348,34 @@ const runTask = <T, Fallback>(
  * Dev builds only: a task's check state. `chain` is 0 for a task made outside a landing, else one
  * more than the task whose landing made it; `by`: the task whose landing its last run ran inside,
  * if any; `loading`: its last run's load has not landed; `superseded`: how many runs in a row
- * superseded such a load. `warned` (that a landing it led to ran it again), `lost`, `own`, and
- * `starved`: what it warned of.
+ * superseded such a load. `warned` (that a landing it led to ran it again), `lost`, `selfWrite`,
+ * and `starved`: what it warned of.
  */
-interface Watch {
+interface Checks {
   chain: number;
-  by: Watch | undefined;
+  by: Checks | undefined;
   loading: boolean;
   superseded: number;
   warned: boolean;
   lost: boolean;
-  own: boolean;
+  selfWrite: boolean;
   starved: boolean;
 }
 
 /** Dev builds only: the task whose landing is being delivered, if any. */
-let landing: Watch | undefined;
+let landing: Checks | undefined;
 
 /** Dev builds only: a new task's check state; warns at the 10th task in a chain of landings. */
-const checkCreate = (): Watch => {
+const checkCreate = (): Checks => {
   const by = landing;
-  const watch: Watch = {
+  const checks: Checks = {
     chain: by === undefined ? 0 : by.chain + 1,
     by: undefined,
     loading: false,
     superseded: 0,
     warned: false,
     lost: false,
-    own: false,
+    selfWrite: false,
     starved: false,
   };
   if (by?.chain === 9) {
@@ -386,32 +386,32 @@ const checkCreate = (): Watch => {
       "10 tasks in a row, each made inside the landing of the one before; an effect that makes a task reads it (read it in an effect of its own)",
     );
   }
-  return watch;
+  return checks;
 };
 
 /**
- * Dev builds only: warns once if the task `watch` belongs to runs inside its own landing, or inside
+ * Dev builds only: warns once if the task runs inside its own landing, or inside
  * a landing its own led to (A's landing ran B, and B's landing runs A: up to 11 tasks round), and
  * once at the 100th run in a row that supersedes a load in flight.
  */
-const checkRun = (watch: Watch): void => {
-  watch.superseded = watch.loading ? watch.superseded + 1 : 0;
-  watch.loading = false;
-  if (watch.superseded === 100 && !watch.starved) {
-    watch.starved = true;
+const checkRun = (checks: Checks): void => {
+  checks.superseded = checks.loading ? checks.superseded + 1 : 0;
+  checks.loading = false;
+  if (checks.superseded === 100 && !checks.starved) {
+    checks.starved = true;
     report(
       "warn",
       "100 runs of a task in a row, each before the last one's load landed; none lands until they stop (pause in fn, or wait for the landing)",
     );
   }
   let at = landing;
-  for (let hop = 0; at !== undefined && at !== watch && hop < 10; hop++) at = at.by;
-  watch.by = landing;
-  if (at === watch && !watch.warned) {
-    watch.warned = true;
+  for (let hop = 0; at !== undefined && at !== checks && hop < 10; hop++) at = at.by;
+  checks.by = landing;
+  if (at === checks && !checks.warned) {
+    checks.warned = true;
     report(
       "warn",
-      "task run inside its own landing, or one it led to; its fn reads the task with get (use .v), or a reader writes what fn reads",
+      "task run inside its own landing, or one it led to; its fn reads the task with get (use .v), or a subscriber writes what fn reads",
     );
   }
 };
@@ -423,57 +423,60 @@ const checkRun = (watch: Watch): void => {
  */
 // The core's field names:
 // oxlint-disable id-length
-const checkOwn = (watch: Watch): void => {
-  interface Read {
+const checkSelfWrite = (checks: Checks): void => {
+  interface Link {
     readonly S: { readonly v: unknown };
     readonly v: unknown;
-    readonly d: Read | undefined;
+    readonly d: Link | undefined;
   }
   // The core's node: `d` its links, `v` its cursor; each link's `S` is its source
-  const run = owner() as unknown as { readonly d: Read | undefined; readonly v: Read | undefined };
-  const stale = new Set<Read["S"]>();
-  let read = run.v === undefined ? undefined : run.d;
-  while (read !== undefined) {
-    if (Object.is(read.v, read.S.v)) stale.delete(read.S);
-    else stale.add(read.S);
-    read = read === run.v ? undefined : read.d;
+  const runner = owner() as unknown as {
+    readonly d: Link | undefined;
+    readonly v: Link | undefined;
+  };
+  const stale = new Set<Link["S"]>();
+  let l = runner.v === undefined ? undefined : runner.d;
+  while (l !== undefined) {
+    if (Object.is(l.v, l.S.v)) stale.delete(l.S);
+    else stale.add(l.S);
+    l = l === runner.v ? undefined : l.d;
   }
-  if (stale.size > 0 && !watch.own) {
-    watch.own = true;
+  if (stale.size > 0 && !checks.selfWrite) {
+    checks.selfWrite = true;
     report(
       "warn",
-      "a task's fn wrote a signal it had read; that write does not run it again (write it in a sub of it)",
+      "a task's fn wrote a signal it had read; that write does not run it again (write to it in a subscription to that signal)",
     );
   }
 };
 // oxlint-enable id-length
 
 /**
- * Dev builds only: delivers a landing of the task `watch` belongs to, as the one in progress; warns
- * once if a load's value lands over a record that is not pending: somebody else's (a run with a
- * load leaves a pending one).
+ * Dev builds only: records the task's landing as the one in progress while publishing its outcome;
+ * warns once if a load's value lands over a record that is not pending: somebody else's (a run with
+ * a load leaves a pending one).
  */
 const land = <T, Fallback>(
-  watch: Watch,
+  checks: Checks,
   state: Task<T, Fallback>,
   next: TaskState<T, Fallback>,
 ): void => {
   if (
     next.status !== TaskStatus.Error
     && state.v.status !== TaskStatus.Pending
-    && watch.loading
-    && !watch.lost
+    && checks.loading
+    && !checks.lost
   ) {
-    watch.lost = true;
+    checks.lost = true;
     report(
       "warn",
       "a task's load landed over a local set; keep a local value in a signal of its own (progress: set a pending record)",
     );
   }
-  watch.loading = false;
+  checks.loading = false;
   // A subscriber may make, or run, a task whose plain value lands inside this landing
   const prev = landing;
-  landing = watch;
+  landing = checks;
   try {
     set(state, next);
   } finally {

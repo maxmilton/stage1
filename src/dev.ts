@@ -62,8 +62,8 @@ export const checkCycle = (count: number, message: string): void => {
   if (count > 1_000_000) report("critical", message);
 };
 
-/** The effects whose run is a task's: `abortable` may give those a promise. */
-export const taskRuns = /* @__PURE__ */ new WeakSet<object>();
+/** Task runners (effects): `abortable` may give these a promise. */
+export const taskRunners = /* @__PURE__ */ new WeakSet<object>();
 
 /** Signals `checkNaN` has warned about. */
 const warned = /* @__PURE__ */ new WeakSet<object>();

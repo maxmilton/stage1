@@ -803,7 +803,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
         });
       });
       expect(said).toEqual([
-        "stage1: abortable in a sub's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
+        "stage1: abortable in a subscription's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
       ]);
     });
 

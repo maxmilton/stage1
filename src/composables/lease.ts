@@ -52,32 +52,32 @@ import { report } from "../dev.ts";
  * returns the same release; release each exactly once.
  */
 export const lease = (start: () => () => void): (() => () => void) => {
-  let refs = 0;
+  let count = 0;
   // The running generation's cleanup; undefined while stopped or starting
-  let stop: (() => void) | undefined;
+  let cleanup: (() => void) | undefined;
   if (process.env.NODE_ENV !== "production") start = checkStart(start);
   const release = (): void => {
     // Stopped, or starting with only the acquisition that starts it (not handed out yet)
     if (
       process.env.NODE_ENV !== "production"
-      && (refs === 0 || (refs === 1 && stop === undefined))
+      && (count === 0 || (count === 1 && cleanup === undefined))
     ) {
       report("critical", "lease released more times than it was acquired");
     }
-    if (--refs === 0) {
-      const fn = stop as () => void;
-      stop = undefined;
+    if (--count === 0) {
+      const fn = cleanup as () => void;
+      cleanup = undefined;
       fn();
     }
   };
   return () => {
     // Counted before `start`: an acquisition during it joins this generation
-    if (refs++ === 0) {
+    if (count++ === 0) {
       try {
-        stop = start();
+        cleanup = start();
       } catch (error) {
-        refs--;
-        if (process.env.NODE_ENV !== "production" && refs !== 0) {
+        count--;
+        if (process.env.NODE_ENV !== "production" && count !== 0) {
           report("critical", "lease's start threw while an acquisition made during it was held", {
             cause: error,
           });
@@ -95,9 +95,9 @@ export const lease = (start: () => () => void): (() => () => void) => {
 const checkStart =
   (start: () => () => void): (() => () => void) =>
   () => {
-    const stop = start();
-    if (typeof stop !== "function") {
+    const cleanup = start();
+    if (typeof cleanup !== "function") {
       report("critical", "lease's start returned no cleanup function");
     }
-    return stop;
+    return cleanup;
   };

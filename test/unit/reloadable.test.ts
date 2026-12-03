@@ -439,7 +439,7 @@ describe("reloadable", () => {
     });
     dispose(sc);
     expect(warn.mock.calls.flat()).toEqual([
-      "stage1: a task's fn wrote a signal it had read; that write does not run it again (write it in a sub of it)",
+      "stage1: a task's fn wrote a signal it had read; that write does not run it again (write to it in a subscription to that signal)",
     ]);
   });
 

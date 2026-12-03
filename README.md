@@ -678,7 +678,7 @@ Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.t
 
 **`task(fn)`** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready`, `TaskStatus.Error`, or `TaskStatus.Idle` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and while there is nothing to load (another task's value is not there yet) `fn` returns `IDLE`, which drops the load in flight and the last value: the task is idle, with the fallback as its value, as before its first load (so a view that shows only the value, such as a list, needs no branch for it). A `set` of it is an ordinary write: the load in flight lands over it. It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` stays with you, and `abortable` (below) aborts. What stays with you (inputs, reading it, keys, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
 
-**`abortable(load)`** ties a load to the run that starts it, and gives it an `AbortSignal`: `task(() => abortable((abort) => fetchUser(get(id), abort)))`. Before the next run and on disposal, a load that has not landed is aborted and its outcome dropped. Without a `task`, give it both handlers: it is then the recipe above in one call (wrap a loader that reads signals in `untracked`):
+**`abortable(fn)`** ties a load to the run that starts it, and gives `fn` an `AbortSignal`: `task(() => abortable((abort) => fetchUser(get(id), abort)))`. Before the next run and on disposal, a load that has not landed is aborted and its outcome dropped. Without a `task`, give it both handlers: it is then the recipe above in one call (wrap a loader that reads signals in `untracked`):
 
 ```ts
 effect(() => {
@@ -688,7 +688,7 @@ effect(() => {
 
 Call it once per run, around all the steps of a load (`abortable(async (abort) => { … }, show, showError)`). In a subscription's callback or a list's create, make a scope per call and dispose the last one. It needs `AbortController` (Chrome 66, Firefox 57, Safari 12.1); `task` does not. The rest is in the header of [`src/composables/abortable.ts`](src/composables/abortable.ts).
 
-**`reloadable(fn)`** is `fn` with a `reload`, which runs what called it (a task, an effect, a computed) again:
+**`reloadable(fn)`** is `fn` with a `reload`, which invalidates its tracked callers (tasks, effects and computeds):
 
 ```ts
 const load = reloadable(() => fetchUser(get(id)));

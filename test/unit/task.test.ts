@@ -1303,7 +1303,7 @@ describe("task", () => {
 
 describe("task: development checks", () => {
   const SELF =
-    "stage1: task run inside its own landing, or one it led to; its fn reads the task with get (use .v), or a reader writes what fn reads";
+    "stage1: task run inside its own landing, or one it led to; its fn reads the task with get (use .v), or a subscriber writes what fn reads";
   const CHURN =
     "stage1: 10 tasks in a row, each made inside the landing of the one before; an effect that makes a task reads it (read it in an effect of its own)";
 
@@ -1655,8 +1655,8 @@ describe("task: development checks", () => {
 
   const LOST =
     "stage1: a task's load landed over a local set; keep a local value in a signal of its own (progress: set a pending record)";
-  const OWN =
-    "stage1: a task's fn wrote a signal it had read; that write does not run it again (write it in a sub of it)";
+  const SELF_WRITE =
+    "stage1: a task's fn wrote a signal it had read; that write does not run it again (write to it in a subscription to that signal)";
   const STARVED =
     "stage1: 100 runs of a task in a row, each before the last one's load landed; none lands until they stop (pause in fn, or wait for the landing)";
 
@@ -1805,7 +1805,7 @@ describe("task: development checks", () => {
       set(id, key.trim());
       return Promise.resolve(key);
     });
-    expect(said).toEqual([OWN]);
+    expect(said).toEqual([SELF_WRITE]);
   });
 
   test.serial.if(DEV)("an async fn that writes one before its first await warns", async () => {
@@ -1815,7 +1815,7 @@ describe("task: development checks", () => {
       if (get(id) === 1) set(id, 2);
       await turn();
     });
-    expect(said).toEqual([OWN]);
+    expect(said).toEqual([SELF_WRITE]);
   });
 
   test.serial.if(DEV)("an untracked loader that writes one fn read warns", async () => {
@@ -1828,7 +1828,7 @@ describe("task: development checks", () => {
         return Promise.resolve(key);
       });
     });
-    expect(said).toEqual([OWN]);
+    expect(said).toEqual([SELF_WRITE]);
   });
 
   test.serial.if(DEV)("a fn that writes one in a later run warns", async () => {
@@ -1843,7 +1843,7 @@ describe("task: development checks", () => {
         set(id, 2);
       },
     );
-    expect(said).toEqual([OWN]);
+    expect(said).toEqual([SELF_WRITE]);
   });
 
   test.serial.if(DEV)("a fn that writes one in each run warns once", async () => {
@@ -1859,7 +1859,7 @@ describe("task: development checks", () => {
         set(id, 20);
       },
     );
-    expect(said).toEqual([OWN]);
+    expect(said).toEqual([SELF_WRITE]);
   });
 
   test.serial.if(DEV)("a fn that writes a signal it did not read does not warn", async () => {

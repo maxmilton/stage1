@@ -32,7 +32,7 @@ A **Target** in relation to a **Source** it observes.
 Code that reads a **Source**, whether tracked or untracked.
 
 **Outcome**:
-A stored or returned value, or the thrown payload of a failed evaluation.
+A stored or returned value, or the thrown payload of a failed evaluation. For a **Load** returning a thenable, this is its fulfilled value or rejection reason.
 
 **Observation**:
 A recorded **Outcome** of a tracked read or value observed by a **Subscription**.
@@ -76,6 +76,20 @@ A callback invoked when a resource lifetime ends, including before an **Effect**
 
 **Teardown**:
 Disposal of an **Owner**'s resources and execution of its **Cleanups**.
+
+## Async data and shared resources
+
+**Load**:
+An operation that produces an **Outcome** synchronously or asynchronously.
+
+**Landing**:
+Acceptance of a **Load**'s **Outcome** by a task or its outcome handlers.
+
+**Lease**:
+A reference-counted lifetime for a shared resource, acquired and released by its consumers.
+
+**Generation**:
+One lifetime of a resource managed by a **Lease**.
 
 ## Transactions
 
