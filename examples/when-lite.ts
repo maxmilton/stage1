@@ -15,10 +15,10 @@
 //   spent: a sub made on `source` later allocates a node.
 // - The same code runs on `stage1/ultralite` (import from it): there `source` must have no other
 //   sub, and disposing this one frees the signal's one slot.
-import { dispose, type Effect, type Signal, sub } from "stage1/lite";
+import { dispose, type Effect, type ReadonlySignal, sub } from "stage1/lite";
 
 export const whenSource = <T>(
-  source: Signal<T>,
+  source: ReadonlySignal<T>,
   predicate: (value: T) => boolean,
   fn: (value: T) => void,
 ): Effect | undefined => {

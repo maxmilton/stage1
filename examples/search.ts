@@ -13,10 +13,10 @@ import {
   effect,
   get,
   list,
+  type ReadonlySignal,
   type Scope,
   scope,
   set,
-  type Signal,
   signal,
   sub,
   untracked,
@@ -31,7 +31,7 @@ const NONE: readonly Hit[] = [];
 
 export const Search = (
   parent: Element,
-  query: Signal<string>,
+  query: ReadonlySignal<string>,
   search: (query: string, signal: AbortSignal) => Promise<readonly Hit[]>,
 ): { scope: Scope; refresh: () => void } => {
   // refresh(): a tick the effect reads (README "Mutable data")

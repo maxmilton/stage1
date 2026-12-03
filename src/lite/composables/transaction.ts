@@ -9,7 +9,7 @@
 // oxlint-disable id-length no-multi-assign node/no-process-env typescript/non-nullable-type-assertion-style
 // oxlint-disable typescript/method-signature-style
 
-import { batch, set, type Signal } from "../signal.ts";
+import { type AnySignal, batch, type ReadonlySignal, set, type Signal } from "../signal.ts";
 // After the core, so a bundle orders the two as the tier's index does (test/unit/dist.test.ts)
 // oxfmt-ignore
 import { checkResult, Stage } from "../../composables/transaction-stage.ts";
@@ -20,9 +20,9 @@ export type Sync<R> = R extends PromiseLike<unknown> ? never : R;
 /** A transaction's handle: stages writes and reads them back. */
 export interface Transaction {
   /** The value staged for `signal` here or in an enclosing savepoint's transaction, else `.v`. */
-  get<T>(signal: Signal<T>): T;
+  get<T>(signal: ReadonlySignal<T>): T;
   /** Stages `value` for `signal`, replacing a value staged for it before. */
-  set<T>(signal: Signal<T>, value: NoInfer<T>): void;
+  set<T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void;
   /**
    * Runs `fn` with a nested handle: what it stages joins this transaction's writes when it
    * returns, and is discarded when it throws. This handle is suspended until it ends.
@@ -35,7 +35,7 @@ export interface Transaction {
  * discarded if it throws; returns what `fn` returns.
  */
 export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
-  const k: Signal<unknown>[] = [];
+  const k: AnySignal[] = [];
   const t = new Stage(k, []);
   let v: unknown[];
   let r: R;
@@ -47,11 +47,12 @@ export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
     v = t.v as unknown[];
     t.k = t.v = undefined;
   }
-  if (k.length === 1) set(k[0], v[0]);
+  // Only tx.set adds keys, paired with values of their own type; erase that type for publication.
+  if (k.length === 1) set(k[0] as Signal<unknown>, v[0]);
   // oxlint-disable-next-line unicorn/explicit-length-check
   else if (k.length) {
     batch(() => {
-      for (let i = 0; i < k.length; i++) set(k[i], v[i]);
+      for (let i = 0; i < k.length; i++) set(k[i] as Signal<unknown>, v[i]);
     });
   }
   return r;

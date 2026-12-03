@@ -11,17 +11,30 @@ import type { Transaction as LiteTransaction } from "../../src/lite/composables/
 import * as liteExports from "../../src/lite/index.ts";
 import { list as liteList } from "../../src/lite/reconcile.ts";
 import type {
+  AnySignal as LiteAnySignal,
   Effect as LiteEffect,
+  ReadonlySignal as LiteReadonlySignal,
   Scheduler as LiteScheduler,
   Signal as LiteSignal,
 } from "../../src/lite/signal.ts";
 import * as macroExports from "../../src/macro.ts";
-import type { Computed, Context, Effect, Scheduler, Scope, Signal } from "../../src/signal.ts";
+import type {
+  AnySignal,
+  Computed,
+  Context,
+  Effect,
+  ReadonlySignal,
+  Scheduler,
+  Scope,
+  Signal,
+} from "../../src/signal.ts";
 import * as standaloneExports from "../../src/standalone/index.ts";
 import type { FlatRefs, InferRefs, RefKeys, Refs } from "../../src/types.ts";
 import * as ultraliteExports from "../../src/ultralite/index.ts";
 import type {
+  AnySignal as UltraliteAnySignal,
   Effect as UltraliteEffect,
+  ReadonlySignal as UltraliteReadonlySignal,
   Signal as UltraliteSignal,
 } from "../../src/ultralite/signal.ts";
 
@@ -32,7 +45,10 @@ describe("index", () => {
     expectTypeOf<indexExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<indexExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<indexExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<indexExports.AnySignal<number>>().toEqualTypeOf<AnySignal<number>>();
+    expectTypeOf<indexExports.AnySignal<number, 1>>().toEqualTypeOf<AnySignal<number, 1>>();
     expectTypeOf<indexExports.Signal<number>>().toEqualTypeOf<Signal<number>>();
+    expectTypeOf<indexExports.ReadonlySignal<number>>().toEqualTypeOf<ReadonlySignal<number>>();
     expectTypeOf<indexExports.Computed<number>>().toEqualTypeOf<Computed<number>>();
     expectTypeOf<indexExports.Effect>().toEqualTypeOf<Effect>();
     expectTypeOf<indexExports.Scope>().toEqualTypeOf<Scope>();
@@ -127,7 +143,10 @@ describe("lite", () => {
     expectTypeOf<liteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<liteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<liteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<liteExports.AnySignal<number>>().toEqualTypeOf<LiteAnySignal<number>>();
+    expectTypeOf<liteExports.AnySignal<number, 1>>().toEqualTypeOf<LiteAnySignal<number, 1>>();
     expectTypeOf<liteExports.Signal<number>>().toEqualTypeOf<LiteSignal<number>>();
+    expectTypeOf<liteExports.ReadonlySignal<number>>().toEqualTypeOf<LiteReadonlySignal<number>>();
     expectTypeOf<liteExports.Effect>().toEqualTypeOf<LiteEffect>();
     expectTypeOf<liteExports.Scheduler>().toEqualTypeOf<LiteScheduler>();
     expectTypeOf<liteExports.Transaction>().toEqualTypeOf<LiteTransaction>();
@@ -201,7 +220,14 @@ describe("ultralite", () => {
     expectTypeOf<ultraliteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<ultraliteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
     expectTypeOf<ultraliteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<ultraliteExports.AnySignal<number>>().toEqualTypeOf<UltraliteAnySignal<number>>();
+    expectTypeOf<ultraliteExports.AnySignal<number, 1>>().toEqualTypeOf<
+      UltraliteAnySignal<number, 1>
+    >();
     expectTypeOf<ultraliteExports.Signal<number>>().toEqualTypeOf<UltraliteSignal<number>>();
+    expectTypeOf<ultraliteExports.ReadonlySignal<number>>().toEqualTypeOf<
+      UltraliteReadonlySignal<number>
+    >();
     expectTypeOf<ultraliteExports.Effect>().toEqualTypeOf<UltraliteEffect>();
   });
 

@@ -700,7 +700,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
     test("a gate in load that closes and opens in one turn clears the value", async () => {
       expect.assertions(1);
       const id = signal<number | undefined>(1);
-      let t!: Task<string>;
+      let t!: Task<string, string>;
       using _ = owned(() => {
         t = task(
           () =>

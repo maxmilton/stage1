@@ -9,11 +9,13 @@ import {
 } from "../../src/lite/composables/transaction.ts";
 import * as lite from "../../src/lite/signal.ts";
 import {
+  type AnySignal,
   batch,
   computed,
   dispose,
   effect,
   get,
+  type ReadonlySignal,
   scope,
   set,
   type Signal,
@@ -426,9 +428,9 @@ describe("transaction", () => {
     expectTypeOf<Sync<Promise<number>>>().toBeNever();
     expectTypeOf<Sync<PromiseLike<number> | number>>().toEqualTypeOf<number>();
     expectTypeOf<keyof Transaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
-    expectTypeOf<Transaction["get"]>().toEqualTypeOf<<T>(signal: Signal<T>) => T>();
+    expectTypeOf<Transaction["get"]>().toEqualTypeOf<<T>(signal: ReadonlySignal<T>) => T>();
     expectTypeOf<Transaction["set"]>().toEqualTypeOf<
-      <T>(signal: Signal<T>, value: NoInfer<T>) => void
+      <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void
     >();
     expectTypeOf<Transaction["savepoint"]>().toEqualTypeOf<
       <R>(fn: (tx: Transaction) => Sync<R>) => R
@@ -446,6 +448,17 @@ describe("transaction", () => {
         expectTypeOf(tx).toEqualTypeOf<Transaction>();
         expectTypeOf(tx.get(a)).toEqualTypeOf<number>();
         expectTypeOf(tx.get(u)).toEqualTypeOf<number | undefined>();
+        const narrow = signal<"x">("x");
+        const common: AnySignal<unknown, "x"> = narrow;
+        tx.set(common, "x");
+        // @ts-expect-error - write outside the known write capability
+        tx.set(common, "y");
+        const view: ReadonlySignal<"x" | "y"> = narrow;
+        expectTypeOf(tx.get(view)).toEqualTypeOf<"x" | "y">();
+        // @ts-expect-error - a readonly view cannot be written
+        tx.set(view, "y");
+        // @ts-expect-error - explicit type arguments cannot widen writable signals
+        tx.set<"x" | "y">(narrow, "y");
         expectTypeOf(
           tx.savepoint((inner) => {
             expectTypeOf(inner).toEqualTypeOf<Transaction>();
@@ -1369,9 +1382,11 @@ describe("stage1/lite transaction", () => {
       [fn: (tx: LiteTransaction) => string]
     >();
     expectTypeOf<keyof LiteTransaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
-    expectTypeOf<LiteTransaction["get"]>().toEqualTypeOf<<T>(signal: lite.Signal<T>) => T>();
+    expectTypeOf<LiteTransaction["get"]>().toEqualTypeOf<
+      <T>(signal: lite.ReadonlySignal<T>) => T
+    >();
     expectTypeOf<LiteTransaction["set"]>().toEqualTypeOf<
-      <T>(signal: lite.Signal<T>, value: NoInfer<T>) => void
+      <T>(signal: lite.AnySignal<unknown, T>, value: NoInfer<T>) => void
     >();
     expectTypeOf<LiteTransaction["savepoint"]>().toEqualTypeOf<
       <R>(fn: (tx: LiteTransaction) => Sync<R>) => R
@@ -1382,6 +1397,17 @@ describe("stage1/lite transaction", () => {
       liteTransaction((tx) => {
         expectTypeOf(tx).toEqualTypeOf<LiteTransaction>();
         expectTypeOf(tx.get(a)).toEqualTypeOf<number>();
+        const narrow = lite.signal<"x">("x");
+        const common: lite.AnySignal<unknown, "x"> = narrow;
+        tx.set(common, "x");
+        // @ts-expect-error - write outside the known write capability
+        tx.set(common, "y");
+        const view: lite.ReadonlySignal<"x" | "y"> = narrow;
+        expectTypeOf(tx.get(view)).toEqualTypeOf<"x" | "y">();
+        // @ts-expect-error - a readonly view cannot be written
+        tx.set(view, "y");
+        // @ts-expect-error - explicit type arguments cannot widen writable signals
+        tx.set<"x" | "y">(narrow, "y");
         // @ts-expect-error - a stage1 signal belongs to stage1's transaction
         tx.set(signal(1), 1);
         // @ts-expect-error - a number signal takes numbers

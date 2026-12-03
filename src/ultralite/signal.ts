@@ -51,11 +51,26 @@
 import { checkNaN, report, valueName } from "../dev.ts";
 
 declare const brand: unique symbol;
-export interface Signal<T> {
-  /** The current value. Write with `set`. */
+declare const writable: unique symbol;
+
+/** A read-only view of a signal, with no additional runtime storage. */
+export interface ReadonlySignal<out T> {
+  /** The current value (an untracked read). */
   readonly v: T;
   readonly [brand]: "signal";
 }
+
+/** A writable signal view: T bounds what can be read, and W what can be written. */
+export interface AnySignal<out T = unknown, in W extends T = never> extends ReadonlySignal<T> {
+  readonly [writable]: (value: W) => void;
+}
+
+/** A writable signal, invariant in its value type. */
+export interface Signal<in out T> extends ReadonlySignal<T> {
+  /** Type only: writable aliases cannot widen the value type. */
+  readonly [writable]: (value: T) => void;
+}
+
 /** A sub's handle: what `sub` returns, for `dispose` (its signal). */
 export interface Effect {
   readonly [brand]: "effect";
@@ -91,7 +106,7 @@ export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
   ({ v: value, g: undefined }) as never;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
+export const get: <T>(signal: ReadonlySignal<T>) => T = ((s: Head): unknown => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
   return s.v;
 }) as never;
@@ -100,7 +115,7 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * Stores `value` when it differs (===) from the signal's value, then calls the signal's sub with it
  * before returning; its error reaches the caller. Inside a callback too: a write there nests.
  */
-export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
+export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void = ((
   s: Head,
   value: unknown,
 ): void => {
@@ -119,7 +134,7 @@ export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
  * sub: dev builds throw when it has one; production replaces it. If the first call throws, the
  * signal is left with no sub and the error rethrown.
  */
-export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
+export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: Function,
 ): Head => {

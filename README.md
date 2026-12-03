@@ -27,7 +27,7 @@ An app imports its signals from one of three tiers, each with its own core:
 
 All three export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub` (see "Shared resources" for `lease` and "Events" for `listen`).
 
-The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation.
+The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology.
 
 ```ts
 import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code
@@ -129,6 +129,47 @@ sub(selected, (next) => {
 - On `stage1/ultralite`, a write to the selection from a list callback runs its sub inside the reconcile, against rows that are half done: unsupported.
 
 [`examples/select.ts`](examples/select.ts) is this composition, tested.
+
+### Signal types
+
+`Signal<T>` is writable through `set` and invariant in `T`: create a signal with the full value
+type you intend to write, such as `signal<"idle" | "ready">("idle")`. A narrower signal cannot be
+widened to a writable alias. `ReadonlySignal<T>` is a covariant, type-only view of the same signal;
+read it with `.v`, `get`, `sub` or `scheduledSub` where available, but not `set` or `trigger`.
+
+```ts
+import { get, type ReadonlySignal, set, signal } from "stage1";
+
+const status = signal<"idle" | "ready">("idle");
+const view: ReadonlySignal<string> = status;
+set(status, "ready");
+get(view);
+```
+
+Use `ReadonlySignal<unknown>` for heterogeneous read-only collections and `AnySignal<T, W>` for
+heterogeneous collections of writable signals. `T` bounds the values that can be read (default
+`unknown`); `W` specifies the values that every signal in the collection accepts (default
+`never`). Both `set` and a transaction's `set` accept any writable signal whose write type
+permits the replacement value. With the default `W`, there is no known safe replacement value,
+but `trigger` is still available in the full and lite tiers.
+
+```ts
+import { type AnySignal, set, signal } from "stage1";
+
+const a = signal<"a" | "b">("a");
+const b = signal<"b" | "c">("c");
+const signals: AnySignal<string, "b">[] = [a, b];
+
+for (const s of signals) set(s, "b");
+```
+
+When writing a union of differently typed signals directly, specify a common write type explicitly
+(e.g. `set<"b">(source, "b")`), or narrow the union. These views do not freeze objects or restrict
+access at runtime.
+
+In the full tier, a union mixing signals and computeds of different value types may need an
+explicit value type for `get`, `sub` or `scheduledSub`, e.g. `get<number | string>(source)`.
+The APIs keep a single value type parameter rather than separate inference overloads.
 
 ### Computed values (`stage1`)
 

@@ -25,7 +25,12 @@ assert blanket Stage2 conformance.
 
 Use public operations with their documented kinds and handles from the same tier and module
 instance. `defer` and `provide` require a current owner. Write signals through `set`; `.v` is
-readonly. Callback receivers (`this`), private fields, object layouts and handle allocation
+readonly. `Signal<T>` is invariant in its value type. A covariant `ReadonlySignal<T>` view permits
+reads and subscriptions but not writes or forced invalidation. `AnySignal<T, W>` is covariant in
+the readable type `T` and contravariant in the writable type `W`, which must extend `T`. Writes
+through `set` (including a transaction's `set`) must conform to `W`. When `W` is omitted it
+defaults to `never`, so no replacement value is known to be safe; forced invalidation remains
+available where supported. These are type-only capabilities, not runtime access controls. Callback receivers (`this`), private fields, object layouts and handle allocation
 strategies are not contracts.
 
 Effect, scheduled-effect and scope bodies return nothing or a cleanup function; an async body

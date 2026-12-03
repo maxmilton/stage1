@@ -20,9 +20,9 @@ import {
   get,
   IDLE,
   list,
+  type ReadonlySignal,
   type Scope,
   scope,
-  type Signal,
   sub,
   task,
   type TaskState,
@@ -48,7 +48,7 @@ const failed = (state: TaskState<unknown>): string =>
 
 export const Posts = (
   parent: Element,
-  name: Signal<string>,
+  name: ReadonlySignal<string>,
   loadUser: (name: string) => Promise<User>,
   loadPosts: (userId: number) => Promise<readonly Post[]>,
 ): Scope =>

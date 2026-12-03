@@ -290,7 +290,7 @@ describe("context", () => {
     expectTypeOf(() => {
       const theme = context<Signal<"dark" | "light">>();
       expectTypeOf(inject(theme)).toEqualTypeOf<Signal<"dark" | "light"> | undefined>();
-      provide(theme, signal("dark"));
+      provide(theme, signal<"dark" | "light">("dark"));
       provide(
         theme,
         // @ts-expect-error - the key decides T: "blue" is not a theme

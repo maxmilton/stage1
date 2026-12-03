@@ -150,10 +150,24 @@
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
 
 declare const brand: unique symbol;
-export interface Signal<T> {
-  /** The current value. Write through set. */
+declare const writable: unique symbol;
+
+/** A read-only view of a signal, with no additional runtime storage. */
+export interface ReadonlySignal<out T> {
+  /** The current value (an untracked read). */
   readonly v: T;
   readonly [brand]: "signal";
+}
+
+/** A writable signal view: T bounds what can be read, and W what can be written. */
+export interface AnySignal<out T = unknown, in W extends T = never> extends ReadonlySignal<T> {
+  readonly [writable]: (value: W) => void;
+}
+
+/** A writable signal, invariant in its value type. */
+export interface Signal<in out T> extends ReadonlySignal<T> {
+  /** Type only: writable aliases cannot widen the value type. */
+  readonly [writable]: (value: T) => void;
 }
 
 /** Independent subscription handle, returned by sub and scheduledSub. */
@@ -201,7 +215,7 @@ export const signal: <T>(value: T) => Signal<T> = (value: unknown) =>
   ({ v: value, s: undefined, q: false }) as never;
 
 /** Reads a signal; same as `.v`. */
-export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
+export const get: <T>(signal: ReadonlySignal<T>) => T = ((s: Head): unknown => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
   return s.v;
 }) as never;
@@ -211,7 +225,7 @@ export const get: <T>(signal: Signal<T>) => T = ((s: Head): unknown => {
  * returning, then rethrows one of their errors if any. Inside a callback or batch queues the
  * source until that holder ends. Multiple writes to a pending source coalesce.
  */
-export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
+export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void = ((
   s: Head,
   value: unknown,
 ): void => {
@@ -237,7 +251,7 @@ export const set: <T>(signal: Signal<T>, value: NoInfer<T>) => void = ((
  * frame's end. If the initial call or its at-rest drain throws, dispose the sub before rethrowing
  * (no handle is returned). A throw in a later enclosing drain does not dispose the sub.
  */
-export const sub: <T>(signal: Signal<T>, fn: (value: T) => void) => Effect = ((
+export const sub: <T>(signal: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Head,
   fn: Function,
 ): Node => {
@@ -356,7 +370,7 @@ const flush = (s: Head): void => {
  * Notifies subs of a signal whose value was mutated in place (`s.v.push(1); trigger(s)`).
  * Lists need a new array. Prefer the documented tick recipe for speed and size.
  */
-export const trigger: <T>(signal: Signal<T>) => void = ((s: Head): void => {
+export const trigger: <T>(signal: AnySignal<T>) => void = ((s: Head): void => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "trigger");
   const value = s.v;
   // Void every historical record and the source value, then restore it through set.
@@ -379,7 +393,7 @@ export type Scheduler = (run: () => void) => unknown;
  * without cancelling its host request.
  */
 export const scheduledSub: <T>(
-  signal: Signal<T>,
+  signal: ReadonlySignal<T>,
   fn: (value: T) => void,
   schedule?: Scheduler,
 ) => Effect = ((s: Head, fn: Function, schedule: Scheduler = queueMicrotask): Node => {

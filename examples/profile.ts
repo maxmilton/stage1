@@ -14,10 +14,10 @@ import {
   abortable,
   effect,
   get,
+  type ReadonlySignal,
   reloadable,
   type Scope,
   scope,
-  type Signal,
   task,
   TaskStatus,
   untracked,
@@ -29,7 +29,7 @@ export interface User {
 
 export const Profile = (
   parent: Element,
-  id: Signal<number>,
+  id: ReadonlySignal<number>,
   load: (id: number, abort: AbortSignal) => Promise<User>,
 ): { scope: Scope; refresh: () => void } => {
   const fetchUser = reloadable(() => {

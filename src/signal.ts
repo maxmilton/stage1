@@ -184,11 +184,26 @@ class Node {
 }
 
 declare const brand: unique symbol;
-export interface Signal<T> {
-  /** The current value: the untracked read. Write with `set`. */
+declare const writable: unique symbol;
+
+/** A read-only view of a signal, with no additional runtime storage. */
+export interface ReadonlySignal<out T> {
+  /** The current value (an untracked read). */
   readonly v: T;
   readonly [brand]: "signal";
 }
+
+/** A writable signal view: T bounds what can be read, and W what can be written. */
+export interface AnySignal<out T = unknown, in W extends T = never> extends ReadonlySignal<T> {
+  readonly [writable]: (value: W) => void;
+}
+
+/** A writable signal, invariant in its value type. */
+export interface Signal<in out T> extends ReadonlySignal<T> {
+  /** Type only: writable aliases cannot widen the value type. */
+  readonly [writable]: (value: T) => void;
+}
+
 export interface Computed<T> {
   readonly [brand]: "computed";
   readonly t?: T;
@@ -312,7 +327,7 @@ export const effect = (fn: () => void | (() => void)): Effect =>
  * is an effect that keeps its children (F.E|F.S) and stays marked after its own writes (I6,
  * `repair`).
  */
-export const sub = <T>(source: Signal<T> | Computed<T>, fn: (value: T) => void): Effect =>
+export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) => void): Effect =>
   start(
     create(
       F.E | F.S,
@@ -349,7 +364,7 @@ export const defer = (fn: () => void): void => {
   create(F.S, undefined, fn);
 };
 
-export const get = <T>(node: Signal<T> | Computed<T>): T => {
+export const get = <T>(node: ReadonlySignal<T> | Computed<T>): T => {
   const n = node as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(n, "get", "a signal or computed");
   // Signals and current computeds take one test; dev builds also send disposed and running ones,
@@ -510,7 +525,7 @@ const mark = (l: Link): void => {
   }
 };
 
-export const set = <T>(signal: Signal<T>, value: NoInfer<T>): void => {
+export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void => {
   const s = signal as unknown as Node;
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "set inside a computed");
@@ -833,7 +848,7 @@ export const within = <T>(target: Effect | Scope, fn: () => T): T | undefined =>
  * NOTE: It is recommended to use the documented "tick" recipe, as it is both faster and smaller
  * than this function. This is provided for convenience and simplicity.
  */
-export const trigger = <T>(signal: Signal<T>): void => {
+export const trigger = <T>(signal: AnySignal<T>): void => {
   const s = signal as unknown as Node;
   // Before any write: a computed boxes this throw, and the signal must keep its value and its
   // readers' links the values they read
@@ -845,7 +860,7 @@ export const trigger = <T>(signal: Signal<T>): void => {
   // No node holds `queue`: every reader's next check sees a changed value, and so does `set`
   for (let l = s.s as Link | undefined; l !== undefined; l = l.n) l.v = queue;
   s.v = queue;
-  set(signal, value as T);
+  set(signal as Signal<T>, value as T);
 };
 
 // ── Scheduled ────────────────────────────────────────────────────────────────
@@ -922,7 +937,7 @@ export const scheduledEffect = (
  * promise at most one live call per scheduler callback or animation frame.
  */
 export const scheduledSub = <T>(
-  source: Signal<T> | Computed<T>,
+  source: ReadonlySignal<T> | Computed<T>,
   fn: (value: T) => void,
   schedule: Scheduler = queueMicrotask,
 ): Effect => {

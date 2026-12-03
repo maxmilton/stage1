@@ -155,7 +155,7 @@ describe("reloadable", () => {
     const fn = reloadable(() => (ready ? 1 : IDLE));
     let t!: Task<number>;
     const sc = scope(() => {
-      t = task(fn);
+      t = task<number>(fn);
     });
     ready = true;
     fn.reload();
