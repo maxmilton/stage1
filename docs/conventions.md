@@ -14,6 +14,10 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
 - Use subscription for a runner created by `sub()` or `scheduledSub()`, and subscriber for a
   target in relation to its source. Use runner for effects and subscriptions collectively. The
   public `Effect` type is the handle of either.
+- Name API operations by their actual identifiers (e.g. `sub`, `defer`), including when
+  identifying handles by the APIs that return them. Use domain nouns (subscription, cleanup)
+  when describing the resources involved. In general diagnostics, `effect` and `sub` also cover
+  their scheduled variants.
 - Prefer descriptive locals, including in graph mechanisms. Keep supporting locals compact when
   their roles are clear (e.g. `l` for a link, `i` and `j` for indices, `pt` and `po` for the
   previous tracker and owner). Preserve compact runtime fields, field order and measured

@@ -62,7 +62,7 @@ set(items, [
 
 - `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the row for each surviving item key. The full tier minimizes DOM moves. Both lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
 - Use a parent dedicated to the list: building the rows can clear its children.
-- Dispose the subscription's handle, or its owner, to stop following the signal. The rows stay in the DOM.
+- Pass the handle returned by `sub`, or its owner, to `dispose` to stop following the signal. The rows stay in the DOM.
 - `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
 - A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
 - The lite tiers have no owners: a subscription lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1` or `stage1/lite` subscription runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
@@ -112,10 +112,10 @@ sub(items, (next) => {
 });
 sub(selected, (next) => {
   id = next;
-  const data = shown; // locals: cheaper per item in interpreters and baseline JITs
-  const { length } = data;
+  const shownItems = shown; // locals: cheaper per item in interpreters and baseline JITs
+  const { length } = shownItems;
   let i = 0;
-  while (i < length && data[i].id !== next) i++;
+  while (i < length && shownItems[i].id !== next) i++;
   const tr = tbody.children[i] as HTMLTableRowElement | undefined; // undefined past the last row
   if (tr === lit) return;
   if (lit) paint(lit, false);
@@ -186,7 +186,7 @@ An effect, subscription or scope owns the effects, subscriptions, computeds, sco
 
 Cleanup reads are untracked. A cleanup runs under the rerunning effect during that effect's teardown, or under the caller's owner during explicit disposal. Its exception does not interrupt teardown (development builds report it; production drops it). `dispose` can still throw when cleanup writes cause a notification that throws during delivery. Disposing a runner does not interrupt its JavaScript body already in progress. See [LIFE-01](docs/signal-semantics.md#life-01) for the lifecycle boundary and the [known limitations](docs/signal-design.md#known-limitations-and-proposed-changes) for creation after an owner dies during `within`.
 
-To dispose a root with `using` (`using app = scope(() => …)`: disposed when the block ends), run the init code in [`examples/disposable/disposable.ts`](examples/disposable/disposable.ts) (tested, not exported; copy it) once at startup. It sets `Symbol.dispose` once on the prototype every node shares, so it costs nothing per node; a property on each node would change its shape and slow the core. Its `declare module "stage1"` augmentation types every effect, subscription, scope and computed as `Disposable`, in the whole TypeScript program that includes it.
+To dispose a root with `using` (`using app = scope(() => …)`: disposed when the block ends), run the init code in [`examples/disposable/disposable.ts`](examples/disposable/disposable.ts) (tested, not exported; copy it) once at startup. It sets `Symbol.dispose` once on the prototype every node shares, so it costs nothing per node; a property on each node would change its shape and slow the core. Its `declare module "stage1"` augmentation makes `Effect`, `Scope` and `Computed` extend `Disposable`, in the whole TypeScript program that includes it.
 
 Code that runs later (an event handler, a timer, a promise callback) runs with no owner, so a scope made there is a root. To make it the component's, keep `const parent = owner()` while the component's body runs and create inside `within(parent, fn)` later:
 
@@ -206,7 +206,7 @@ scope(() => {
 
 `within(handle, fn)` runs `fn` untracked as the code of the owner identified by `handle`, and returns what it returns: what `fn` creates belongs to that owner and goes when it is disposed (an effect disposes it before its next run). Like a scope's body, it does not batch. On a disposed owner it does not call `fn` and returns `undefined`, so a callback that arrives after its component was disposed does nothing. Only `fn`'s synchronous part runs as the owner: after an `await`, nothing owns. Keep `owner()` rather than the component's own handle (`const root = scope(() => … within(root, …))`): a handler that runs during the body (a synchronous `click()` or `focus()`) would find `root` not yet assigned.
 
-Rows own nothing: what `create` makes belongs to the subscription that calls the rows function and lives until that subscription is disposed (a development build warns once when the `create` of a list without `drop` makes an effect, subscription, computed or cleanup outside a scope). A row opts in through `drop`:
+Rows own nothing: what `create` makes belongs to the subscription that calls the rows function and lives until that subscription is disposed (a development build warns once when the `create` of a list without `drop` calls `effect`, `sub` (or their scheduled variants), `computed` or `defer` outside a scope). A row opts in through `drop`:
 
 ```ts
 import { dispose, type Effect, effect, get, list, signal, sub } from "stage1";
@@ -259,16 +259,16 @@ scope(() => {
 });
 ```
 
-- `context<T>()` makes a key: two keys never share values, whatever their `T`. A `Context<T>` is invariant in `T`: the same key is used to provide and inject values. `provide` makes no owner of its own: the value applies to the current owner, what it owns, and code run `within` it; not to its siblings or above it.
-- `provide` again on the same owner replaces the value for later injects (a subscription's later calls do this without adding cleanups). An explicit `undefined` shadows an ancestor's value. The registration goes with the owner: at disposal, and for an effect before each re-run, so a re-run that provides again gives what it makes the new value. Outside an owner `provide` throws (development builds say so; production builds throw the `WeakMap`'s `TypeError`).
-- Not reactive: `inject` reads and subscribes nothing, and a later `provide` does not reach what already injected. To share a value that changes, provide a signal, as above, rather than providing again. Re-providing from an effect also costs its re-runs a cleanup and a `WeakMap` write each.
+- `context<T>()` makes a key: two keys never share values, whatever their `T`. A `Context<T>` is invariant in `T`: the same key is used in `provide` and `inject`. `provide` makes no owner of its own: the value applies to the current owner, what it owns, and code run `within` it; not to its siblings or above it.
+- `provide` again on the same owner replaces the value for later `inject` calls (a subscription's later calls do this without adding cleanups). An explicit `undefined` shadows an ancestor's value. The registration goes with the owner: at disposal, and for an effect before each re-run, so a re-run that calls `provide` again gives what it makes the new value. Outside an owner `provide` throws (development builds say so; production builds throw the `WeakMap`'s `TypeError`).
+- Not reactive: `inject` reads and subscribes nothing, and a later `provide` does not update earlier `inject` results. To share a value that changes, pass a signal to `provide`, as above, rather than calling `provide` again. Each effect re-run that calls `provide` also costs a cleanup and a `WeakMap` write.
 - Resolve once and keep the result: `const s = inject(Service)!; effect(() => use(s));`, not `effect(() => use(inject(Service)!))`.
-- Lookup follows owners, never the DOM: a portal sees its owner's values wherever its nodes go. A list's rows see what the subscription running the list sees; a row that provides its own makes a scope for it (as `tr.s` above).
-- Code that runs later (an event, a timer, after an `await`) has no owner, so `inject` there returns `undefined`: inject while the component's body runs and keep the value, or keep `owner()` and call `within(parent, () => inject(key))`. A cleanup runs under the owner that disposes it (none, for a `dispose` at top level), not its own: resolve before.
-- Provide before making children: a value provided first is still registered while those children's cleanups run (newest first), one provided after them is already gone.
+- Lookup follows owners, never the DOM: a portal sees its owner's values wherever its nodes go. A list's rows see what the subscription running the list sees; a row that calls `provide` for its own values makes a scope for them (as `tr.s` above).
+- Code that runs later (an event, a timer, after an `await`) has no owner, so `inject` there returns `undefined`: call `inject` while the component's body runs and keep the value, or keep `owner()` and call `within(parent, () => inject(key))`. A cleanup runs under the owner that disposes it (none, for a `dispose` at top level), not its own: resolve before.
+- Call `provide` before making children: a value provided first is still registered while those children's cleanups run (newest first), one provided after them is already gone.
 - `inject` and `provide` inside a computed's getter are errors (development builds throw): a computed has no owner of its own, so resolve outside it and read the result inside.
-- Cost: nothing when unused (an app that does not import them ships none of it). The first `provide` on an owner adds a cleanup and a small entry; a replace is a lookup and a field write. `inject` does one `WeakMap` lookup per owner it climbs, and owners keep their children newest first with no parent pointer, so climbing from an owner also steps over every sibling made after it. While a tree is built each owner is its owner's newest child, so inject during building is cheap. Later, from an old owner with many newer siblings, it is not: `within` the first of 10,000 rows steps over the other 9,999 (tens of microseconds even in optimized code).
-- `ownerOf(handle)` returns the owner of an effect, subscription, scope or computed, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
+- Cost: nothing when unused (an app that does not import them ships none of it). The first `provide` on an owner adds a cleanup and a small entry; a replace is a lookup and a field write. `inject` does one `WeakMap` lookup per owner it climbs, and owners keep their children newest first with no parent pointer, so climbing from an owner also steps over every sibling made after it. While a tree is built each owner is its owner's newest child, so `inject` during building is cheap. Later, from an old owner with many newer siblings, it is not: `within` the first of 10,000 rows steps over the other 9,999 (tens of microseconds even in optimized code).
+- `ownerOf(handle)` returns the owner of a handle from `effect`, `sub`, `scope`, `computed`, `scheduledEffect` or `scheduledSub`, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
 - Context needs `WeakMap` (Chrome 36, Edge 12, Firefox 6, Safari 8).
 
 ### Events
@@ -350,7 +350,7 @@ const Counter = (container: Element) =>
 
 ### Scheduled effects and subscriptions (`stage1`; `scheduledSub` on `stage1/lite` too)
 
-`scheduledEffect(fn, schedule?)` and `scheduledSub(source, fn, schedule?)` are an effect and a subscription whose later runs wait for a scheduler: `queueMicrotask` by default, or any function that calls its callback later, such as `requestAnimationFrame`. The first run is at once, as for `effect()` and `sub()`. Between live runs, a write that changes a value it read asks the scheduler once. Pending writes coalesce: the callback validates the latest values and starts live delivery only if an observation still differs (ordinary changes undone in between run nothing). Cascades during live delivery can run it again, so this is not a promise of one execution per frame. See [SCHED-01](docs/signal-semantics.md#sched-01).
+`scheduledEffect(fn, schedule?)` and `scheduledSub(source, fn, schedule?)` create an effect and a subscription whose later runs wait for a scheduler: `queueMicrotask` by default, or any function that calls its callback later, such as `requestAnimationFrame`. The first run is at once, as for `effect()` and `sub()`. Between live runs, a write that changes a value it read asks the scheduler once. Pending writes coalesce: the callback validates the latest values and starts live delivery only if an observation still differs (ordinary changes undone in between run nothing). Cascades during live delivery can run it again, so this is not a promise of one execution per frame. See [SCHED-01](docs/signal-semantics.md#sched-01).
 
 ```ts
 import { get, list, scheduledEffect, scheduledSub, signal } from "stage1";
@@ -381,7 +381,7 @@ scheduledSub(items, rows, requestAnimationFrame); // reconcile the latest pendin
 - Scheduler submission must not throw. Development builds diagnose a thrown submission with its cause; production does not recover, and subsequent delivery is unsupported. A custom scheduler may fall back to another asynchronous queue only if its failed attempt did not retain the callback. Do not confuse submission errors with later live callback errors. See [SCHED-01](docs/signal-semantics.md#sched-01).
 - To run many in one microtask or frame, pass a scheduler of your own that queues callbacks and drains them there: each scheduled effect asks once per pending run, so a plain array will do. `task` stays as it is: read it in a scheduled effect.
 - `stage1/lite`'s `scheduledSub` keeps these timings, with the lite subscription rules: its call runs in a pass (writes `fn` makes are delivered after it returns), and it owns nothing. A trigger forces delivery even when ordinary writes replace and restore the value. Inside a callback or batch, a development build throws for the scheduler's call.
-- `stage1/ultralite` has no scheduled subscription, as it holds no module state: coalesce in its one subscription, and cancel the frame when you dispose it.
+- `stage1/ultralite` does not export `scheduledSub`, as it holds no module state: coalesce in its one subscription, and cancel the frame when you dispose it.
 
 ```ts
 import { dispose, list, signal, sub } from "stage1/ultralite";
@@ -411,7 +411,7 @@ sub(items, (value) => {
 
 `stage1/lite`'s `sub()` keeps the timing of `stage1`'s: a write made while a callback runs is delivered after that callback returns (a callback that writes its own signal is called again then), and the first call is held the same way, so at rest the writes it makes are delivered before `sub()` returns (inside a callback or batch, when that callback returns or the batch ends). No write calls a subscription back inside a callback, so a chain of subscriptions that each write the next signal runs in one loop at any length. If the first call throws, the subscription is disposed and the error rethrown; at rest, the same happens when the delivery of the first call's writes throws (inside a callback or batch, that error reaches the write or batch delivering them, and the subscription stays). Every callback a write reaches runs even when some throw; then one of their errors reaches the writer (which one is unspecified). `batch` defers delivery to the end of the outermost batch, or, inside a callback, until that callback returns.
 
-`stage1/ultralite` is a callback beside a value: it holds at most one subscription per signal (a development build throws on a second, and a production build replaces the first), and has no `batch`, queue or other module state. The subscription's handle is its signal, so a signal is two fields and its subscription allocates nothing; fan-out goes inside the one subscription. Every write that changes the value calls the subscription at once, before `set` returns, inside a callback too, and the subscription's error reaches the writer as thrown. So a callback that writes another signal nests that signal's subscription inside it, one that writes its own signal is called again inside itself (`stage1/lite` calls it again after it returns), and a chain of such writes recurses once per link (a stack overflow after several thousand links on V8, tens of thousands on JSC). Where a subscription reads other signals, write those first and the one it watches last. When a list's `create`, `update` or `drop` writes the list's items, the rows function runs again inside the reconcile: a development build throws. Re-entry is unsupported in production.
+`stage1/ultralite` is a callback beside a value: it holds at most one subscription per signal (in development `sub` throws if one is already live; in production it replaces the first), and has no `batch`, queue or other module state. `sub` returns the signal as its handle, so a signal is two fields and its subscription allocates nothing; fan-out goes inside the one subscription. Every write that changes the value calls the subscription at once, before `set` returns, inside a callback too, and the subscription's error reaches the writer as thrown. So a callback that writes another signal nests that signal's subscription inside it, one that writes its own signal is called again inside itself (`stage1/lite` calls it again after it returns), and a chain of such writes recurses once per link (a stack overflow after several thousand links on V8, tens of thousands on JSC). Where a subscription reads other signals, write those first and the one it watches last. When a list's `create`, `update` or `drop` writes the list's items, the rows function runs again inside the reconcile: a development build throws. Re-entry is unsupported in production.
 
 On both lite tiers:
 
@@ -554,7 +554,7 @@ const total = transaction((tx) => {
 
 - **Savepoints**: `tx.savepoint(fn)` runs `fn` with a nested handle that reads the staged values around it. When it returns, its writes join the parent's (published only with the outermost transaction); when it throws, only its own writes are discarded. Use `inner` while it runs: the parent handle throws until it ends. A `transaction` called inside another's `fn` is independent, not a savepoint: it publishes when it returns.
 - **Reads**: `tx.get` is untracked. `get`, `.v` and computeds see committed values only, so derive from a reader: `const amount = (r: { get: Transaction["get"] }) => r.get(qty) * r.get(price);` gives `amount(tx)` inside a transaction and, with `const committed = { get };` made once, `computed(() => amount(committed))` outside. Its methods are prototype methods: pass `tx`, not `tx.get`.
-- **What it does not undo**: a plain `set` inside `fn` (written at once, and kept on a throw), a value changed in place (stage a new one: `tx.set(items, [...tx.get(items), item])`), effects, subscriptions and scopes created in `fn`, the DOM, requests. A subscriber that throws once the writes are published throws out of `transaction`, and the writes stay.
+- **What it does not undo**: a plain `set` inside `fn` (written at once, and kept on a throw), a value changed in place (stage a new one: `tx.set(items, [...tx.get(items), item])`), resources created in `fn` through `effect`, `sub`, their scheduled variants or `scope`, the DOM, requests. A subscriber that throws once the writes are published throws out of `transaction`, and the writes stay.
 - **Synchronous only**: the types reject results with a statically known callable `then` property, and development builds throw before publishing any thenable result. Erasing a callback's return type to `void` or `unknown` can bypass the type check; the synchronous contract still applies. A handle used after its transaction ends throws.
 - **Not isolated from other writers**: an unstaged `tx.get` reads the signal's current value.
 - **When not to use it**: values that can be computed and checked before any write need only `batch(() => { set(a, nextA); set(b, nextB); })`, which is faster. A transaction earns its place with a dynamic set of writes, staging code split across functions, read-your-writes, or savepoints. It also turns repeated writes to one signal into one `set`: with many subscribers that beats a `batch` (1024 writes to a signal with 32 effects: 4–8 µs against 73–90 µs on current V8 and JSC).
@@ -578,12 +578,12 @@ const app = scope(() => {
 
 - **Now or later**: `predicate` runs before `when` returns, so a condition that already holds calls `fn` then. Otherwise `predicate` runs as an effect's body: its reads are tracked, short circuits included, and each write that changes one runs it again. It sees what each flush sees, not each write: `set(ready, true); set(ready, false)` in a batch calls nothing.
 - **Once**: the effect is disposed before `fn` runs, so nothing `fn` writes runs `predicate` again, and later writes cost nothing. `fn` is untracked; its writes reach their subscribers after it returns. An effect that tests the condition instead (`effect(() => { if (get(ready)) init(); })`) keeps observing, and calls `init` again whenever a read changes while the condition holds.
-- **Owner**: `fn` runs as the code that called `when`: what it creates (effects, scopes, a `task`, a `defer`) belongs to that code's owner, as if created there. An owner is required: call `when` in an effect, subscription, scope, or `within`. Development builds throw at registration without one; production does not check.
-- **Cancel**: `when` returns the effect's handle. Dispose it, or the owner `when` was called under, before the condition holds and `fn` is never called. Disposing it after `fn` ran does nothing.
+- **Owner**: `fn` runs as the code that called `when`: what it creates (e.g. through `effect`, `scope`, `task` or `defer`) belongs to that code's owner, as if created there. An owner is required: call `when` under an owner from `effect`, `sub` (or their scheduled variants), or `scope`, including through `within`. Development builds throw at registration without one; production does not check.
+- **Cancel**: `when` returns the handle of its predicate effect. Dispose it, or the owner `when` was called under, before the condition holds and `fn` is never called. Disposing it after `fn` ran does nothing.
 - **Errors** reach the caller as an effect body's do: from `when` itself, or from the write that ran `predicate`. A throwing `predicate` keeps waiting on what it read before the throw; a throwing `fn` is not called again.
 - **`predicate` is pure**: it reads, and writes, disposes and creates nothing (nothing checks this); it returns a boolean, not a promise.
 
-To await a condition, wrap it: the promise settles once, and a `defer` rejects it if the caller's owner is disposed first. Call it under an owner. Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return a plain value until it holds (see `task` below).
+To await a condition, wrap it: the promise settles once, and a cleanup registered with `defer` rejects it if the caller's owner is disposed first. Call it under an owner. Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return a plain value until it holds (see `task` below).
 
 ```ts
 import { defer, when } from "stage1";
@@ -599,7 +599,7 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
 
 An app that does not import `when` ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
 
-The lite tiers track nothing: one signal's condition is a subscription that disposes itself, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported).
+The lite tiers track nothing: use `sub` with self-disposal for one signal's condition, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported).
 
 ### Async data (`stage1`)
 
@@ -616,7 +616,7 @@ const id = signal(1);
 const out = document.createElement("p");
 effect(() => {
   const key = get(id);
-  const ac = new AbortController();
+  const controller = new AbortController();
   let live = true; // this run's load is current and has not settled
   const show = (text: string): void => {
     // Check live in case DOM was removed by the time we got here e.g. parent scope was disposed
@@ -626,7 +626,7 @@ effect(() => {
     }
   };
   try {
-    untracked(() => loadData(key, ac.signal)).then(
+    untracked(() => loadData(key, controller.signal)).then(
       show, // loadData ok
       (error: unknown) => {
         show(`error: ${String(error)}`); // loadData error
@@ -639,25 +639,25 @@ effect(() => {
   return () => {
     if (live) {
       live = false;
-      ac.abort();
+      controller.abort();
     }
   };
 });
 ```
 
-- **The flag** drops a superseded load's outcome (latest wins) and a disposed component's, rejections included. (`within` skips a disposed owner too, but an effect's re-run is not a disposal: it does not drop a superseded load.) Keep it in an effect's or scope's cleanup, never in a subscription's callback: a subscription keeps its cleanups until it is disposed, so its next call would not drop this one. Abort only while the flag is set: aborting a settled request still costs an event and a `DOMException`.
+- **The flag** drops a superseded load's outcome (latest wins) and a disposed component's, rejections included. (`within` skips a disposed owner too, but an effect's re-run is not a disposal: it does not drop a superseded load.) Keep it in an effect's or scope's cleanup, never directly in a `sub` or `scheduledSub` callback: a subscription keeps its cleanups until it is disposed, so its next call would not drop this one. Abort only while the flag is set: aborting a settled request still costs an event and a `DOMException`.
 - **`then(ok, err)`**, not `.catch` or `try { await … }`: with those, an error a subscriber throws during `ok`'s `set` reaches the error handler, which shows it as the load's error or, the flag being cleared, drops it. Here it is reported as an unhandled rejection.
 - **`try` around the call**: a synchronous throw from the loader otherwise disposes a new effect or scope (the creating call throws) or reaches whoever wrote the input.
 - **`untracked`**: what the loader reads synchronously would otherwise subscribe the effect.
-- Never `effect(async () => …)`: an effect returns its cleanup or nothing (development builds throw). Read a signal the effect itself writes with `.v`, not `get`, or a landing that writes a value other than the one the effect read runs it again. Refresh with a tick the effect reads (see "Mutable data").
-- **A loader that may return a plain value or throw at once** (a cache): call it as `untracked(async () => loadData(key, ac.signal))`, a promise either way, which leaves no `try` to write (a plain value then shows a microtask later).
+- Never `effect(async () => …)`: the `effect` callback returns a cleanup or nothing (development builds throw for a promise result). Read a signal the effect itself writes with `.v`, not `get`, or a landing that writes a value other than the one the effect read runs it again. Refresh with a tick the effect reads (see "Mutable data").
+- **A loader that may return a plain value or throw at once** (a cache): call it as `untracked(async () => loadData(key, controller.signal))`, a promise either way, which leaves no `try` to write (a plain value then shows a microtask later).
 - **After an `await`**, a load's code runs even if its run is over: check `abort.aborted` before it writes or sends anything more.
-- **Another key's value**: what the effect wrote stays until the next load lands, and a target subscribed to both the key and that signal can run before the effect does (one made before it, say), with the new key and the old value. Where that matters, compare a key the value carries (in a computed), or give each key a scope, made in a subscription to the key: `let pane: Scope | undefined; sub(id, (key) => { if (pane) dispose(pane); pane = scope(() => { /* the key's load, its state, its nodes */ }); })`. A reload of the same key stays inside it, and a key that the pane itself writes as it is made is followed (an effect in the subscription's place would not run again).
-- **Its own key**: a loader that writes the key it was called with, before its first `await` (trims it, say), does not run its effect again, so nothing loads the new key. Use a subscription to the key: it is called again. Keep the last load's cleanup in a variable, which its next call, and a `defer`, calls.
-- **What a load opens** (a connection, a lock, a stream): a dropped outcome is told to nobody, so nobody closes it. Give it to the run's owner where it arrives: a `defer`, made before the first `await`, that closes it, or marks it to be closed when it comes.
+- **Another key's value**: what the effect wrote stays until the next load lands, and a target subscribed to both the key and that signal can run before the effect does (one made before it, say), with the new key and the old value. Where that matters, compare a key the value carries (in a computed), or give each key a scope using `sub` on the key: `let pane: Scope | undefined; sub(id, (key) => { if (pane) dispose(pane); pane = scope(() => { /* the key's load, its state, its nodes */ }); })`. A reload of the same key stays inside it, and a key that the pane itself writes as it is made is followed (an effect in the subscription's place would not run again).
+- **Its own key**: a loader that writes the key it was called with, before its first `await` (trims it, say), does not run its effect again, so nothing loads the new key. Use `sub` on the key: its callback is called again. Keep the last load's cleanup in a variable; call it in the next callback and use `defer` to call it on disposal.
+- **What a load opens** (a connection, a lock, a stream): a dropped outcome is told to nobody, so nobody closes it. Give it to the run's owner where it arrives: call `defer` before the first `await` with a cleanup that closes it, or marks it to be closed when it comes.
 - **What a load changes**: do it where the outcome is shown, under the flag. Code after an `await` in the loader (data changed in place, a transaction, the next request) runs for a superseded load too, unless it asks `abort.aborted`. Around a transaction, catch a refusal in a `tx.savepoint`: a `catch` around the whole takes what a subscriber throws for one, with the values written.
 - **A save is not a load**: started in a run it is dropped, and aborted, by the next run and by the disposal. Start it where the user asks for it.
-- **Subscribe first, then load the snapshot**, with the subscription's `defer` before the first `await`: after it, the `defer` is never called, and what came meanwhile is lost.
+- **Subscribe first, then load the snapshot**, register its cleanup with `defer` before the first `await`: after it, `defer` has no owner and its cleanup never runs, and a late subscription loses what came meanwhile.
 - **Schedule the runners, or the key**, not the load: in a `scheduledEffect` the last key's load goes on, and is shown, under the new key until the effect's turn.
 - **The `AbortSignal` is for what is in flight**: it is not aborted once the load has settled, so a listener added under it outlives the owner (`defer(listen(…))` does not). A promise shared by several callers must not run under the first one's signal: give it to a `leaseScope` generation.
 - **Create first, publish last**, in a continuation's `within(parent, …)` (or `batch` the two): if a subscriber to what it writes disposes `parent`, what it creates after that lives on (development builds throw).
@@ -669,7 +669,7 @@ Which to use:
 | --- | --- |
 | follows signals, and whose outcome something reads as state | `task(() => load(get(key)))` (below) |
 | follows signals and paints | the recipe |
-| an event starts (a submit, a button, a row's refresh) | the recipe, the last load's cleanup in a variable that the next start, and a `defer`, calls; or [`examples/latest.ts`](examples/latest.ts), which keeps it for you |
+| an event starts (a submit, a button, a row's refresh) | the recipe, the last load's cleanup in a variable, called on the next start and on disposal via `defer`; or [`examples/latest.ts`](examples/latest.ts), which keeps it for you |
 | runs once, when a component is made | the recipe in a scope ([`examples/once.ts`](examples/once.ts)) |
 | begins something (a subscription, a mounted view), or delivers many times | an effect or scope that owns it, with the flag |
 | depends on another load | a `task` whose `fn` returns `IDLE` until the other's value carries the current key, or a scope per key (above) |
@@ -686,7 +686,7 @@ effect(() => {
 });
 ```
 
-Call it once per run, around all the steps of a load (`abortable(async (abort) => { … }, show, showError)`). In a subscription's callback or a list's create, make a scope per call and dispose the last one. It needs `AbortController` (Chrome 66, Firefox 57, Safari 12.1); `task` does not. The rest is in the header of [`src/composables/abortable.ts`](src/composables/abortable.ts).
+Call it once per run, around all the steps of a load (`abortable(async (abort) => { … }, show, showError)`). In a `sub` or `scheduledSub` callback or a list's `create`, use `scope` per call and dispose the last one. It needs `AbortController` (Chrome 66, Firefox 57, Safari 12.1); `task` does not. The rest is in the header of [`src/composables/abortable.ts`](src/composables/abortable.ts).
 
 **`reloadable(fn)`** is `fn` with a `reload`, which invalidates its tracked callers (tasks, effects and computeds):
 
@@ -721,7 +721,7 @@ const sidebar = scope(acquire); // holds a lease until disposed: acquire has a s
 
 An owner makes the release idempotent: `defer(acquire())` in an owner that already exists, or `scope(acquire)` (a scope of its own; it costs a little more to create, and the same memory). Acquire in a stable owner, not in an effect that re-runs: each re-run releases before its body acquires again, so a sole holder would stop and restart the resource.
 
-What `start` creates with stage1 (an effect, a computed, a subscription) belongs to the owner it runs under, the first acquirer's, so disposing that consumer would dispose it for everyone. **`leaseScope(provider, init)`** gives each generation a scope of its own under a provider you choose: the first acquisition runs `init` in a new scope under `provider` (untracked, as `scope(init)`), the last release disposes it, and consumers hold a count, never an ownership edge:
+What `start` creates with stage1 (e.g. through `effect`, `computed` or `sub`) belongs to the owner it runs under, the first acquirer's, so disposing that consumer would dispose it for everyone. **`leaseScope(provider, init)`** gives each generation a scope of its own under a provider you choose: the first acquisition runs `init` in a new scope under `provider` (untracked, as `scope(init)`), the last release disposes it, and consumers hold a count, never an ownership edge:
 
 ```ts
 import { defer, dispose, effect, get, leaseScope, owner, scope, set, signal, within } from "stage1";
@@ -759,8 +759,8 @@ dispose(b); // the last release: the generation's effect, then ws.close()
 // The next acquisition opens a new socket; `latest` keeps its subscribers throughout
 ```
 
-- **The provider** bounds the resource: disposing it disposes the running generation with leases still held, after which every release and later acquisition does nothing. Use a scope made for it (before the consumers), not `owner()` at the call: that could be a consumer or an effect that re-runs. One provider may hold many resources.
-- **Teardown** is a scope's: the generation's work newest first, then the cleanup `init` returned, untracked and under the owner of the code that made the last release (create nothing there). A generation that uses another resource holds it with `defer(other())`; its own teardown that needs that resource goes in a `defer` made after it, not in the returned cleanup.
+- **The provider** bounds the resource: disposing it disposes the running generation with leases still held, after which every release and later acquisition does nothing. Use `scope` to create a provider before the consumers, not `owner()` at the call: that could be a consumer or an effect that re-runs. One provider may hold many resources.
+- **Teardown** is a scope's: the generation's work newest first, then the cleanup `init` returned, untracked and under the owner of the code that made the last release (create nothing there). A generation that uses another resource holds it with `defer(other())`; its own teardown that needs that resource goes in a cleanup registered with `defer` after it, not in the returned cleanup.
 - **Errors**: a `start` or `init` that throws leaves the lease stopped (what `init` made is disposed) and the acquisition throws; a cleanup that throws reaches the last release, which an owner logs in development builds and drops in production ones.
 - **Reentrancy**: a scope's body and `within` do not batch, so a write in `start` at rest may run a subscriber that acquires the same lease before `start` returns: it joins the generation being started. A `start` that then throws while that acquisition is held is unsupported (development builds throw). An acquisition during the last release's cleanup starts the next generation before the old cleanup returns. Two resources that hold each other are never released.
 - **Async**: acquiring and releasing are synchronous. A later callback creates under the generation with `within(owner-kept-in-init, fn)`, which does nothing once that generation is disposed; writes to stable signals from such callbacks need their own guard (a flag the cleanup clears). Compose async startup and stale results with `task` or the "Async data" pattern; neither closes what a dropped load opened (a connection, a lock): whoever opens it owns its end.
@@ -823,7 +823,7 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
 | --- | --- |
 | `list(parent, items, key, create, update?)` | `const rows = list(parent, key, create, update?, drop?)`, then `sub(items, rows)` |
 | `mark(selected, list, fn)`, `mark(selected, map, fn)` | removed: compose the selection beside the list (see "Selecting a row"; [`examples/select.ts`](examples/select.ts)); with a map, `sub(selected, fn)` over its `get` |
-| `dispose(list)`, `dispose(mark)` | dispose the subscription, or its owner |
+| `dispose(list)`, `dispose(mark)` | pass the handle returned by `sub`, or its owner, to `dispose` |
 | type `List` | none: the rows function is `(items: readonly T[]) => void` |
 | `stage1`: rows own what `create` makes | rows own nothing unless `drop` disposes it (see "Owners") |
 | `stage1`: `effect(() => { const v = get(s); untracked(() => fn(v)); })` | `sub(s, fn)`: batched, run after its owners; keeps what `fn` makes; a write to `s` in `fn` calls it again after `fn` |

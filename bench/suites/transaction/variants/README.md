@@ -21,7 +21,7 @@ Adapter exports (all required):
 | `meta`            | `{ tier, staged, rollback }`: the core it publishes through; writes wait for the return; a throw undoes them |
 | `transaction(fn)` | runs `fn` with a handle (`get`, `set`, `savepoint`) and returns what it returns                              |
 | `signal(value)`   | the tier's `signal`                                                                                          |
-| `watch(s, fn)`    | calls `fn` with each value of `s` (stage1: an effect; lite: a subscription); returns its disposal            |
+| `watch(s, fn)`    | calls `fn` with each value of `s` (stage1: `effect`; lite: `sub`); returns its disposal                      |
 
 Rules:
 

@@ -2,7 +2,7 @@
 // groups wire it with that tier's `sub()`, which decides what becomes of a write to the items made
 // inside a callback: stage1's and stage1/lite's subscriptions deliver it after the callback returns,
 // stage1/ultralite's subscription calls back at once (nested). It holds one subscription per
-// signal and has no batch, so tests that subscribe to a signal twice or batch skip it. Then the full tier's own behaviour (rows that own effects through drop,
+// signal and has no batch, so tests that call `sub` twice on a signal or use `batch` skip it. Then the full tier's own behaviour (rows that own effects through drop,
 // parent-first, re-entrancy, components, dev row warnings), and the diff's paths, called directly.
 // The lite tiers' own checks are in lite-reconcile.test.ts.
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
@@ -253,9 +253,9 @@ interface Wiring {
   /** What becomes of a write to the source made inside the callback (outside a batch). */
   readonly reentry: "nested" | "after";
   /** "one": a signal holds at most one live subscription (a second is a dev error). */
-  readonly subs: "many" | "one";
+  readonly subscriptions: "many" | "one";
   readonly signal: <T>(value: T) => Source<T>;
-  readonly set: <T>(source: Source<T>, value: T) => void;
+  readonly set: <T>(signal: Source<T>, value: T) => void;
   /** Undefined on a tier with no batch: tests that batch skip it. */
   readonly batch: ((fn: () => void) => unknown) | undefined;
   /** Calls `fn` with the source's value now and after each change; the handle is for `dispose`. */
@@ -268,7 +268,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
     "stage1",
     {
       reentry: "after",
-      subs: "many",
+      subscriptions: "many",
       list,
       signal,
       set: set as Wiring["set"],
@@ -281,7 +281,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
     "stage1/lite",
     {
       reentry: "after",
-      subs: "many",
+      subscriptions: "many",
       list: lite.list,
       signal: lite.signal,
       set: lite.set as Wiring["set"],
@@ -294,7 +294,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
     "stage1/ultralite",
     {
       reentry: "nested",
-      subs: "one",
+      subscriptions: "one",
       list: ultralite.list,
       signal: ultralite.signal,
       set: ultralite.set as Wiring["set"],
@@ -659,7 +659,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       expect(itemOrder(rendered.parent)).toEqual(["a", "b", "c", "d"]);
     });
 
-    test.if(w.subs === "many")(
+    test.if(w.subscriptions === "many")(
       "disposing a wiring twice leaves a later list on its items following them",
       () => {
         expect.assertions(1);
@@ -673,7 +673,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
       },
     );
 
-    test.if(w.subs === "many")(
+    test.if(w.subscriptions === "many")(
       "a second list on one items signal follows it too, and is disposed on its own",
       () => {
         expect.assertions(1);
@@ -1824,7 +1824,7 @@ describe("dev row warnings", () => {
     ],
     // A subscription keeps its children like a scope: it must still count as made outside a scope
     [
-      "a sub",
+      "a subscription",
       () => {
         sub(signal(0), () => {});
       },
@@ -1859,7 +1859,7 @@ describe("dev row warnings", () => {
       expect(texts(warn)).toEqual(
         DEV
           ? [
-              "stage1: a list's create made an effect, subscription, computed, or cleanup outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
+              "stage1: a list's create called effect, sub, computed, or defer outside a scope: the list's wiring owns the resource, not the row; make it in a scope of the row's own that the list's drop disposes",
             ]
           : [],
       );
@@ -1957,7 +1957,7 @@ describe("dev row warnings", () => {
       expect(texts(warn)).toEqual(
         DEV
           ? [
-              "stage1: a list's update made an effect, subscription, computed, scope, or cleanup: the list's wiring owns it, not the row; make it in create instead, in a scope the list's drop disposes",
+              "stage1: a list's update called effect, sub, computed, scope, or defer: the list's wiring owns the resource, not the row; make it in create instead, in a scope the list's drop disposes",
             ]
           : [],
       );

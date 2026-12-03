@@ -26,12 +26,13 @@
 //   nothing owns a call, and nothing aborts it (development builds warn). Between steps ask
 //   `abort.aborted`. A load that awaits an inner abortable stops for good when the run ends, its
 //   `finally` too: give the inner loads the outer abort signal instead.
-// - In a subscription's callback or a list's create, make a scope per call, and dispose the last call's (a
-//   row's in `drop`): what a subscription's call makes lives until the subscription is disposed. Development builds
-//   warn of a call made straight in one; a scope that is never disposed hides the same mistake.
+// - In a `sub` or `scheduledSub` callback or a list's `create`, use `scope` per call and dispose
+//   the last call's scope (a row's in `drop`): what a subscription's call makes lives until the
+//   subscription is disposed. Development builds warn of a call made straight in one; a scope
+//   that is never disposed hides the same mistake.
 // - From an event, inside `within(parent, …)`: calls do not end each other, and each leaves a small
 //   cleanup in `parent`. A newest-wins load from events is examples/latest.ts.
-// - In a scheduledEffect the run ends when the next one runs, not at the write.
+// - In a `scheduledEffect` callback the run ends when the next one runs, not at the write.
 // - A load that has settled, and has not landed (a microtask), is aborted. In a task, the outcome
 //   lands a microtask later than the load's own promise does (with handlers: in its turn).
 // - The signal is for what is in flight: it says "dropped", and is not aborted once the load has
@@ -156,7 +157,7 @@ const checkOwner = (ok: unknown): void => {
   } else if ((node.f & 6) === 6) {
     report(
       "warn",
-      "abortable in a subscription's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
+      "abortable under an owner from sub; its next callback does not end this load (dispose a scope per call, or use effect)",
     );
   } else if (ok === undefined && !taskRunners.has(node)) {
     report(

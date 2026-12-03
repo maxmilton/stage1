@@ -43,13 +43,13 @@ export const valueName = (value: unknown): string => {
 // ── Checkers ─────────────────────────────────────────────────────────────────
 
 /**
- * Full core (`init`, `run`): throws if an effect's or scope's fn returned neither a cleanup
- * function nor undefined; clears that value first.
+ * Full core (`init`, `run`): throws if `effect`, `scheduledEffect` or `scope` received an fn
+ * that returned neither a cleanup function nor undefined; clears that value first.
  */
 export const checkReturn = (runner: { v: unknown }): void => {
   if (runner.v !== undefined && typeof runner.v !== "function") {
     runner.v = undefined;
-    report("critical", "an effect or scope returned neither a function nor undefined");
+    report("critical", "effect or scope fn returned neither a cleanup function nor undefined");
   }
 };
 
@@ -78,7 +78,7 @@ export const checkNaN = (signal: { readonly v: unknown }, value: unknown): void 
     warned.add(signal);
     report(
       "warn",
-      "set of NaN on a signal that already holds NaN; === counts it as a change, so its readers run again",
+      "set of NaN on a signal that already holds NaN; === counts it as a change, so it notifies its subscribers again",
     );
   }
 };
@@ -188,9 +188,9 @@ export const unwatched = <R>(fn: () => R): R => {
 
 /**
  * Full core (`create`): for a node made under `owner` while a list call runs, warns once per list
- * when its create makes it `unscoped` (an effect, subscription, computed, or cleanup straight under
- * a re-running wiring, not in a scope of the row's own), and once per list when its update makes
- * anything straight under whatever runs it (never the row's).
+ * when its `create` calls `effect`, `sub` (or their scheduled variants), `computed` or `defer`
+ * straight under a re-running wiring, not in a scope of the row's own (`unscoped`), and once per
+ * list when its `update` makes anything straight under whatever runs it (never the row's).
  */
 export const checkRow = (owner: unknown, unscoped: boolean): void => {
   const state = watched;
@@ -203,14 +203,14 @@ export const checkRow = (owner: unknown, unscoped: boolean): void => {
       state.warned |= 2;
       report(
         "warn",
-        "a list's update made an effect, subscription, computed, scope, or cleanup: the list's wiring owns it, not the row; make it in create instead, in a scope the list's drop disposes",
+        "a list's update called effect, sub, computed, scope, or defer: the list's wiring owns the resource, not the row; make it in create instead, in a scope the list's drop disposes",
       );
     }
   } else if (!(state.warned & 1) && unscoped) {
     state.warned |= 1;
     report(
       "warn",
-      "a list's create made an effect, subscription, computed, or cleanup outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
+      "a list's create called effect, sub, computed, or defer outside a scope: the list's wiring owns the resource, not the row; make it in a scope of the row's own that the list's drop disposes",
     );
   }
 };

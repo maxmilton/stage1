@@ -47,8 +47,8 @@ value can be `0`. Only the latter subscriber needs another ordinary delivery. Fu
 the information from reads at different values within one run. Link allocation, cursor reuse,
 and stamps are ways to represent those observations, not the contract itself.
 
-Computed consistency does not imply atomicity across arbitrary imperative runners. Prefer a
-computed for a derived value. If imperative work must happen in a particular sequence, compose it
+Computed consistency does not imply atomicity across arbitrary imperative runners. Use `computed`
+for a derived value. If imperative work must happen in a particular sequence, compose it
 explicitly. Neither creation order nor a presently observed queue order is an ordering API.
 
 ## Validation demand decisions

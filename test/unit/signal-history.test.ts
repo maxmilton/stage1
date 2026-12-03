@@ -15,7 +15,7 @@ interface Source {
 interface Api {
   readonly signal: (value: number) => Source;
   readonly get: (source: Source) => number;
-  readonly set: (source: Source, value: number) => void;
+  readonly set: (signal: Source, value: number) => void;
   readonly sub: (source: Source, fn: (value: number) => void) => unknown;
   readonly dispose: (handle: unknown) => void;
   readonly batch: <T>(fn: () => T) => T;
@@ -33,7 +33,7 @@ interface Program {
   readonly initial: readonly [Value, Value];
   readonly ops: readonly Op[];
 }
-interface Consumer {
+interface Subscriber {
   readonly source: Index;
   readonly history: number[];
   last: number;
@@ -44,7 +44,7 @@ interface Consumer {
 const checkHistory = (api: Api, program: Program): void => {
   const values = [...program.initial];
   const sources = program.initial.map((value) => api.signal(value));
-  const consumers: Consumer[] = [];
+  const subscribers: Subscriber[] = [];
   const histories: number[][] = [];
   const handles: unknown[] = [];
   const prefix: string[] = [];
@@ -53,11 +53,11 @@ const checkHistory = (api: Api, program: Program): void => {
 
   const settle = (): void => {
     if (holds !== 0) return;
-    for (const consumer of consumers) {
-      const value = values[consumer.source];
-      if (consumer.live && consumer.last !== value) {
-        consumer.last = value;
-        consumer.history.push(value);
+    for (const subscriber of subscribers) {
+      const value = values[subscriber.source];
+      if (subscriber.live && subscriber.last !== value) {
+        subscriber.last = value;
+        subscriber.history.push(value);
       }
     }
   };
@@ -70,7 +70,7 @@ const checkHistory = (api: Api, program: Program): void => {
     }).toEqual({
       reads: values,
       direct: values,
-      histories: consumers.map((consumer) => consumer.history),
+      histories: subscribers.map((subscriber) => subscriber.history),
     });
   };
   const execute = (ops: readonly Op[]): void => {
@@ -103,7 +103,7 @@ const checkHistory = (api: Api, program: Program): void => {
         } else if (op.kind === "sub") {
           prefix.push(`${indent}sub ${op.id} <- s${op.source}`);
           const value = values[op.source];
-          consumers.push({ source: op.source, history: [value], last: value, live: true });
+          subscribers.push({ source: op.source, history: [value], last: value, live: true });
           const history: number[] = [];
           histories.push(history);
           handles.push(
@@ -114,7 +114,7 @@ const checkHistory = (api: Api, program: Program): void => {
         } else if (op.kind === "dispose") {
           prefix.push(`${indent}dispose ${op.id}`);
           api.dispose(handles[op.id]);
-          consumers[op.id].live = false;
+          subscribers[op.id].live = false;
         } else {
           prefix.push(`${indent}read s${op.source}`);
           // The check below reads both signals, including this explicit read operation.

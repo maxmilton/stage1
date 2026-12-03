@@ -227,7 +227,7 @@ describe("reloadable", () => {
     expect(t.v).toEqual({ status: TaskStatus.Ready, value: "value" });
   });
 
-  test("a reload runs every reader", () => {
+  test("a reload runs every tracked caller", () => {
     expect.assertions(1);
     const told: string[] = [];
     const fn = reloadable(noop);
@@ -244,7 +244,7 @@ describe("reloadable", () => {
     expect(told).toEqual(["a", "b", "a", "b"]);
   });
 
-  test("a reload leaves another reloadable's readers alone", () => {
+  test("a reload leaves another reloadable's tracked callers alone", () => {
     expect.assertions(1);
     using a = counted((fn) => {
       fn();
@@ -256,7 +256,7 @@ describe("reloadable", () => {
     expect([a.count(), b.count()]).toEqual([2, 1]);
   });
 
-  test.each(["inner", "outer"] as const)("nested, the %s one's reload runs the reader", (which) => {
+  test.each(["inner", "outer"] as const)("nested, the %s one's reload runs the caller", (which) => {
     expect.assertions(1);
     let runs = 0;
     const inner = reloadable(noop);
@@ -286,7 +286,7 @@ describe("reloadable", () => {
     expect(told).toEqual([1, 2]);
   });
 
-  test("a reload before the first reader runs nothing later", () => {
+  test("a reload before the first caller runs nothing later", () => {
     expect.assertions(1);
     let runs = 0;
     const fn = reloadable(() => {
@@ -298,7 +298,7 @@ describe("reloadable", () => {
     expect(runs).toBe(1);
   });
 
-  test("a reload that a computed's equal value stops runs no reader of the computed", () => {
+  test("a reload that a computed's equal value stops runs no subscriber of the computed", () => {
     expect.assertions(1);
     let runs = 0;
     const fn = reloadable(() => "same");
@@ -374,7 +374,7 @@ describe("reloadable", () => {
   });
 
   // Development builds warn of the loop this could be
-  test.serial("a reload from a reader of the landing loads again", async () => {
+  test.serial("a reload from a subscriber to the task loads again", async () => {
     expect.assertions(1);
     using _ = spyOn(console, "warn").mockImplementation(noop);
     let loads = 0;
@@ -402,7 +402,7 @@ describe("reloadable", () => {
     expect(l.count()).toBe(1);
   });
 
-  test("with untracked inside fn, its reload runs the reader", () => {
+  test("with untracked inside fn, its reload runs the caller", () => {
     expect.assertions(1);
     let runs = 0;
     const fn = reloadable(() => {
@@ -439,12 +439,12 @@ describe("reloadable", () => {
     });
     dispose(sc);
     expect(warn.mock.calls.flat()).toEqual([
-      "stage1: a task's fn wrote a signal it had read; that write does not run it again (write to it in a subscription to that signal)",
+      "stage1: a task's fn wrote a signal it had read; that write does not run it again (write to it in a sub callback for that signal)",
     ]);
   });
 
   // 200 and a bound: a single object's collection is not certain
-  test("a reader that is disposed can be collected while reload is held", async () => {
+  test("a caller that is disposed can be collected while reload is held", async () => {
     expect.assertions(1);
     const held: (() => void)[] = [];
     const refs: WeakRef<object>[] = [];
@@ -480,7 +480,7 @@ describe("reloadable", () => {
         use(fn);
       });
       await turn();
-      // What the calls themselves warn of (a `defer` after an `await`, say) is not the question
+      // What the calls themselves warn of (a `defer` call after an `await`, say) is not the question
       warn.mockClear();
       fn.reload();
       fn.reload();

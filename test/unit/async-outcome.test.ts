@@ -633,7 +633,7 @@ describe("what runs it", () => {
     expect(seen).toStrictEqual(["ready:1", "ready:2"]);
   });
 
-  test("a trigger of the task runs its readers, starts no load, and leaves the one in flight", async () => {
+  test("a trigger of the task runs its subscribers, starts no load, and leaves the one in flight", async () => {
     expect.assertions(1);
     const l = loader<number, string>();
     let reads = 0;
@@ -754,7 +754,7 @@ describe("when it lands", () => {
   });
 
   // How to show no pending state for a load that has already settled
-  test("a reader scheduled in a microtask does not see that pending state", async () => {
+  test("a subscriber scheduled in a microtask does not see that pending state", async () => {
     expect.assertions(1);
     const id = signal(1);
     const log: string[] = [];
@@ -772,7 +772,7 @@ describe("when it lands", () => {
     expect(log).toStrictEqual(["ready:2"]);
   });
 
-  test("a scheduled reader is not run by a load that came and went before its turn", async () => {
+  test("a scheduled subscriber is not run by a load that came and went before its turn", async () => {
     expect.assertions(1);
     const id = signal(1);
     const waiting: (() => void)[] = [];
@@ -798,7 +798,7 @@ describe("when it lands", () => {
     expect([loads, runs]).toStrictEqual([3, 1]);
   });
 
-  test("a write at rest returns after the pending state reached every reader", () => {
+  test("a write at rest returns after the pending state reached every subscriber", () => {
     expect.assertions(1);
     const id = signal(1);
     let seen = "";
@@ -813,7 +813,7 @@ describe("when it lands", () => {
     expect(seen).toBe("pending:1");
   });
 
-  test("a load that supersedes one in flight runs no reader", () => {
+  test("a load that supersedes one in flight runs no subscriber", () => {
     expect.assertions(1);
     const id = signal(1);
     let runs = 0;
@@ -835,7 +835,7 @@ describe("when it lands", () => {
   });
 
   // Accepted tradeoff: landings are not batched with each other
-  test("two loads that land in one turn are two runs of a reader of both", async () => {
+  test("two loads that land in one turn are two runs of a subscriber of both", async () => {
     expect.assertions(1);
     let runs = 0;
     using _ = own(() => {
@@ -983,7 +983,7 @@ describe("torn reads", () => {
     return seen;
   };
 
-  test("trap: after a batch over the key and another signal, a reader of that and the task runs with the last record", () => {
+  test("trap: after a batch over the key and another signal, a subscriber of that and the task runs with the last record", () => {
     expect.assertions(1);
     expect(reader((t) => () => get(t).value?.key)).toStrictEqual(["2:1", "2:2"]);
   });
@@ -1009,7 +1009,7 @@ describe("torn reads", () => {
   });
 });
 
-describe("a reader's throw", () => {
+describe("a subscriber's throw", () => {
   test("at the pending state reaches who wrote the input, and the load lands", async () => {
     expect.assertions(2);
     const id = signal(1);
@@ -1028,7 +1028,7 @@ describe("a reader's throw", () => {
     expect(shown(t.r)).toBe("ready:two");
   });
 
-  test("keeps no other reader from the state", () => {
+  test("keeps no other subscriber from the state", () => {
     expect.assertions(2);
     const id = signal(1);
     const seen: unknown[] = [];
@@ -1153,7 +1153,7 @@ describe("what is tracked", () => {
     expect(runs).toBe(2);
   });
 
-  test("a landing subscribes nothing: what its readers read is theirs", async () => {
+  test("a landing subscribes nothing: what its subscribers read is theirs", async () => {
     expect.assertions(1);
     const s = signal(1);
     let runs = 0;

@@ -47,7 +47,7 @@ const REST = [
 // JSC throws RangeError only at calls; see lite-turbofan.quality.ts for V8 back-edge/OSR probes.
 describe("stack edge", () => {
   // Long enough to cut a walk short; JSC throws only at calls, so longer loops (2000) found no more
-  const SUBS = 200;
+  const SIZE = 200;
   const FRAMES = 48;
   const pads = Array.from({ length: 128 }, (_item, slots) =>
     Array.from<number>({ length: slots }).fill(0),
@@ -97,7 +97,7 @@ describe("stack edge", () => {
 
   /** Signals with a subscription each that records its last value, and ops that write them. */
   const fixture = ({ batch, dispose, set, signal, sub }: typeof Lite) => {
-    const many = Array.from({ length: SUBS }, () => signal(0));
+    const many = Array.from({ length: SIZE }, () => signal(0));
     const lastSeen = many.map(() => 0);
     for (const [index, each] of many.entries()) {
       sub(each, (value) => {
@@ -105,11 +105,11 @@ describe("stack edge", () => {
       });
     }
     const writeMany = (value: number): void => {
-      for (let index = 0; index < SUBS; index++) set(many[index], value);
+      for (let index = 0; index < SIZE; index++) set(many[index], value);
     };
     let value = 0;
     const big = signal(0);
-    for (let index = 0; index < SUBS; index++) sub(big, noop);
+    for (let index = 0; index < SIZE; index++) sub(big, noop);
     const source = signal(0);
     sub(source, writeMany);
     const thrower = signal(0);
@@ -181,15 +181,15 @@ describe("stack edge", () => {
   };
 
   test.each([
-    ["a write to a signal with 200 subs", "walk"],
+    ["a write to a signal with 200 subscriptions", "walk"],
     ["a write whose callback writes 200 signals", "drain"],
     ["a write whose callback writes 200 signals and throws", "throwdrain"],
-    ["a batch writing a signal with 200 subs", "batchwalk"],
+    ["a batch writing a signal with 200 subscriptions", "batchwalk"],
     ["a batch writing 200 signals", "batchdrain"],
-    ["a sub whose first call writes 200 signals", "subdrain"],
-    ["a sub whose first call writes 200 signals and throws", "subthrow"],
+    ["a subscription whose first call writes 200 signals", "subdrain"],
+    ["a subscription whose first call writes 200 signals and throws", "subthrow"],
     ["a callback whose throwing batch writes 200 signals", "nestedbatch"],
-    ["a sub made in a callback whose first call writes 200 signals", "heldsub"],
+    ["a subscription made in a callback whose first call writes 200 signals", "heldsub"],
   ])("%s, run at the stack edge, leaves later writes delivered", async (_label, name) => {
     expect.assertions(2);
     // A wedged pass must not affect the next probe. Each test owns a fresh runtime instance.
@@ -201,7 +201,7 @@ describe("stack edge", () => {
     atStackEdge(op);
     expect(atRest(api)).toEqual(REST);
     // A walk cut short is excused until the signal's next write: rewrite every signal at rest
-    for (let index = 0; index < SUBS; index++) api.set(many[index], -1 - index);
+    for (let index = 0; index < SIZE; index++) api.set(many[index], -1 - index);
     expect(lastSeen.every((seen, index) => seen === -1 - index)).toBe(true);
   });
 });

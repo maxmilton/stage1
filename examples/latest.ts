@@ -4,17 +4,17 @@
 // signals, a mounted view). A load that follows signals and is read as state is a `task`
 // (src/composables/task.ts); one load that nothing starts again needs neither (examples/once.ts).
 //
-//   const saved = latest<Receipt>((status, result) => {
+//   const saved = latest<Receipt>((status, payload) => {
 //     button.disabled = status === "pending";
-//     note.textContent = status === "error" ? String(result) : "";
-//     if (status === "ready") done(result.id);
+//     note.textContent = status === "error" ? String(payload) : "";
+//     if (status === "ready") done(payload.id);
 //   });
 //   button.onclick = () => {
 //     if (!saved.current()) saved.start(() => api.save(data));
 //   };
 //
-//   const found = latest<readonly Hit[]>((status, result) => {
-//     if (status === "ready") set(hits, result);
+//   const found = latest<readonly Hit[]>((status, payload) => {
+//     if (status === "ready") set(hits, payload);
 //   });
 //   sub(query, (text) => {
 //     if (text === "") found.stop();
@@ -34,8 +34,8 @@
 //   an effect (but for a native promise whose own `then` was replaced by one that calls back at
 //   once). Each call is one batch, untracked. A throw of the handler is never the load's error: it
 //   reaches the caller of `start`, or is reported as an unhandled rejection.
-// - `fn` runs untracked: read what it loads by before. Start it from a subscription to its key rather than
-//   an effect if the load may write the key: an effect's own write does not run it again.
+// - `fn` runs untracked: read what it loads by before. Use `sub` on its key rather than `effect` to start it
+//   if the load may write the key: an effect's own write does not run it again.
 // - Between the steps of a load ask `signal.aborted`. What a load reports on the way (progress)
 //   asks `current() === load`, which is false once it has landed, too.
 // - Nothing owns what "ready" and "error" create. Write a signal, and let the effect that reads it
@@ -48,23 +48,23 @@ import { batch, defer, owner, untracked } from "stage1";
 
 /** A load that was started. */
 export class Load {
-  private ac: AbortController | undefined = undefined;
+  private controller: AbortController | undefined = undefined;
   private dropped = false;
 
   /** Aborts when the load is dropped. Made when it is first read. */
   public get signal(): AbortSignal {
-    this.ac ??= new AbortController();
-    if (this.dropped) this.ac.abort();
-    return this.ac.signal;
+    this.controller ??= new AbortController();
+    if (this.dropped) this.controller.abort();
+    return this.controller.signal;
   }
 
   /** For `latest` alone. */
   public drop(): void {
     this.dropped = true;
-    const { ac } = this;
-    if (ac) {
+    const { controller } = this;
+    if (controller) {
       untracked(() => {
-        ac.abort();
+        controller.abort();
       });
     }
   }
@@ -72,9 +72,9 @@ export class Load {
 
 /** What a handler is told. */
 export type Outcome<T> =
-  | [status: "pending", result: undefined]
-  | [status: "ready", result: T]
-  | [status: "error", result: unknown];
+  | [status: "pending", value: undefined]
+  | [status: "ready", value: T]
+  | [status: "error", error: unknown];
 
 export interface Latest<T> {
   /** Drops the load in flight, if any, and begins another. */
@@ -96,16 +96,16 @@ export const latest: {
   let current: Load | undefined;
   let ended = false;
   const replace = (next?: Load): void => {
-    const last = current;
+    const prevLoad = current;
     // First: what the abort calls back finds the right gone
     current = next;
-    last?.drop();
+    prevLoad?.drop();
   };
-  const tell = (load: Load, status: Outcome<T>[0], result?: unknown): void => {
+  const tell = (load: Load, status: Outcome<T>[0], payload?: unknown): void => {
     if (current !== load) return;
     if (status !== "pending") current = undefined;
     batch(() => {
-      handler(status, result);
+      handler(status, payload);
     });
   };
   const stop = (): void => {

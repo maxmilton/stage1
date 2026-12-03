@@ -1,7 +1,8 @@
 // The lite tier's signals: subscriptions without dependency tracking or ownership. A differing
 // write updates its value immediately. At rest it delivers synchronous work before returning;
-// inside a callback or batch it queues notification. Creating a subscription still calls now.
-// Write-driven delivery never re-enters a callback, and finite cascades drain iteratively.
+// inside a callback or batch it queues notification. `sub` and `scheduledSub` still call their
+// callbacks immediately. Write-driven delivery never re-enters a callback, and finite cascades
+// drain iteratively.
 //
 // Public contract and tier profiles: ../../docs/signal-semantics.md.
 // Design rationale, testing policy and runtime limits: ../../docs/signal-design.md.
@@ -198,7 +199,7 @@ interface Target {
   p: Source | Target | undefined;
 }
 
-/** True throughout a notification pass, initial subscription call or batch. */
+/** True throughout a notification pass, initial `sub` or `scheduledSub` callback, or batch. */
 let held = false;
 /** Pending sources (LIFO, distinct); also the private trigger and error sentinel. */
 const queue: Source[] = [];
@@ -333,7 +334,7 @@ let attempts = 0;
 
 /** Dev only: inside the delivery try so an over-limit pass drains before throwing. */
 const checkPass = (): void => {
-  checkCycle(++attempts, "cycle: a pass called subs a million times");
+  checkCycle(++attempts, "cycle: a pass ran sub callbacks a million times");
 };
 
 // One pass handles every notified write and held drain, plus development's private

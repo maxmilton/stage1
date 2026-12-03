@@ -8,7 +8,7 @@
 // execution and handle-lifetime profile; sharing export names does not make it a lite substitute.
 //
 // A signal holds its value `v` and its subscription's callback `g` (undefined while it has none).
-// The subscription's handle is its signal, so `dispose(h)` stops whichever subscription it holds.
+// `sub()` returns the signal as its handle, so `dispose(h)` stops whichever subscription it holds.
 //
 // A write that changes the value stores it, then calls the subscriber with it before `set` returns;
 // the callback's error reaches the writer as thrown. Every write does so, inside a callback too: a
@@ -84,8 +84,8 @@ interface Source {
 }
 
 /**
- * Dev builds only: throws unless `s` is a signal of this tier (a subscription's handle is its
- * signal), told by its shape (I2): a `g` field and no `s` field, which a stage1 or stage1/lite
+ * Dev builds only: throws unless `s` is a signal of this tier (`sub` returns the signal as its
+ * handle), told by its shape (I2): a `g` field and no `s` field, which a stage1 or stage1/lite
  * signal, node or handle has. A signal of another copy of this module passes (a shape check cannot
  * tell copies apart).
  */
@@ -141,7 +141,7 @@ export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effe
   if (process.env.NODE_ENV !== "production") {
     checkSignal(s, "sub");
     if (s.g !== undefined) {
-      report("critical", "sub of a signal that already has a sub; dispose that first");
+      report("critical", "sub of a signal that already has a subscription; dispose that first");
     }
   }
   s.g = fn;

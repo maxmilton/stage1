@@ -193,7 +193,9 @@ describe("ultralite signals", () => {
         sub(source, noop);
         expect(() => {
           sub(source, noop);
-        }).toThrow(/^stage1: sub of a signal that already has a sub; dispose that first$/u);
+        }).toThrow(
+          /^stage1: sub of a signal that already has a subscription; dispose that first$/u,
+        );
       },
     );
 

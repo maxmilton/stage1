@@ -332,7 +332,7 @@ describe("when", () => {
       });
     });
 
-    test("fn's writes reach their readers after fn returns", () => {
+    test("fn's writes reach their subscribers after fn returns", () => {
       expect.assertions(1);
       using _ = own(() => {
         const ready = signal(false);
@@ -353,7 +353,7 @@ describe("when", () => {
       });
     });
 
-    test("an initially true fn's writes reach their readers before when returns", () => {
+    test("an initially true fn's writes reach their subscribers before when returns", () => {
       expect.assertions(1);
       using _ = own(() => {
         const out = signal(0);
@@ -411,7 +411,7 @@ describe("when", () => {
       });
     });
 
-    test("an effect's re-run caused by the same write disposes its pending observer first", () => {
+    test("an effect's re-run caused by the same write disposes its pending predicate effect first", () => {
       expect.assertions(1);
       using _ = own(() => {
         const generation = signal(0);
@@ -434,7 +434,7 @@ describe("when", () => {
       });
     });
 
-    test("under a subscription, a pending observer outlives the subscription's later calls", () => {
+    test("under a subscription, a pending predicate effect outlives the subscription's later calls", () => {
       expect.assertions(1);
       using _ = own(() => {
         const tick = signal(0);
@@ -472,7 +472,7 @@ describe("when", () => {
       });
     });
 
-    test("of two observers one write satisfies, each disposing the other in fn, one calls fn", () => {
+    test("of two predicate effects one write satisfies, each disposing the other in fn, one calls fn", () => {
       expect.assertions(1);
       using _ = own(() => {
         const ready = signal(false);
@@ -491,7 +491,7 @@ describe("when", () => {
       });
     });
 
-    test("several observers of one signal each call fn once", () => {
+    test("several pending conditions on one signal each call fn once", () => {
       expect.assertions(1);
       using _ = own(() => {
         const ready = signal(false);
@@ -509,7 +509,7 @@ describe("when", () => {
   });
 
   describe("ownership of what fn creates", () => {
-    test("an effect fn creates keeps running after the observer is gone", () => {
+    test("an effect fn creates keeps running after the predicate effect is disposed", () => {
       expect.assertions(1);
       const ready = signal(false);
       const data = signal(0);
@@ -623,7 +623,7 @@ describe("when", () => {
           },
           () => {},
         ),
-      ).toThrow(/^stage1: when outside an effect, sub, or scope$/u);
+      ).toThrow(/^stage1: when without an owner from effect, sub, or scope$/u);
     });
 
     test("owner() in fn is the owner when was called under", () => {
@@ -701,7 +701,7 @@ describe("when", () => {
     });
 
     test.skipIf(!DEV)(
-      "called in a list's create outside a row scope, development builds still warn of the observer",
+      "called in a list's create outside a row scope, development builds still warn of the predicate effect",
       () => {
         expect.assertions(1);
         using warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -721,7 +721,7 @@ describe("when", () => {
         set(items, [{ id: 1 }]);
         dispose(handle);
         expect(warn.mock.calls.map((args) => String(args[0]))).toEqual([
-          "stage1: a list's create made an effect, subscription, computed, or cleanup outside a scope: the list's wiring owns it, not the row; make it in a scope of the row's own that the list's drop disposes",
+          "stage1: a list's create called effect, sub, computed, or defer outside a scope: the list's wiring owns the resource, not the row; make it in a scope of the row's own that the list's drop disposes",
         ]);
       },
     );
@@ -839,7 +839,7 @@ describe("when", () => {
       });
     });
 
-    test("after a later predicate throw, the observer still waits on what it read", () => {
+    test("after a later predicate throw, the predicate effect still waits on what it read", () => {
       expect.assertions(1);
       using _ = own(() => {
         const n = signal(0);
@@ -863,7 +863,7 @@ describe("when", () => {
       });
     });
 
-    test("a computed's throw reaches the writer, and the observer still waits", () => {
+    test("a computed's throw reaches the writer, and the predicate effect still waits", () => {
       expect.assertions(2);
       using _ = own(() => {
         const n = signal(0);

@@ -1,5 +1,5 @@
-// The predicate as a computed, followed by a subscription; one scope owns both and is disposed when the
-// computed's value turns true (the handle is that scope).
+// `sub(computed(predicate), …)` inside a scope; the scope is disposed when the computed's value
+// turns true (the handle is returned by `scope`).
 import {
   computed,
   dispose,

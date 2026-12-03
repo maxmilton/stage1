@@ -19,6 +19,8 @@ import {
   effect,
   get,
   owner,
+  scheduledEffect,
+  scheduledSub,
   type Scope,
   scope,
   set,
@@ -101,7 +103,7 @@ describe("keep-alive computeds", () => {
     expect(runs()).toBe(2);
   });
 
-  test("a computed that lost its last reader stays current without extra evaluations", () => {
+  test("a computed that lost its last subscriber stays current without extra evaluations", () => {
     expect.assertions(2);
     const s = signal(1);
     const [c, runs] = counted(() => get(s) * 3);
@@ -812,7 +814,7 @@ describe("disposal during runs", () => {
     expect(runs).toBe(2);
   });
 
-  test("a write in an effect's first run after it disposed itself reaches its readers once the run ends", () => {
+  test("a write in an effect's first run after it disposed itself reaches its subscribers once the run ends", () => {
     expect.assertions(1);
     const s = signal(0);
     const order: string[] = [];
@@ -1155,9 +1157,19 @@ describe.skipIf(PROD)("dev checks", () => {
     }).toThrow("dispose inside a computed");
   });
 
-  test("an effect created inside a getter throws", () => {
+  test.each([
+    ["effect", () => effect(() => {})],
+    ["scheduledEffect", () => scheduledEffect(() => {})],
+    ["scheduledSub", () => scheduledSub(signal(0), () => {})],
+    [
+      "defer",
+      () => {
+        defer(() => {});
+      },
+    ],
+  ] as const)("%s inside a getter throws", (_name, create) => {
     expect.assertions(1);
-    expect(() => get(computed(() => effect(() => {})))).toThrow(
+    expect(() => get(computed<unknown>(create))).toThrow(
       /^stage1: effect, sub, computed, scope, or defer inside a computed$/u,
     );
   });
@@ -1183,7 +1195,7 @@ describe.skipIf(PROD)("dev checks", () => {
   test("an effect returning a non-function throws", () => {
     expect.assertions(1);
     expect(() => effect((() => 5) as unknown as () => void)).toThrow(
-      /^stage1: an effect or scope returned neither a function nor undefined$/u,
+      /^stage1: effect or scope fn returned neither a cleanup function nor undefined$/u,
     );
   });
 
@@ -1346,18 +1358,23 @@ describe.skipIf(PROD)("dev checks", () => {
     );
   });
 
-  test.serial("disposing a computed that has readers warns once, naming the later throw", () => {
-    expect.assertions(1);
-    const c = computed(() => 1);
-    effect(() => {
-      get(c);
-    });
-    expect(
-      warned(() => {
-        dispose(c);
-      }),
-    ).toEqual(["stage1: dispose of a computed that still has readers; a later get of it throws"]);
-  });
+  test.serial(
+    "disposing a computed that has subscribers warns once, naming the later throw",
+    () => {
+      expect.assertions(1);
+      const c = computed(() => 1);
+      effect(() => {
+        get(c);
+      });
+      expect(
+        warned(() => {
+          dispose(c);
+        }),
+      ).toEqual([
+        "stage1: dispose of a computed that still has subscribers; a later get of it throws",
+      ]);
+    },
+  );
 
   test.serial("defer without an owner warns, and with one does not", () => {
     expect.assertions(2);
@@ -1365,7 +1382,9 @@ describe.skipIf(PROD)("dev checks", () => {
       warned(() => {
         defer(() => {});
       }),
-    ).toEqual(["stage1: defer outside an effect, sub, or scope; its fn is never called"]);
+    ).toEqual([
+      "stage1: defer without an owner from effect, sub, or scope; its fn is never called",
+    ]);
     expect(
       warned(() => {
         scope(() => {
@@ -1625,7 +1644,7 @@ describe("Implementation: mechanisms", () => {
     });
   });
 
-  describe("direct run of a write's only reader", () => {
+  describe("direct run of a write's only subscriber", () => {
     test("two effects reading the written signal both run", () => {
       expect.assertions(1);
       const s = signal(0);
@@ -1640,7 +1659,7 @@ describe("Implementation: mechanisms", () => {
       expect(seen.toSorted()).toEqual(["a0", "a1", "b0", "b1"]);
     });
 
-    test("an only reader that is a computed runs the effect behind it", () => {
+    test("an only subscriber that is a computed runs the effect behind it", () => {
       expect.assertions(1);
       const s = signal(0);
       const c = computed(() => get(s) + 1);
@@ -1652,7 +1671,7 @@ describe("Implementation: mechanisms", () => {
       expect(seen).toEqual([1, 2]);
     });
 
-    test("a write in a batch runs its only reader at the batch's end", () => {
+    test("a write in a batch runs its only subscriber at the batch's end", () => {
       expect.assertions(2);
       const s = signal(0);
       const seen: number[] = [];
@@ -1666,7 +1685,7 @@ describe("Implementation: mechanisms", () => {
       expect(seen).toEqual([0, 1]);
     });
 
-    test("an only reader whose link holds the written value does not run", () => {
+    test("an only subscriber whose link holds the written value does not run", () => {
       expect.assertions(2);
       const s = signal(1);
       const t = signal(0);
@@ -1684,7 +1703,7 @@ describe("Implementation: mechanisms", () => {
       expect(runs).toBe(2);
     });
 
-    test("an only reader's run writing what other effects read runs them in the same write", () => {
+    test("an only subscriber's run writing what other effects read runs them in the same write", () => {
       expect.assertions(1);
       const s = signal(0);
       const t = signal(0);
@@ -1699,7 +1718,7 @@ describe("Implementation: mechanisms", () => {
       expect(seen).toEqual(["t0", "t10"]);
     });
 
-    test("a nested only reader runs with its owner current", () => {
+    test("a nested only subscriber runs with its owner current", () => {
       expect.assertions(1);
       const s = signal(0);
       const seen: string[] = [];
@@ -1886,7 +1905,7 @@ describe("Implementation: mechanisms", () => {
       expect(Object.keys(c as object)).toEqual(order);
       expect(Object.keys(effect(() => {}))).toEqual(order);
       expect(Object.keys(sc)).toEqual(order);
-      // The cleanup node defer made
+      // The cleanup node created by `defer`
       expect(Object.keys(raw(sc).s as object)).toEqual(order);
     });
 
@@ -1990,12 +2009,12 @@ describe("characterization", () => {
   // One subscriber: the write runs the effect alone; two: another effect ran before it in the same
   // flush, so a stale owner would adopt what the cleanup made
   test.each([1, 2])(
-    "Characterization: what a cleanup creates during its effect's re-run is disposed with that effect (%i readers)",
-    (readers) => {
+    "Characterization: what a cleanup creates during its effect's re-run is disposed with that effect (%i subscribers)",
+    (count) => {
       expect.assertions(1);
       const s = signal(0);
       const t = signal(0);
-      if (readers === 2) {
+      if (count === 2) {
         effect(() => {
           get(s);
         });
@@ -2125,7 +2144,7 @@ describe("reduced run-id mask", () => {
   });
 
   test.failing(
-    "Known limitation [LIMIT-04]: a new reader survives reduced-mask identifier reuse",
+    "Known limitation [LIMIT-04]: a new subscriber survives reduced-mask identifier reuse",
     () => {
       expect(seen).toEqual([0, 1]);
     },
@@ -2180,8 +2199,8 @@ const nested = (
 const GRAPHS = [
   ["4 roots × 3 levels of effects", () => nested(4, 3, "effect")],
   ["one 6-level chain of effects", () => nested(1, 6, "effect")],
-  ["3 subs on s, each over a 3-level chain", () => nested(3, 3, "sub")],
-  ["a sub on s over one child effect", () => nested(1, 1, "sub")],
+  ["3 subscriptions to s, each over a 3-level chain", () => nested(3, 3, "sub")],
+  ["a subscription to s over one child effect", () => nested(1, 1, "sub")],
 ] as const;
 
 describe("Characterization: faults (a RangeError at a fixed stack height)", () => {

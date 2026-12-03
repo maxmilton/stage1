@@ -146,7 +146,7 @@ test.describe("generated templates", () => {
     expect(failed).toEqual([]);
   });
 
-  test("collects each ref with the path runtime", async ({ page }) => {
+  test("collects each ref with the encoded-walk runtime", async ({ page }) => {
     const failed = await failures(page, generated, "paths");
     expect(failed).toEqual([]);
   });
@@ -167,7 +167,7 @@ test.describe("hand-picked templates", () => {
     expect(failed).toEqual([]);
   });
 
-  test("collects each ref with the path runtime", async ({ page }) => {
+  test("collects each ref with the encoded-walk runtime", async ({ page }) => {
     const failed = await failures(page, handPicked, "paths");
     expect(failed).toEqual([]);
   });

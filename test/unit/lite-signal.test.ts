@@ -1546,7 +1546,7 @@ describe("lite signals", () => {
         });
         expect(() => {
           set(source, 1);
-        }).toThrow(/^stage1: cycle: a pass called subs a million times$/u);
+        }).toThrow(/^stage1: cycle: a pass ran sub callbacks a million times$/u);
       },
     );
 
@@ -1963,9 +1963,9 @@ describe("lite signals", () => {
         (_name, write) => {
           expect.assertions(1);
           const source = signal([1]);
-          const subs = [watch(source), watch(source), watch(source)];
+          const subscriptions = [watch(source), watch(source), watch(source)];
           write(source, 2);
-          expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
+          expect(subscriptions.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
         },
       );
 
@@ -2018,18 +2018,18 @@ describe("lite signals", () => {
         expect.assertions(1);
         // oxlint-disable-next-line unicorn/no-useless-undefined -- the value under test
         const source = signal(undefined);
-        const subs = [watch(source), watch(source), watch(source)];
+        const subscriptions = [watch(source), watch(source), watch(source)];
         trigger(source);
         // Not toEqual on `seen`: it ignores undefined array items
-        expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
+        expect(subscriptions.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
       });
 
       test("calls the first subscription and every node of a signal holding stage1's noop as a value", () => {
         expect.assertions(1);
         const source = signal(utilsNoop);
-        const subs = [watch(source), watch(source), watch(source)];
+        const subscriptions = [watch(source), watch(source), watch(source)];
         trigger(source);
-        expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
+        expect(subscriptions.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
       });
 
       test("on a signal with no subscriptions throws nothing", () => {

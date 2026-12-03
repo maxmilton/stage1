@@ -200,7 +200,7 @@ describe("stage1/lite", () => {
       expectTypeOf(sub).parameters.toEqualTypeOf<
         [signal: ReadonlySignal<unknown>, fn: (value: unknown) => void]
       >();
-      // The subscription's handle, named as the full tier's: dispose takes it
+      // `sub` returns an `Effect` handle, as in the full tier: `dispose` takes it
       expectTypeOf(sub).returns.toEqualTypeOf<Effect>();
       expectTypeOf(sub<number>).parameters.toEqualTypeOf<
         [signal: ReadonlySignal<number>, fn: (value: number) => void]
@@ -241,7 +241,7 @@ describe("stage1/lite", () => {
           schedule?: lite.Scheduler | undefined,
         ]
       >();
-      // A subscription's handle: dispose takes it
+      // `scheduledSub` returns an `Effect` handle: `dispose` takes it
       expectTypeOf(scheduledSub).returns.toEqualTypeOf<Effect>();
       expectTypeOf(scheduledSub<number>).parameters.toEqualTypeOf<
         [
@@ -282,7 +282,7 @@ describe("stage1/lite", () => {
       expectTypeOf<full.Effect>().not.toExtend<Effect>();
       expectTypeOf((e: Effect, s: Signal<number>, f: full.Effect) => {
         dispose(e);
-        // @ts-expect-error - a signal is not a subscription's handle
+        // @ts-expect-error - a signal is not a handle returned by sub or scheduledSub
         dispose(s);
         // @ts-expect-error - a full-tier handle is not a lite one
         dispose(f);
@@ -461,7 +461,7 @@ describe("stage1/ultralite", () => {
       expectTypeOf(sub).parameters.toEqualTypeOf<
         [signal: ReadonlySignal<unknown>, fn: (value: unknown) => void]
       >();
-      // The subscription's handle, named as the full tier's: dispose takes it
+      // `sub` returns an `Effect` handle, as in the full tier: `dispose` takes it
       expectTypeOf(sub).returns.toEqualTypeOf<Effect>();
       expectTypeOf(sub<number>).parameters.toEqualTypeOf<
         [signal: ReadonlySignal<number>, fn: (value: number) => void]

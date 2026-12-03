@@ -35,7 +35,7 @@ export async function probe(
   browser: Browser,
   src: string,
   op: Op,
-  subs = 4000,
+  size = 4000,
 ): Promise<{ loop: number; wedged: string | undefined }> {
   let loop = Infinity;
   // One page at a time: each stops the probe at its wedge
@@ -63,7 +63,7 @@ export async function probe(
         let run: () => void;
         if (args.op === "walk") {
           const big = signal(0);
-          for (let count = 0; count < args.subs; count++) sub(big, noop);
+          for (let count = 0; count < args.size; count++) sub(big, noop);
           run = () => {
             set(big, ++value);
           };
@@ -77,7 +77,7 @@ export async function probe(
                 set(to, next);
               });
             }
-            for (let count = 0; count < args.subs / 64; count++) sub(each, noop);
+            for (let count = 0; count < args.size / 64; count++) sub(each, noop);
           }
           const [first] = chain;
           run = () => {
@@ -88,8 +88,8 @@ export async function probe(
             );
           };
         } else {
-          // A batch whose end calls a subscription that writes `subs` signals, drained in the same loop
-          const many = Array.from({ length: args.subs }, () => signal(0));
+          // A batch whose end calls a subscription that writes `size` signals, drained in the same loop
+          const many = Array.from({ length: args.size }, () => signal(0));
           for (const each of many) sub(each, noop);
           const source = signal(0);
           sub(source, (next) => {
@@ -185,7 +185,7 @@ export async function probe(
         // `sum` returned, so the gate loop is not dead code
         return { loop: best, sum, wedged: found };
       },
-      { src, op, subs },
+      { src, op, size },
     );
     loop = Math.min(loop, result.loop);
     if (result.wedged !== undefined) return { loop, wedged: `page ${attempt}, ${result.wedged}` };

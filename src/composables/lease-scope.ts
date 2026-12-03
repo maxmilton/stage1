@@ -45,8 +45,8 @@
 //   `within(that, fn)`: it does nothing once that generation is disposed. Writes to stable signals
 //   from such callbacks need their own guard (clear a flag in the cleanup).
 // - Teardown is a scope's: the generation's work newest first, then the cleanup `init` returned. So
-//   a teardown that needs another lease the generation holds goes in a `defer` made after
-//   `defer(other())`, not in that returned cleanup (which runs after the release).
+//   a teardown that needs another lease the generation holds goes in a cleanup registered with
+//   `defer` after `defer(other())`, not in that returned cleanup (which runs after the release).
 // - The teardown runs under the owner of the code that made the last release, untracked (as any
 //   cleanup does): do not create owned work there.
 // - Acquire in a stable owner, not in an effect that re-runs: each re-run releases before its body

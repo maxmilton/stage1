@@ -40,13 +40,13 @@ import { dispose, type Effect, effect, owner, within } from "../signal.ts";
  * Calls `fn` once, untracked and as its caller's code, the first time `predicate` returns true: at
  * once if it does already, else in the flush of the write that makes it true. Until then
  * `predicate` runs as an effect's body; that effect is disposed before `fn` runs. Returns that
- * effect: disposing it, or its owner, cancels `fn`. Requires an effect, subscription, or scope
- * owner.
+ * effect's handle: disposing it, or its owner, cancels `fn`. Requires an owner from `effect`,
+ * `sub`, their scheduled variants, or `scope`.
  */
 export const when = (predicate: () => boolean, fn: () => void): Effect => {
   const target = owner();
   if (process.env.NODE_ENV !== "production" && target === undefined) {
-    report("critical", "when outside an effect, sub, or scope");
+    report("critical", "when without an owner from effect, sub, or scope");
   }
   return effect(() => {
     if (predicate()) {

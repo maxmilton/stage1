@@ -1,5 +1,5 @@
 // Shared by the async tests (test/unit: task, abortable, reloadable, async-*, and examples) and
-// their subprocess script (./reader-error.ts): loads settled by hand, scopes that end with a block,
+// their subprocess script (./landing-error.ts): loads settled by hand, scopes that end with a block,
 // what catches a subscriber's throw, a value whose display throws, and the subprocess run. A module of
 // its own, not a test file: importing a test file would run its tests again in the importer.
 //
@@ -41,7 +41,7 @@ export interface Call<A, T> {
  */
 export const loader = <A, T>(
   honour = true,
-): { calls: Call<A, T>[]; load: (arg: A, signal?: AbortSignal) => Promise<T> } => {
+): { calls: Call<A, T>[]; load: (arg: A, abort?: AbortSignal) => Promise<T> } => {
   const calls: Call<A, T>[] = [];
   return {
     calls,
@@ -137,12 +137,12 @@ export const poison = {
 };
 
 /**
- * What a process reports where a subscriber throws while `example`'s outcome lands
- * (./reader-error.ts): stdout, stderr, and the signal that killed it, if any.
+ * What a process reports when displaying or publishing `example`'s outcome throws
+ * (./landing-error.ts): stdout, stderr, and the signal that killed it, if any.
  */
 export const report = async (example: string): Promise<string> => {
   const proc = Bun.spawn(
-    [process.execPath, "--preload", "./test/setup.ts", "test/fixtures/reader-error.ts", example],
+    [process.execPath, "--preload", "./test/setup.ts", "test/fixtures/landing-error.ts", example],
     // A bound: a run that never ends (a reload loop) is killed, and the test says so
     { stderr: "pipe", timeout: 5000 },
   );

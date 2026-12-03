@@ -1,7 +1,7 @@
 // A one-shot condition on one signal for the lite tiers, which track nothing and have no owners
 // (stage1's `when` takes a predicate of any reads). Calls `fn(value)` once, the first time
 // `predicate(value)` holds: at once, with no subscription made, if it holds already; else from the subscription,
-// which it disposes first. Returns that subscription, for `dispose` (undefined if `fn` ran at once).
+// which it disposes first. Returns the handle from `sub`, for `dispose` (undefined if `fn` ran at once).
 //
 //   const pending = whenSource(status, (s) => s === "ready", start);
 //   if (pending !== undefined) dispose(pending); // cancel

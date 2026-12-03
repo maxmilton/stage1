@@ -16,7 +16,7 @@ test("Characterization: a pass holding its state across its loop wedges", async 
 });
 
 // Its flush holds `depth` across the pass: flip this once it raises `depth` per call
-test("Accepted tradeoff: a full-tier subchain cut short by a stack overflow stops later writes", async ({
+test("Accepted tradeoff: a full-tier subscription chain cut short by a stack overflow stops later writes", async ({
   browser,
 }) => {
   const result = await probe(browser, fullCode, "subchain", 500);

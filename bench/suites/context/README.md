@@ -21,19 +21,19 @@ the walk; the other columns that walk owners inline it too, so compare them with
 
 ## Groups and cases
 
-| group     | case                            | ops (per sample) | what one op is                                                                    |
-| --------- | ------------------------------- | ---------------- | --------------------------------------------------------------------------------- |
-| `lookup`  | `self`, `parent`, `up8`, `up64` | injects          | the provider on the current owner, its owner, 8 or 64 owners up                   |
-|           | `miss8`, `empty8`               | injects          | 8 deep, nothing on the way (`miss8`: provided in another root; `empty8`: nowhere) |
-|           | `undef`, `shadow`               | injects          | an explicit undefined on the parent shadows the root's; the nearer of two         |
-|           | `keys100`                       | injects          | 8 up, with 99 other keys provided on every owner                                  |
-| `width`   | `w<N>_oldest`, `w1000_middle`   | injects          | from a child of the providing owner with N children (10, 100, 1000, 10 000)       |
-|           | `oldest100_x4`                  | injects          | 4 owners up, each the oldest of 100 children (scopes, computeds, cleanups)        |
-| `provide` | `mount`, `mount_10keys`         | scopes           | a scope that provides 1 or 10 keys, made and disposed                             |
-|           | `rows1000`                      | rows             | 1000 providing row scopes under a root, made and disposed                         |
-|           | `replace`                       | provides         | a provide again on the same owner                                                 |
-|           | `rerun`, `subcall`              | writes           | an effect that provides on every run; a subscription that provides its value      |
-| `mem`     | `mem_provide`                   | bytes per owner  | 20 000 providing scopes held, after a collection                                  |
+| group     | case                            | ops (per sample) | what one op is                                                                            |
+| --------- | ------------------------------- | ---------------- | ----------------------------------------------------------------------------------------- |
+| `lookup`  | `self`, `parent`, `up8`, `up64` | injects          | the provider on the current owner, its owner, 8 or 64 owners up                           |
+|           | `miss8`, `empty8`               | injects          | 8 deep, nothing on the way (`miss8`: provided in another root; `empty8`: nowhere)         |
+|           | `undef`, `shadow`               | injects          | an explicit undefined on the parent shadows the root's; the nearer of two                 |
+|           | `keys100`                       | injects          | 8 up, with 99 other keys provided on every owner                                          |
+| `width`   | `w<N>_oldest`, `w1000_middle`   | injects          | from a child of the providing owner with N children (10, 100, 1000, 10 000)               |
+|           | `oldest100_x4`                  | injects          | 4 owners up, each the oldest of 100 children (scopes, computeds, cleanups)                |
+| `provide` | `mount`, `mount_10keys`         | scopes           | a scope that provides 1 or 10 keys, made and disposed                                     |
+|           | `rows1000`                      | rows             | 1000 providing row scopes under a root, made and disposed                                 |
+|           | `replace`                       | provides         | a repeat `provide` on the same owner                                                      |
+|           | `rerun`, `subcall`              | writes           | `effect` callback calls `provide` each run; `sub` callback calls `provide` with its value |
+| `mem`     | `mem_provide`                   | bytes per owner  | 20 000 providing scopes held, after a collection                                          |
 
 Every lookup runs in `within(from, …)` of the owner it resolves from, alternating two keys
 provided alike (a loop-invariant lookup would be hoisted), and checks once that it finds the
@@ -77,20 +77,20 @@ Testing, tree accounting. `confirm` runs, 0 unclean cells in each:
 
 `inject`, per op (bun / node / chrome / chrome-maglev):
 
-| case                                   | per op                       |
-| -------------------------------------- | ---------------------------- |
-| parent                                 | 16.7 / 16.7 / 10.5 / 15.3 ns |
-| up8                                    | 65.7 / 73.0 / 40.4 / 62.1 ns |
-| up64                                   | 463 / 524 / 281 / 448 ns     |
-| miss8                                  | 68.0 / 74.4 / 41.0 / 63.1 ns |
-| w1000_oldest                           | 2.41 / 4.01 / 2.61 / 2.62 µs |
-| w10000_oldest                          | 24 / 26 / 28 / 29 µs         |
-| mount (scope + provide)                | 102 / 397 / 250 / 218 ns     |
-| rows1000, per row                      | 138 / 420 / 364 / 282 ns     |
-| replace                                | 1.5 / 11.2 / 7.1 / 14.0 ns   |
-| rerun (an effect that provides)        | 73 / 150 / 126 / 150 ns      |
-| subcall (a subscription that provides) | 16.6 / 38.8 / 30.5 / 46.8 ns |
-| mem_provide, B per owner               | 325 / 339 / 170 / 170        |
+| case                                      | per op                       |
+| ----------------------------------------- | ---------------------------- |
+| parent                                    | 16.7 / 16.7 / 10.5 / 15.3 ns |
+| up8                                       | 65.7 / 73.0 / 40.4 / 62.1 ns |
+| up64                                      | 463 / 524 / 281 / 448 ns     |
+| miss8                                     | 68.0 / 74.4 / 41.0 / 63.1 ns |
+| w1000_oldest                              | 2.41 / 4.01 / 2.61 / 2.62 µs |
+| w10000_oldest                             | 24 / 26 / 28 / 29 µs         |
+| mount (scope + provide)                   | 102 / 397 / 250 / 218 ns     |
+| rows1000, per row                         | 138 / 420 / 364 / 282 ns     |
+| replace                                   | 1.5 / 11.2 / 7.1 / 14.0 ns   |
+| rerun (`effect` callback calls `provide`) | 73 / 150 / 126 / 150 ns      |
+| subcall (`sub` callback calls `provide`)  | 16.6 / 38.8 / 30.5 / 46.8 ns |
+| mem_provide, B per owner                  | 325 / 339 / 170 / 170        |
 
 Ratios to `inject` (context-confirm3; `*` real):
 
@@ -125,7 +125,7 @@ Ratios to `inject` (context-confirm3; `*` real):
   open.
 - **Providers cost more than lookups.** Over `none` (the same work without context), a provide
   makes a scope's mount and disposal 2.4–6.3× as costly, ten of them 20–50×, a providing row
-  3.4–8.3×, an effect re-run that provides 4–10× and a subscription call that provides again 1.4–2.7×. Provide
+  3.4–8.3×, an effect re-run that calls `provide` 4–10× and a `sub` callback that calls `provide` again 1.4–2.7×. Provide
   a signal rather than providing again from an effect. A providing owner holds +250 B (node) and
   +125 B (chrome) over a bare scope (`none`: 88.7 and 44.4 B); bun's `none` reads −7.6 B, so read
   bun's mem only as differences between columns.

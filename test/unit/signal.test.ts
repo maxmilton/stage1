@@ -1145,7 +1145,7 @@ describe("keep-alive computeds", () => {
     expect(evals).toBe(1);
   });
 
-  test("a computed whose only reader was disposed is not re-evaluated by a read without a source change", () => {
+  test("a computed whose only subscriber was disposed is not re-evaluated by a read without a source change", () => {
     expect.assertions(1);
     const source = signal(1);
     let evals = 0;
@@ -1161,7 +1161,7 @@ describe("keep-alive computeds", () => {
     expect(evals).toBe(1);
   });
 
-  test("a computed whose only reader was disposed reads its source's later value", () => {
+  test("a computed whose only subscriber was disposed reads its source's later value", () => {
     expect.assertions(1);
     const source = signal(1);
     const node = computed(() => get<number>(source) + 1);
@@ -2232,7 +2232,7 @@ describe("computeds that swap which reads the other", () => {
     expect(seen).toEqual([1, 11, 21]);
   });
 
-  test("a computed that lost its last reader during its own read is not re-evaluated by later reads without a change", () => {
+  test("a computed that lost its last subscriber during its own read is not re-evaluated by later reads without a change", () => {
     expect.assertions(2);
     const { bottom, evals, swap, stop: end } = trio();
     batch(() => {
@@ -2743,7 +2743,7 @@ describe("errors", () => {
     });
   });
 
-  test("a computed that returned E, then 1, then threw E before its reader ran: the reader runs", () => {
+  test("a computed that returned E, then 1, then threw E before its subscriber ran: the subscriber runs", () => {
     expect.assertions(1);
     const s = signal(0);
     const c = computed(() => {
@@ -2763,7 +2763,7 @@ describe("errors", () => {
     expect(seen).toEqual(["returned", "threw"]);
   });
 
-  test("Characterization: a getter that throws the same error again runs its readers again", () => {
+  test("Characterization: a getter that throws the same error again runs its subscribers again", () => {
     expect.assertions(2);
     const s = signal(0);
     const c = computed(() => {
@@ -4291,8 +4291,8 @@ describe("subscription parent-first", () => {
         );
   test.each([
     ["no call disposes", "none", ["a1", "b1", "c1", "d1"]],
-    ["a's call disposes b's sub", "a", ["a1"]],
-    ["b's call disposes c's sub", "b", ["a1", "b1"]],
+    ["a's call disposes b's subscription", "a", ["a1"]],
+    ["b's call disposes c's subscription", "b", ["a1", "b1"]],
     ["c's call disposes the leaf", "c", ["a1", "b1", "c1"]],
   ] as const)(
     "three nested subscriptions over an effect, %s: a batch writing all four signals runs owners first, in every write order",
@@ -5083,14 +5083,14 @@ describe("scope bodies (not batched)", () => {
   // How a body's write can reach effects at top level: each must give the body back afterwards
   test.each([
     [
-      "set, one reader",
+      "set, one subscriber",
       1,
       (s: Signal<number>) => {
         set(s, 1);
       },
     ],
     [
-      "set, two readers",
+      "set, two subscribers",
       2,
       (s: Signal<number>) => {
         set(s, 1);
@@ -6603,7 +6603,7 @@ describe("trigger", () => {
     ).toBe(0);
   });
 
-  describe("direct readers", () => {
+  describe("direct subscribers", () => {
     test.each(WRITES)("an effect runs again and sees the new contents (%s)", (_name, write) => {
       expect.assertions(1);
       const source = signal([1]);
@@ -6616,7 +6616,7 @@ describe("trigger", () => {
       expect(seen).toEqual([[1], [1, 2], [1, 2, 3]]);
     });
 
-    test.each(WRITES)("every reader runs again (%s)", (_name, write) => {
+    test.each(WRITES)("every subscriber runs again (%s)", (_name, write) => {
       expect.assertions(1);
       const source = signal([1]);
       const runs = [0, 0, 0];
@@ -6630,7 +6630,7 @@ describe("trigger", () => {
       expect(runs).toEqual([2, 2, 2]);
     });
 
-    test("a trigger without a change still runs the readers: nothing is compared", () => {
+    test("a trigger without a change still runs the subscribers: nothing is compared", () => {
       expect.assertions(1);
       const source = signal([1]);
       let runs = 0;
@@ -6642,7 +6642,7 @@ describe("trigger", () => {
       expect(runs).toBe(2);
     });
 
-    test("a signal holding undefined runs its readers", () => {
+    test("a signal holding undefined runs its subscribers", () => {
       expect.assertions(1);
       // oxlint-disable-next-line unicorn/no-useless-undefined -- the value under test
       const source = signal<number[] | undefined>(undefined);
@@ -6666,7 +6666,7 @@ describe("trigger", () => {
       expect(source.v).toBe(value);
     });
 
-    test("a signal with no readers keeps its value, in a batch too", () => {
+    test("a signal with no subscribers keeps its value, in a batch too", () => {
       expect.assertions(1);
       const value = [1];
       const source = signal(value);
@@ -6753,7 +6753,7 @@ describe("trigger", () => {
       expect(runs).toBe(1);
     });
 
-    test("a signal whose only reader was disposed runs nothing", () => {
+    test("a signal whose only subscriber was disposed runs nothing", () => {
       expect.assertions(1);
       const source = signal([1]);
       let runs = 0;
@@ -6766,7 +6766,7 @@ describe("trigger", () => {
       expect(runs).toBe(1);
     });
 
-    test.each(WRITES)("a reader's throw reaches the writer (%s)", (_name, write) => {
+    test.each(WRITES)("a subscriber's throw reaches the writer (%s)", (_name, write) => {
       expect.assertions(1);
       const source = signal([1]);
       effect(() => {
@@ -6777,21 +6777,24 @@ describe("trigger", () => {
       }).toThrow("two");
     });
 
-    test.each(WRITES)("a reader that threw runs again on the next write (%s)", (_name, write) => {
-      expect.assertions(1);
-      const source = signal([1]);
-      const seen: number[] = [];
-      effect(() => {
-        const { length } = get(source);
-        seen.push(length);
-        if (length === 2) throw new Error("two");
-      });
-      thrownBy(() => {
-        write(source, 2);
-      });
-      write(source, 3);
-      expect(seen).toEqual([1, 2, 3]);
-    });
+    test.each(WRITES)(
+      "a subscriber that threw runs again on the next write (%s)",
+      (_name, write) => {
+        expect.assertions(1);
+        const source = signal([1]);
+        const seen: number[] = [];
+        effect(() => {
+          const { length } = get(source);
+          seen.push(length);
+          if (length === 2) throw new Error("two");
+        });
+        thrownBy(() => {
+          write(source, 2);
+        });
+        write(source, 3);
+        expect(seen).toEqual([1, 2, 3]);
+      },
+    );
   });
 
   // Documented: a trigger reaches direct subscribers only (a set of a copy goes through)
@@ -6830,7 +6833,7 @@ describe("trigger", () => {
   });
 
   describe("batches", () => {
-    test.each(WRITES)("a batch's writes run the readers once (%s)", (_name, write) => {
+    test.each(WRITES)("a batch's writes run the subscribers once (%s)", (_name, write) => {
       expect.assertions(1);
       const source = signal([1]);
       const seen: number[][] = [];
@@ -6844,7 +6847,7 @@ describe("trigger", () => {
       expect(seen).toEqual([[1], [1, 2, 3]]);
     });
 
-    test.each(WRITES)("each write outside a batch runs the readers (%s)", (_name, write) => {
+    test.each(WRITES)("each write outside a batch runs the subscribers (%s)", (_name, write) => {
       expect.assertions(1);
       const source = signal([1]);
       let runs = 0;
@@ -6903,7 +6906,7 @@ describe("trigger", () => {
     });
 
     test.each(WRITES)(
-      "it reaches a reader that an earlier write in the batch marked and undid (%s)",
+      "it reaches a subscriber that an earlier write in the batch marked and undid (%s)",
       (_name, write) => {
         expect.assertions(1);
         const source = signal([1]);
@@ -6923,7 +6926,7 @@ describe("trigger", () => {
       },
     );
 
-    test("Accepted tradeoff: a trigger, then a set back to the value the readers read, in one batch, still runs them", () => {
+    test("Accepted tradeoff: a trigger, then a set back to the value the subscribers read, in one batch, still runs them", () => {
       expect.assertions(2);
       const value = [1];
       const source = signal(value);
@@ -6951,18 +6954,21 @@ describe("trigger", () => {
   });
 
   describe("writes during runs, cleanups and owners", () => {
-    test.each(WRITES)("in a scope's body a write runs its readers at once (%s)", (_name, write) => {
-      expect.assertions(1);
-      const source = signal([1]);
-      const seen: number[] = [];
-      scope(() => {
-        effect(() => {
-          seen.push(get(source).length);
+    test.each(WRITES)(
+      "in a scope's body a write runs its subscribers at once (%s)",
+      (_name, write) => {
+        expect.assertions(1);
+        const source = signal([1]);
+        const seen: number[] = [];
+        scope(() => {
+          effect(() => {
+            seen.push(get(source).length);
+          });
+          write(source, 2);
+          expect(seen).toEqual([1, 2]);
         });
-        write(source, 2);
-        expect(seen).toEqual([1, 2]);
-      });
-    });
+      },
+    );
 
     test.each(WRITES)(
       "an effect that writes its own dependency on its first run does not run again for it (%s)",
@@ -7091,7 +7097,7 @@ describe("trigger", () => {
     );
 
     test.each(WRITES)(
-      "a cleanup's write during a re-run runs the other readers after it (%s)",
+      "a cleanup's write during a re-run runs the other subscribers after it (%s)",
       (_name, write) => {
         expect.assertions(1);
         const source = signal([1]);
@@ -7155,7 +7161,7 @@ describe("trigger", () => {
     );
 
     test.each(WRITES)(
-      "a cleanup's write during dispose runs the other readers, not the disposed one (%s)",
+      "a cleanup's write during dispose runs the other subscribers, not the disposed one (%s)",
       (_name, write) => {
         expect.assertions(1);
         const source = signal([1]);
@@ -7414,7 +7420,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
         if (++calls > 2_000_000) throw new Error("runaway");
         set(s, value + 1);
       }),
-    ).toThrow(/^stage1: cycle: a flush ran effects and subs a million times$/u);
+    ).toThrow(/^stage1: cycle: a flush made a million runner calls$/u);
   });
 
   test("after a write loop throws, a later write runs its effects again", () => {
@@ -7469,7 +7475,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     expect(source.v).toBe(value);
   });
 
-  test("a trigger inside a computed's getter leaves the signal's readers current", () => {
+  test("a trigger inside a computed's getter leaves the signal's subscribers current", () => {
     expect.assertions(1);
     const source = signal([1]);
     const level = signal(1);
@@ -7493,7 +7499,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     expect(runs).toBe(1);
   });
 
-  test("after a trigger inside a computed's getter threw, a trigger still runs the readers", () => {
+  test("after a trigger inside a computed's getter threw, a trigger still runs the subscribers", () => {
     expect.assertions(1);
     const source = signal([1]);
     let runs = 0;

@@ -652,7 +652,7 @@ describe("non-reactivity", () => {
     expect(runs).toBe(1);
   });
 
-  test("a provided signal subscribes as any signal: a write re-runs its readers", () => {
+  test("a provided signal subscribes as any signal: a write re-runs its subscribers", () => {
     expect.assertions(1);
     const key = context<Signal<string>>();
     const theme = signal("dark");
@@ -916,7 +916,7 @@ describe.if(DEV)("dev checks", () => {
     expect.assertions(1);
     expect(() => {
       provide(context<number>(), 1);
-    }).toThrow(/^stage1: provide outside an effect, sub, or scope$/u);
+    }).toThrow(/^stage1: provide without an owner from effect, sub, or scope$/u);
   });
 
   test("provide inside a computed throws", () => {

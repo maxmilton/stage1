@@ -5,7 +5,7 @@
 // per signal and no batch: `sub()`, `set()`, `dispose()`, `batch()`, errors and memory. Subscriber
 // order is unspecified, so the subscription under test gets others on both sides and each is
 // checked on its own. Callbacks write at most once, so a failure is a count, not a hang. Tests that
-// keep several subscriptions on one signal run only where `subs` is "many"; tests that batch, only where
+// keep several subscriptions on one signal run only where `subscriptions` is "many"; tests that batch, only where
 // `batch` is defined. Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test`.
 // oxlint-disable node/no-process-env
@@ -22,16 +22,16 @@ const DEV = process.env.NODE_ENV !== "production";
 interface Source<T> {
   readonly v: T;
 }
-/** A subscription's handle, for `dispose`. */
+/** A handle returned by `sub`, for `dispose`. */
 type Handle = unknown;
 interface Tier {
   /** Whether a subscription owns what its callback creates (disposed with it). */
   readonly owns: boolean;
   /** "one": a signal holds at most one live subscription (a second is a dev error). */
-  readonly subs: "many" | "one";
+  readonly subscriptions: "many" | "one";
   readonly signal: <T>(value: T) => Source<T>;
   readonly get: <T>(source: Source<T>) => T;
-  readonly set: <T>(source: Source<T>, value: T) => void;
+  readonly set: <T>(signal: Source<T>, value: T) => void;
   readonly sub: <T>(source: Source<T>, fn: (value: T) => void) => Handle;
   readonly dispose: (handle: Handle) => void;
   /** Undefined on a tier with no batch: tests that batch skip it. */
@@ -43,7 +43,7 @@ const TIERS: readonly (readonly [name: string, tier: Tier])[] = [
     "stage1",
     {
       owns: true,
-      subs: "many",
+      subscriptions: "many",
       signal: full.signal,
       get: full.get as Tier["get"],
       set: full.set as Tier["set"],
@@ -56,7 +56,7 @@ const TIERS: readonly (readonly [name: string, tier: Tier])[] = [
     "stage1/lite",
     {
       owns: false,
-      subs: "many",
+      subscriptions: "many",
       signal: lite.signal,
       get: lite.get as Tier["get"],
       set: lite.set as Tier["set"],
@@ -69,7 +69,7 @@ const TIERS: readonly (readonly [name: string, tier: Tier])[] = [
     "stage1/ultralite",
     {
       owns: false,
-      subs: "one",
+      subscriptions: "one",
       signal: ultralite.signal,
       get: ultralite.get as Tier["get"],
       set: ultralite.set as Tier["set"],
@@ -177,14 +177,14 @@ describe.each(TIERS)("on %s", (_name, t) => {
    */
   const currentAtEachCall = (batched: boolean): boolean[] => {
     const source = t.signal(0);
-    const observer = (): boolean[] => {
+    const watchValues = (): boolean[] => {
       const current: boolean[] = [];
       t.sub<number>(source, (value) => {
         current.push(value === t.get(source));
       });
       return current;
     };
-    const before = observer();
+    const before = watchValues();
     let wrote = false;
     t.sub<number>(source, (value) => {
       if (value === 1 && !wrote) {
@@ -192,7 +192,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         t.set(source, 2);
       }
     });
-    const after = observer();
+    const after = watchValues();
     if (batched)
       batch(() => {
         t.set(source, 1);
@@ -301,7 +301,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")("loosely equal values are changes: === compares", () => {
+    test.if(t.subscriptions === "many")("loosely equal values are changes: === compares", () => {
       expect.assertions(1);
       const source = t.signal<unknown>(1);
       const seen: unknown[][] = [[], []];
@@ -339,7 +339,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
         }),
       ).toEqual([
         [
-          "stage1: set of NaN on a signal that already holds NaN; === counts it as a change, so its readers run again",
+          "stage1: set of NaN on a signal that already holds NaN; === counts it as a change, so it notifies its subscribers again",
         ],
       ]);
     });
@@ -404,7 +404,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
   });
 
   describe("writes in callbacks", () => {
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "other subscriptions see values in write order, never an older one after a newer",
       () => {
         expect.assertions(1);
@@ -413,12 +413,12 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")("other subscriptions end with the latest value", () => {
+    test.if(t.subscriptions === "many")("other subscriptions end with the latest value", () => {
       expect.assertions(1);
       expect(writeMidNotification().map((seen) => seen.at(-1))).toEqual([2, 2]);
     });
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "no other subscription is called twice in a row with one value",
       () => {
         expect.assertions(1);
@@ -426,13 +426,16 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")("every call gets the signal's value at the time of the call", () => {
-      expect.assertions(1);
-      expect(currentAtEachCall(false)).toEqual([true, true]);
-    });
+    test.if(t.subscriptions === "many")(
+      "every call gets the signal's value at the time of the call",
+      () => {
+        expect.assertions(1);
+        expect(currentAtEachCall(false)).toEqual([true, true]);
+      },
+    );
 
     // Two on each side, so some subscription comes after the writer in any walk order
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "every call gets the signal's value at the time of the call, two subscriptions on each side of a writer",
       () => {
         expect.assertions(1);
@@ -459,7 +462,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(hasBatch && t.subs === "many")(
+    test.if(hasBatch && t.subscriptions === "many")(
       "every call at a batch end gets the signal's value at the time of the call",
       () => {
         expect.assertions(1);
@@ -482,7 +485,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
   });
 
   describe("subscriptions created mid-notification", () => {
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "a subscription created while its signal notifies is called once, at creation",
       () => {
         expect.assertions(1);
@@ -497,7 +500,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(hasBatch && t.subs === "many")(
+    test.if(hasBatch && t.subscriptions === "many")(
       "a subscription created while its signal notifies at a batch end is called once, at creation",
       () => {
         expect.assertions(1);
@@ -517,7 +520,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
 
   describe("dispose", () => {
     /**
-     * A subscription on `outer` whose first call subscribes to `inner`; returns what the inner
+     * A subscription on `outer` whose first callback calls `sub` on `inner`; returns what the inner
      * subscription saw.
      */
     const nested = (outer: Source<number>, inner: Source<number>): [Handle, number[]] => {
@@ -576,21 +579,24 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(seen).toEqual([0]);
     });
 
-    test.if(t.subs === "many")("disposing again leaves every other subscription as it was", () => {
-      expect.assertions(1);
-      const source = t.signal(0);
-      const subs = [watch(source), watch(source), watch(source), watch(source)];
-      t.dispose(subs[1].handle);
-      t.dispose(subs[2].handle);
-      // Made after the first disposals, so it may reuse what they freed
-      subs.push(watch(source));
-      t.dispose(subs[1].handle);
-      t.dispose(subs[2].handle);
-      t.set(source, 1);
-      expect(subs.map(({ seen }) => seen)).toEqual([[0, 1], [0], [0], [0, 1], [0, 1]]);
-    });
+    test.if(t.subscriptions === "many")(
+      "disposing again leaves every other subscription as it was",
+      () => {
+        expect.assertions(1);
+        const source = t.signal(0);
+        const subscriptions = [watch(source), watch(source), watch(source), watch(source)];
+        t.dispose(subscriptions[1].handle);
+        t.dispose(subscriptions[2].handle);
+        // Made after the first disposals, so it may reuse what they freed
+        subscriptions.push(watch(source));
+        t.dispose(subscriptions[1].handle);
+        t.dispose(subscriptions[2].handle);
+        t.set(source, 1);
+        expect(subscriptions.map(({ seen }) => seen)).toEqual([[0, 1], [0], [0], [0, 1], [0, 1]]);
+      },
+    );
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "of two subscriptions that dispose each other when called, only the first called runs",
       () => {
         expect.assertions(1);
@@ -610,7 +616,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "disposing other subscriptions mid-notification skips none of the rest",
       () => {
         expect.assertions(1);
@@ -644,7 +650,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(seen).toEqual([0, 1]);
     });
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "a subscription disposing itself mid-notification skips none of the rest",
       () => {
         expect.assertions(1);
@@ -717,7 +723,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(batch(() => 42)).toBe(42);
     });
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "calls each subscription to a changed signal once, with the final value",
       () => {
         expect.assertions(1);
@@ -785,7 +791,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(seen).toEqual([1, 0]);
     });
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "[OBS-02] subscribers with different histories see a restore independently",
       () => {
         expect.assertions(2);
@@ -815,7 +821,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
     });
 
     // "Never called twice in a row with one value" over "each subscriber to a changed signal is called"
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "a subscription created after the last write is not called again with the value it got",
       () => {
         expect.assertions(1);
@@ -960,34 +966,40 @@ describe.each(TIERS)("on %s", (_name, t) => {
       },
     );
 
-    test.if(t.subs === "many")("a throwing callback does not stop the other subscriptions", () => {
-      expect.assertions(1);
-      const source = t.signal(0);
-      const first = watch(source);
-      thrower(source, 1, []);
-      const last = watch(source);
-      thrownBy(() => {
-        t.set(source, 1);
-      });
-      expect([first.seen, last.seen]).toEqual([
-        [0, 1],
-        [0, 1],
-      ]);
-    });
+    test.if(t.subscriptions === "many")(
+      "a throwing callback does not stop the other subscriptions",
+      () => {
+        expect.assertions(1);
+        const source = t.signal(0);
+        const first = watch(source);
+        thrower(source, 1, []);
+        const last = watch(source);
+        thrownBy(() => {
+          t.set(source, 1);
+        });
+        expect([first.seen, last.seen]).toEqual([
+          [0, 1],
+          [0, 1],
+        ]);
+      },
+    );
 
     // Which error reaches the caller is unspecified
-    test.if(t.subs === "many")("set rethrows one of the errors once every callback ran", () => {
-      expect.assertions(2);
-      const source = t.signal(0);
-      const log: unknown[] = [];
-      thrower(source, 1, log);
-      thrower(source, 1, log);
-      const caught = thrownBy(() => {
-        t.set(source, 1);
-      });
-      expect(log).toHaveLength(2);
-      expect(log).toContain(caught);
-    });
+    test.if(t.subscriptions === "many")(
+      "set rethrows one of the errors once every callback ran",
+      () => {
+        expect.assertions(2);
+        const source = t.signal(0);
+        const log: unknown[] = [];
+        thrower(source, 1, log);
+        thrower(source, 1, log);
+        const caught = thrownBy(() => {
+          t.set(source, 1);
+        });
+        expect(log).toHaveLength(2);
+        expect(log).toContain(caught);
+      },
+    );
 
     test.if(hasBatch)("a throwing callback at a batch end does not stop the others", () => {
       expect.assertions(1);
@@ -1027,7 +1039,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
 
     // Every pending callback still runs, at scale: no recursion per throw (a drain recursing per
     // error overflows at ~10k throwing callbacks and leaves the rest unrun)
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "100k throwing subscriptions to one signal all run before set rethrows",
       () => {
         expect.assertions(1);
@@ -1111,7 +1123,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       ).toBe(true);
     });
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "after set rethrows, the next write calls every subscription at once",
       () => {
         expect.assertions(1);
@@ -1179,7 +1191,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(alive).toBeLessThan(10);
     });
 
-    test.if(t.subs === "many")(
+    test.if(t.subscriptions === "many")(
       "a held disposed handle keeps no subscription made after it reachable",
       () => {
         expect.assertions(1);

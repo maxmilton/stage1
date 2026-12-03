@@ -108,7 +108,7 @@ describe("task", () => {
       expect(seen).toStrictEqual([TaskStatus.Pending, TaskStatus.Ready]);
     });
 
-    test("one promise's first reader that ends the second task's run: the second does not land", async () => {
+    test("a subscriber to the first task ends the second task's run when their shared promise lands", async () => {
       expect.assertions(1);
       const load = Promise.resolve("shared");
       const on = signal(true);
@@ -153,7 +153,7 @@ describe("task", () => {
     });
 
     // Not the task's: the write that ran it again gets it
-    test("a reader's throw while a plain value lands reaches the write", () => {
+    test("a subscriber's throw while a plain value lands reaches the write", () => {
       expect.assertions(2);
       const id = signal(1);
       using t = own(() => {
@@ -170,8 +170,8 @@ describe("task", () => {
     });
   });
 
-  describe("readers", () => {
-    test("a reader of the value through a computed does not run while a refresh is pending", async () => {
+  describe("subscribers", () => {
+    test("a subscriber of the value through a computed does not run while a refresh is pending", async () => {
       expect.assertions(1);
       const told: unknown[] = [];
       const load = reloadable(() => Promise.resolve("same"));
@@ -198,7 +198,7 @@ describe("task", () => {
       ]);
     });
 
-    test("a burst of plain values runs a reader each time, and in a batch once", () => {
+    test("a burst of plain values runs a subscriber each time, and in a batch once", () => {
       expect.assertions(1);
       const id = signal(0);
       let runs = 0;
@@ -285,7 +285,7 @@ describe("task", () => {
 
   describe("keys", () => {
     // Trap: the header says to compare a key that the value carries
-    test("trap: a reader made before the task sees the next key with the last record", async () => {
+    test("trap: a subscriber made before the task sees the next key with the last record", async () => {
       expect.assertions(1);
       const id = signal(1);
       const seen: string[] = [];
@@ -799,7 +799,7 @@ describe("task", () => {
         });
       });
       expect(said).toStrictEqual([
-        "stage1: abortable in a subscription's callback; its next call does not end this one (dispose a scope per call, or use an effect)",
+        "stage1: abortable under an owner from sub; its next callback does not end this load (dispose a scope per call, or use effect)",
       ]);
     });
 
@@ -1246,7 +1246,7 @@ describe("in an app's build", () => {
   const CHECKS = [
     "a task's fn wrote a signal",
     "abortable that nothing owns",
-    "abortable in a subscription's callback",
+    "abortable under an owner from sub",
     "taskRunners",
     "reload of what was only called untracked",
   ];

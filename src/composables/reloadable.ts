@@ -13,10 +13,10 @@
 // - `reload` is a write: one made while `fn` runs does not run it again, and in a computed it
 //   throws in development builds. A `transaction` does not stage it: called in one, it loads at
 //   once, by the values there were. It returns nothing: what a reload gave is in the task.
-// - Call it where reads are tracked (a task's `fn`, an effect, a computed), not inside `untracked`,
-//   a subscription's callback, a scope's body, or after an `await`: nothing then subscribes to its tick, and
-//   `reload` runs nothing (development builds warn, if it was never called otherwise). Put the
-//   `untracked` in `fn`: `reloadable(() => untracked(load))`.
+// - Call it where reads are tracked (a `task`, `effect`, `scheduledEffect` or `computed` callback),
+//   not inside `untracked`, a `sub` or `scheduledSub` callback, a `scope` body, or after an `await`:
+//   nothing then subscribes to its tick, and `reload` runs nothing (development builds warn, if
+//   it was never called otherwise). Put the `untracked` in `fn`: `reloadable(() => untracked(load))`.
 // - Reloads that keep coming faster than a load takes land nothing until they stop.
 //
 // Why it is written so (test/unit/reloadable.test.ts): the tick is read before `fn`, which may

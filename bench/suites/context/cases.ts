@@ -464,7 +464,7 @@ export const provideSuite = (api: ContextApi, want: Want): Row[] => {
     });
     rows.push(["rows1000", cycles * 1000, samples]);
   }
-  // A provide again on the same owner (a subscription's later call): ops = provides
+  // A repeat `provide` on the same owner (a subscription's later call): ops = `provide` calls
   if (want("replace")) {
     const key = context();
     const host = scope(() => {

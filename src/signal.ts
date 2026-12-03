@@ -276,7 +276,7 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
 
 /**
  * A lazy memo of `fn`: valid cached reads preserve its value, including object identity. Reads
- * through get track dependencies; untracked reads are snapshots taken when the getter evaluates.
+ * through `get` track dependencies; untracked reads are snapshots taken when the getter evaluates.
  * See ../docs/signal-semantics.md (COMP-01) for getter restrictions and cache validity.
  */
 export const computed = <T>(fn: () => T): Computed<T> =>
@@ -368,7 +368,7 @@ export const scope = (fn: () => void | (() => void)): Scope =>
 /** Calls `fn` when the current owner is disposed or, for an effect, before its next run. */
 export const defer = (fn: () => void): void => {
   if (process.env.NODE_ENV !== "production" && owner === undefined) {
-    report("warn", "defer outside an effect, sub, or scope; its fn is never called");
+    report("warn", "defer without an owner from effect, sub, or scope; its fn is never called");
   }
   create(F.Persistent, undefined, fn);
 };
@@ -658,7 +658,7 @@ const run = (runner: Node): void => {
   // Dev builds: an endless write loop throws (the bound is far above any loop that settles); the
   // flush's catch then drains the queue, each run left throwing here too
   if (process.env.NODE_ENV !== "production") {
-    checkCycle(++attempts, "cycle: a flush ran effects and subs a million times");
+    checkCycle(++attempts, "cycle: a flush made a million runner calls");
   }
   tracker = owner = runner;
   if ((runner.s !== undefined || runner.v !== undefined) && !(runner.f & F.Persistent)) {
@@ -762,7 +762,7 @@ export const dispose = (handle: Effect | Scope | Computed<unknown>): void => {
     checkNode(n, "dispose", "an effect, sub, scope, or computed");
     if (!(n.f & (F.Computed | F.Runner | F.Persistent))) report("critical", "dispose of a signal");
     if (n.f & F.Computed && !(n.f & F.Disposed) && n.s !== undefined) {
-      report("warn", "dispose of a computed that still has readers; a later get of it throws");
+      report("warn", "dispose of a computed that still has subscribers; a later get of it throws");
     }
   }
   depth++;
@@ -791,8 +791,8 @@ export const untracked = <T>(fn: () => T): T => {
 };
 
 /**
- * The effect, subscription or scope that owns what is created now, if any: keep it to create under
- * it later (an event, timer or promise callback) with `within`.
+ * The current owner's handle, if any (from `effect`, `sub`, their scheduled variants or `scope`):
+ * keep it to create under that owner later (an event, timer or promise callback) with `within`.
  */
 const getOwner = (): Effect | Scope | undefined => {
   if (process.env.NODE_ENV !== "production" && inComputed()) {
@@ -803,10 +803,11 @@ const getOwner = (): Effect | Scope | undefined => {
 export { getOwner as owner };
 
 /**
- * The effect, subscription or scope that owns `handle`, if any: undefined for a root, and for a
- * node disposed and detached. Teardown keeps it linked until detachment, which reentrant disposal
- * may finish before an outer cleanup returns. Unlike the ancestor runner (`o`, I3), this includes
- * scopes. Walks the newer siblings (I3: the owner is the `p` whose newest child is the node walked
+ * The owner of `handle` (from `effect`, `sub`, their scheduled variants, `scope` or `computed`),
+ * if any: undefined for a root, and for a node disposed and detached. Teardown keeps it linked
+ * until detachment, which reentrant disposal may finish before an outer cleanup returns. Unlike
+ * the ancestor runner (`o`, I3), this includes scopes. Walks the newer siblings (I3: the owner
+ * is the `p` whose newest child is the node walked
  * from), so it takes one step for its owner's newest child and one more per newer sibling, however
  * they were made.
  */
@@ -1010,11 +1011,12 @@ export const scheduledSub = <T>(
 // ── Context ──────────────────────────────────────────────────────────────────
 // A value found by ownership position rather than passed down: `provide` registers it on the
 // current owner, `inject` returns the one of the nearest owner, from the current one up
-// (`ownerOf`). Not reactive: inject subscribes nothing, and a provide reaches only later injects
-// (provide a signal for a value that changes). A key is a WeakMap from owner to a box `{ v }`: an
-// explicit undefined shadows, and a replace (a subscription's later call) is a field write that adds no
-// cleanup. The first provide on an owner defers the delete: an effect's before its re-run, a
-// scope's or subscription's at disposal. Weak: a key keeps no owner alive.
+// (`ownerOf`). Not reactive: `inject` subscribes nothing, and a `provide` reaches only later
+// `inject` calls (pass a signal to `provide` for a value that changes). A key is a WeakMap from
+// owner to a box `{ v }`: an explicit undefined shadows, and a replace (a subscription's later
+// call) is a field write that adds no cleanup. The first `provide` on an owner registers the
+// deletion with `defer`: an effect's before its re-run, a scope's or subscription's at disposal.
+// Weak: a key keeps no owner alive.
 
 /** A context key: `provide` registers a `T` by it, `inject` finds one. */
 export interface Context<in out T> {
@@ -1029,7 +1031,7 @@ export const context = <T>(): Context<T> => new WeakMap() as unknown as Context<
 
 /**
  * Registers `value` for `key` on the current owner, for it and what it owns (the nearest one wins);
- * again on the same owner, replaces it for later injects. An explicit undefined shadows an
+ * again on the same owner, replaces it for later `inject` calls. An explicit undefined shadows an
  * ancestor's value. Goes with the owner's disposal (an effect's: before its re-run). Makes no
  * owner.
  */
@@ -1037,14 +1039,15 @@ export const provide = <T>(key: Context<T>, value: NoInfer<T>): void => {
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "provide inside a computed");
     // Production builds throw too: the WeakMap's TypeError for an undefined key
-    if (owner === undefined) report("critical", "provide outside an effect, sub, or scope");
+    if (owner === undefined)
+      report("critical", "provide without an owner from effect, sub, or scope");
   }
   const o = owner as Node;
   const m = key as unknown as Registry;
   const e = m.get(o);
   if (e !== undefined) e.v = value;
   else {
-    // Before the set: a defer that throws leaves nothing registered
+    // Before `m.set`: a `defer` call that throws leaves nothing registered
     defer(() => {
       m.delete(o);
     });

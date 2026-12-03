@@ -13,7 +13,7 @@ Each imports the library as `stage1/src/…` (the root tree's, or `--root`'s: to
 | `guarded`   | stage1 | predicate | an effect testing the condition: keeps observing, calls fn on every run while it holds             |
 | `flagged`   | stage1 | predicate | a completion flag only: the effect stays until its owner disposes it                               |
 | `preflight` | stage1 | predicate | an untracked check first (no effect when it holds already), else `self`                            |
-| `computed`  | stage1 | predicate | the predicate as a computed, followed by a subscription, in a scope disposed on success            |
+| `computed`  | stage1 | predicate | `sub(computed(predicate), …)` in a scope disposed on success                                       |
 | `sub`       | stage1 | source    | one signal's value through `sub()`, self-disposing                                                 |
 | `sub-v`     | stage1 | source    | `sub`, with the signal's `.v` checked first (no subscription when it holds already)                |
 | `lite`      | lite   | source    | examples/when-lite.ts: `.v` checked first, else a self-disposing lite subscription (the lite base) |

@@ -220,7 +220,7 @@ describe("transaction", () => {
     expect(Object.is(a.v, 0)).toBe(true);
   });
 
-  test("a staged NaN over NaN runs readers again, as set does", () => {
+  test("a staged NaN over NaN runs subscribers again, as set does", () => {
     expect.assertions(1);
     const a = signal(Number.NaN);
     using w = watch(() => get(a));
@@ -230,7 +230,7 @@ describe("transaction", () => {
     expect(w.log).toHaveLength(2);
   });
 
-  test("staging the committed value runs no reader", () => {
+  test("staging the committed value runs no subscriber", () => {
     expect.assertions(1);
     const a = signal(1);
     using w = watch(() => get(a));
@@ -241,7 +241,7 @@ describe("transaction", () => {
     expect(w.log).toEqual([1]);
   });
 
-  test("a reader runs once, after every staged signal is written", () => {
+  test("a subscriber runs once, after every staged signal is written", () => {
     expect.assertions(1);
     const a = signal(1);
     const b = signal(2);
@@ -257,7 +257,7 @@ describe("transaction", () => {
     ]);
   });
 
-  test("a single staged write runs its reader once", () => {
+  test("a single staged write runs its subscriber once", () => {
     expect.assertions(1);
     const a = signal(1);
     using w = watch(() => get(a));
@@ -281,7 +281,7 @@ describe("transaction", () => {
   });
 
   // The first assertion guards the second: subscribers must not have run before the batch ended
-  test("inside an outer batch, readers run when that batch ends", () => {
+  test("inside an outer batch, subscribers run when that batch ends", () => {
     expect.assertions(2);
     const a = signal(1);
     const b = signal(2);
@@ -299,7 +299,7 @@ describe("transaction", () => {
     ]);
   });
 
-  test("inside an effect, readers of the published signals run after that effect's run", () => {
+  test("inside an effect, subscribers of the published signals run after that effect's run", () => {
     expect.assertions(1);
     const trigger = signal(0);
     const a = signal(1);
@@ -343,7 +343,7 @@ describe("transaction", () => {
     expect(order).toEqual(["a 1", "callback done", "a 5"]);
   });
 
-  test("a reader may run an independent transaction of its own", () => {
+  test("a subscriber may run an independent transaction of its own", () => {
     expect.assertions(1);
     const a = signal(1);
     const b = signal(0);
@@ -361,7 +361,7 @@ describe("transaction", () => {
     expect(b.v).toBe(10);
   });
 
-  test("a reader's error after publishing propagates from transaction", () => {
+  test("a subscriber's error after publishing propagates from transaction", () => {
     expect.assertions(1);
     const a = signal(0);
     const error = new Error("reader");
@@ -379,7 +379,7 @@ describe("transaction", () => {
     ).toBe(error);
   });
 
-  test("a reader's error after publishing leaves every write committed", () => {
+  test("a subscriber's error after publishing leaves every write committed", () => {
     expect.assertions(1);
     const a = signal(0);
     const b = signal(0);
@@ -397,7 +397,7 @@ describe("transaction", () => {
     expect([a.v, b.v]).toEqual([1, 1]);
   });
 
-  test("when several readers throw after publishing, every reader still runs", () => {
+  test("when several subscribers throw after publishing, every subscriber still runs", () => {
     expect.assertions(1);
     const a = signal(0);
     const ran: string[] = [];
@@ -544,7 +544,7 @@ describe("transaction: abort", () => {
     ).toBeUndefined();
   });
 
-  test("no reader runs for an aborted write", () => {
+  test("no subscriber runs for an aborted write", () => {
     expect.assertions(1);
     const a = signal(1);
     using w = watch(() => get(a));
@@ -974,7 +974,7 @@ describe("transaction: handles", () => {
     },
   );
 
-  test("a reader running at publication cannot stage through the handle", () => {
+  test("a subscriber running at publication cannot stage through the handle", () => {
     expect.assertions(1);
     const a = signal(1);
     let kept: Transaction | undefined;
@@ -1053,7 +1053,7 @@ describe("transaction: what it does not cover", () => {
     expect(b.v).toBe(20);
   });
 
-  test("an ordinary set inside the callback runs its readers at once", () => {
+  test("an ordinary set inside the callback runs its subscribers at once", () => {
     expect.assertions(1);
     const b = signal(2);
     using w = watch(() => get(b));

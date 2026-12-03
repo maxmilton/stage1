@@ -330,7 +330,7 @@ describe("leaseScope", () => {
       expect(runs).toBe(2);
     });
 
-    test("a reader that init's write runs at rest joins the starting generation", () => {
+    test("a subscriber that init's write runs at rest joins the starting generation", () => {
       expect.assertions(2);
       const ready = signal(false);
       let starts = 0;
@@ -555,7 +555,7 @@ describe("leaseScope", () => {
       expect(log).toEqual(["start 1", "stop 1"]);
     });
 
-    test("a stable signal keeps its readers across generations", () => {
+    test("a stable signal keeps its subscribers across generations", () => {
       expect.assertions(1);
       const { acquire, input, output } = shared();
       const seen: number[] = [];

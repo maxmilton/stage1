@@ -22,8 +22,9 @@
 //
 // Rules:
 // - Inputs: what `fn` reads before it returns its promise (before its first `await`) is tracked;
-//   nothing after an `await` is, and nothing owns what it creates there (a `defer` there is never
-//   called). Call the loader `untracked` only if it reads signals itself (`fetch` reads none):
+//   nothing after an `await` is, and nothing owns what it creates there (a cleanup registered
+//   with `defer` there never runs). Call the loader `untracked` only if it reads signals itself
+//   (`fetch` reads none):
 //   `task(() => { const k = get(id); return untracked(() => load(k)); })`.
 // - Reading: read the task in an effect of its own, never in the effect that makes it (that effect
 //   runs again on every landing and makes a new task each time). In `fn`, read it only with `.v` (a
@@ -33,15 +34,16 @@
 //   to both the key and the task can run before the task does (one made before it, say), with the new
 //   key and the old record, a ready one included. Where that matters, compare a key the value
 //   carries (an error carries none), or give each key a scope for the task and its subscribers,
-//   made in a subscription to the key (README "Async data"; an effect misses a write of the key by what
+//   using `sub` on the key (README "Async data"; an effect misses a write of the key by what
 //   it makes).
 // - Lifetime: like an effect, it belongs to the current owner until that owner is disposed (a load
 //   in flight then never lands: a pending task stays pending and its subscribers are told nothing)
 //   or, for an effect, runs again (its next run makes a new task). Make it in a scope you dispose (for
-//   a list row, in `drop`): made in a subscription's callback or a list's create, it outlives the call that
-//   made it, and made at top level it lives on. From an event handler or a later callback, make it
-//   inside `within(parent, …)`. The returned signal is not a handle: `dispose` of a signal throws
-//   in development builds and, when it has subscribers, never returns in production ones.
+//   a list row, in `drop`): made in a `sub` or `scheduledSub` callback or a list's `create`, it
+//   outlives the call that made it, and made at top level it lives on. From an event handler or
+//   a later callback, make it inside `within(parent, …)`. The returned signal is not accepted by
+//   `dispose`: disposing a signal throws in development builds and, when it has subscribers,
+//   never returns in production ones.
 // - Records: every landing writes a new record, so it notifies subscribers even when the value
 //   is the same.
 //   A reader of the value alone goes through a computed, `computed(() => get(user).value)`, and so
@@ -59,14 +61,14 @@
 //   abort's signal first. Data changed in place is not a task's value: the computed above then
 //   gives the same object, and notifies its subscribers of the first landing only.
 // - What a load opens (a connection, a lock, a stream): a dropped outcome is told to nobody, so
-//   nobody closes it. Give it to the run's owner where it arrives: a `defer` in `fn`, before the
-//   first `await`, that closes it, or marks it to be closed when it comes. The kept value is then
+//   nobody closes it. Give it to the run's owner where it arrives: call `defer` in `fn` before the
+//   first `await` with a cleanup that closes it, or marks it to be closed when it comes. The kept value is then
 //   the last one, closed: use it while the task is ready, and only then.
 // - Commands: a save is not a load. Started in `fn` (or under `abortable`) it is dropped, and
 //   aborted, by the next run and by the disposal: start it where the user asks for it.
-// - Subscriptions: subscribe in `fn` before the first `await`, with a `defer` that ends it, then
-//   ask for the snapshot. After an `await` the `defer` is never called, and what came meanwhile is
-//   lost.
+// - Subscriptions: subscribe in `fn` before the first `await`, register its cleanup with
+//   `defer`, then ask for the snapshot. After an `await` the cleanup registered with `defer` never
+//   runs, and a late subscription loses what came meanwhile.
 // - Rows: a row's task reads the item that `create` was given, so an update with a new item loads
 //   nothing: have `fn` read a signal that the row's `update` writes.
 // - Owners: what `fn` makes lives until the next run or the disposal, not until the landing. After
@@ -195,8 +197,8 @@
 // - a stage1 development error (a misuse, such as a `get` of a disposed computed) that becomes a
 //   task's error state, as any error does. Logs it.
 // The core checks the rest it can see: a `dispose` of the returned signal and a task made inside a
-// computed throw; a `defer` after an `await` in `fn`, and a list's create that makes a task outside
-// a row scope (a list without `drop`), warn. Not caught: a plain value's landing (an endless loop
+// computed throw; a `defer` call after an `await` in `fn`, and a list's `create` that makes a task
+// outside a row scope (a list without `drop`), warn. Not caught: a plain value's landing (an endless loop
 // of those throws at the core's cycle bound); writes moved out of a landing (a microtask, a timer).
 //
 // Dev checks read process.env, and their helpers and state sit after the code that uses them (as in
@@ -445,7 +447,7 @@ const checkSelfWrite = (checks: Checks): void => {
     checks.selfWrite = true;
     report(
       "warn",
-      "a task's fn wrote a signal it had read; that write does not run it again (write to it in a subscription to that signal)",
+      "a task's fn wrote a signal it had read; that write does not run it again (write to it in a sub callback for that signal)",
     );
   }
 };

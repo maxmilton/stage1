@@ -58,10 +58,10 @@ export const Picker = (
       // A loop over locals: measured as fast as findIndex or faster on every engine and tier but
       // V8 without a JIT, and up to 3× faster in JSC's interpreter. Past the last row,
       // `children[index]` is undefined
-      const data = shown;
-      const { length } = data;
+      const shownItems = shown;
+      const { length } = shownItems;
       let index = 0;
-      while (index < length && data[index].id !== next) index++;
+      while (index < length && shownItems[index].id !== next) index++;
       const row = ul.children[index] as HTMLLIElement | undefined;
       if (row === lit) return;
       if (lit) paint(lit, false);

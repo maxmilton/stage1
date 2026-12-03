@@ -15,7 +15,7 @@ export const Profile = (parent: Element, load: () => Promise<User>): Scope =>
     const el = parent.appendChild(document.createElement("p"));
     el.textContent = "…";
     let live = true;
-    const fail = (error: unknown): void => {
+    const err = (error: unknown): void => {
       if (live) el.textContent = `error: ${String(error)}`;
     };
     try {
@@ -23,10 +23,10 @@ export const Profile = (parent: Element, load: () => Promise<User>): Scope =>
       // report, not a failed load
       load().then((user) => {
         if (live) el.textContent = user.name;
-      }, fail);
+      }, err);
     } catch (error) {
       // A synchronous throw from load: without this the scope is disposed and the throw escapes
-      fail(error);
+      err(error);
     }
     // Runs when the scope is disposed
     return () => {

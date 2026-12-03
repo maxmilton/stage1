@@ -185,7 +185,7 @@ describe("leaseScope as a cold computed", () => {
   });
 
   describe("semantics", () => {
-    test("a held lease keeps it with no reader", () => {
+    test("a held lease keeps it with no subscriber", () => {
       expect.assertions(2);
       const { acquire, derived, stats } = cold();
       const release = acquire();

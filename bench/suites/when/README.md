@@ -14,7 +14,7 @@ contract):
 | `guarded`   | stage1 | predicate | an effect testing the condition: keeps observing                                  |
 | `flagged`   | stage1 | predicate | a completion flag only: the effect stays                                          |
 | `preflight` | stage1 | predicate | an untracked check first, else `self`                                             |
-| `computed`  | stage1 | predicate | a computed predicate and a subscription in a scope                                |
+| `computed`  | stage1 | predicate | `sub(computed(predicate), …)` in a scope                                          |
 | `sub`       | stage1 | source    | a self-disposing subscription to one signal                                       |
 | `sub-v`     | stage1 | source    | `sub` with the signal's `.v` checked first                                        |
 | `lite`      | lite   | source    | examples/when-lite.ts: `.v` first, else a self-disposing subscription (lite base) |

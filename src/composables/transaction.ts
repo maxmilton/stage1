@@ -31,8 +31,9 @@
 // What it does not cover:
 // - Writes made any other way: a plain `set` inside the callback is written (and may run subscribers)
 //   at once, and stays when the callback throws. So do changes made in place to a value (stage a
-//   new array instead of pushing to the one `tx.get` returned), DOM changes, requests, and effects,
-//   subscriptions, scopes or computeds the callback creates (they belong to the current owner as usual).
+//   new array instead of pushing to the one `tx.get` returned), DOM changes, requests, and resources
+//   created through `effect`, `sub`, their scheduled variants, `scope` or `computed` in the callback
+//   (they belong to the current owner as usual).
 // - Errors after publishing: a subscriber that throws when the writes are delivered throws out of
 //   `transaction`, but the writes are committed. A failure during publishing itself (a stack
 //   overflow) can leave some signals written.

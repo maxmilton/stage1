@@ -35,13 +35,15 @@ is invariant in the value type it identifies. Both are opaque handles. These are
 capabilities, not runtime access controls. Callback receivers (`this`), private fields, object
 layouts and handle allocation strategies are not contracts.
 
-Effect, scheduled-effect and scope bodies return nothing or a cleanup function; an async body
-returning a promise is unsupported. Subscription callbacks' return values are ignored. Values
-stored in signals or returned by computeds may themselves be promises, but the runtime does not
-await them or track reads made by their asynchronous continuations.
+The callbacks passed to `effect`, `scheduledEffect` and `scope` return nothing or a cleanup
+function; an async callback returning a promise is unsupported. Return values from `sub` and
+`scheduledSub` callbacks are ignored. Values stored in signals or returned by computeds may
+themselves be promises, but the runtime does not await them or track reads made by their
+asynchronous continuations.
 
-Full computed getters must not write or trigger signals, dispose nodes, create owned reactive
-nodes, or call `owner`, `within`, `provide` or `inject`. `untracked` does not make those operations valid.
+Full `computed` getters must not call `set`, `trigger`, `dispose`, `effect`, `sub`, `computed`,
+`scope`, `defer`, `owner`, `within`, `provide` or `inject`, including the scheduled variants of
+`effect` and `sub`. `untracked` does not make those operations valid.
 This restriction is not a claim of general JavaScript purity: getters may allocate objects or
 sample untracked values.
 
@@ -130,8 +132,9 @@ not create a new notification; RUN-02 can suppress the original self-invalidatio
 
 **Computed caching, consistency and outcomes — full.**
 
-Creation does not evaluate the getter. Demand starts with an explicit read or validation of an
-actually invalidated live runner, including scheduled checks and RUN-02's run completion.
+`computed(fn)` does not evaluate the getter on creation. Demand starts with an explicit read or
+validation of an actually invalidated live runner, including scheduled checks and RUN-02's run
+completion.
 It can extend through the still-recorded computed dependencies on that path. Such dependencies
 may be validated in any order, including refreshing an invalid computed before discovering
 that its subscriber's next run will drop that dependency.
@@ -220,7 +223,8 @@ Exact interleaving of subsequent writes and competing callbacks is unspecified.
 
 `batch(fn)` returns `fn`'s result. Writes are immediately readable inside the batch; ordinary
 notifications wait until the outermost holding boundary ends. Nested batches do not release an
-enclosing callback or batch. Explicit subscription/effect creation still executes immediately.
+enclosing callback or batch. Calls to `sub` and `effect`, including their scheduled variants,
+still execute their initial callbacks immediately.
 Full computed reads inside a batch still refresh on demand.
 
 A thrown body does not roll back writes. The batch releases its hold and delivers eligible
@@ -237,8 +241,10 @@ theirs across calls. Scope bodies execute once, untracked, and retain resources 
 Their reads do not subscribe an enclosing effect; nested effects and computeds still track their
 own reads.
 
-`owner()` returns the current owner. `within(handle, fn)` executes untracked under the owner
-identified by `handle`, restores owner and tracker on return or throw, and returns the result.
+`owner()` returns the current owner's handle (from `effect`, `sub`, their scheduled variants,
+or `scope`), or `undefined` if there is no owner. `within(handle, fn)` executes untracked under
+the owner identified by `handle`, restores owner and tracker on return or throw, and returns
+the result.
 It does not invoke `fn` for an already disposed owner and returns `undefined` instead. Neither
 `within` nor a scope implicitly batches; their writes at rest can deliver immediately. The owner
 dying during `within` is subject to the documented limitation.
@@ -277,8 +283,8 @@ by reconciliation. This does not generally permit new children under dead owners
 owner disposed during `within`. No immediate garbage-collection or zero-retention
 guarantee is implied.
 
-**Ultralite:** its handle refers to the signal's current subscription. Disposal is idempotent
-only until a new subscription is installed. Do not reuse an old handle to dispose an earlier
+**Ultralite:** `sub` returns the signal itself as a handle to its current subscription. Disposal
+is idempotent only until a new subscription is installed. Do not reuse an old handle to dispose an earlier
 subscription after resubscription; independent subscription lifetimes are not provided.
 
 ## ERR-01
@@ -289,7 +295,8 @@ An ordinary callback exception does not stop other eligible synchronous work fro
 an encountered error is then rethrown. With only one failure its payload is preserved, including
 `undefined` or an explicitly thrown `RangeError`. Native stack exhaustion is a separate limit.
 
-A constructor that throws disposes the node it created and, in full, its owned resources.
+If a call to `effect`, `sub`, their scheduled variants or `scope` throws after creating a node,
+it disposes that node and, in full, its owned resources.
 Later live execution failures do not automatically dispose the runner, roll back writes or restore
 the previous execution's resources. Full retains dependencies and resources from the executed
 portion subject to ordinary lifecycle rules. Cleanup failures follow LIFE-01; computed failures
@@ -341,7 +348,7 @@ owner remains inspectable until teardown detaches the node; after detachment it 
 Reentrant disposal can finish that detachment before an outer cleanup invocation returns.
 
 Each `context()` key is independent. `provide(key, value)` registers on the current owner;
-another provide there replaces the value for later lookups. `inject(key)` searches from the
+another `provide` there replaces the value for later lookups. `inject(key)` searches from the
 current owner outward and returns the nearest registration, or `undefined` if absent. An
 explicit `undefined` registration shadows an ancestor.
 
@@ -349,7 +356,7 @@ Lookup does not subscribe and later registration does not update earlier results
 are owned cleanup resources: an effect's registrations end before its next run, a scope's or subscription's
 on disposal.
 Their relative teardown position follows LIFE-01; values needed throughout child cleanup
-should be provided before creating those children.
+should be registered with `provide` before creating those children.
 
 ## FREEDOM-01
 

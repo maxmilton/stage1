@@ -536,7 +536,7 @@ describe("a load whose outcome has to be closed", () => {
   });
 });
 
-describe("one request for several readers", () => {
+describe("one request for several callers", () => {
   // Put the load in the shared generation instead, which ends on the last release
   test("trap: a shared promise under the first caller's signal fails for the second when the first ends", async () => {
     expect.assertions(1);
@@ -786,7 +786,7 @@ describe("a scope per user", () => {
 });
 
 describe("data changed in place", () => {
-  // Authority covers the record alone: change the data where the outcome lands, in a subscription or a
+  // Authority covers the record alone: change the data where the outcome lands, in a `sub` callback or a
   // handler
   test("trap: an fn that applies its data after an await does so for a superseded run", async () => {
     expect.assertions(1);
@@ -827,7 +827,7 @@ describe("data changed in place", () => {
     expect(book).toStrictEqual([2]);
   });
 
-  test("trap: a computed of a value that is the same object tells its readers of the first landing only", async () => {
+  test("trap: a computed of a value that is the same object tells its subscribers of the first landing only", async () => {
     expect.assertions(1);
     const book: number[] = [];
     let n = 0;
@@ -977,7 +977,7 @@ describe("transactions", () => {
   });
 
   // The savepoint tells a refusal from what a subscriber throws
-  test("trap: a catch around one takes a reader's throw for a refusal, with the values written", () => {
+  test("trap: a catch around one takes a subscriber's throw for a refusal, with the values written", () => {
     expect.assertions(1);
     const total = signal(0);
     let refused = "";

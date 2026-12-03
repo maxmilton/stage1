@@ -385,7 +385,7 @@ describe("a teardown", () => {
 
 describe("after the disposal", () => {
   // Accepted tradeoff: a subscriber outside is told nothing
-  test("a task disposed in flight stays pending, and a reader outside is not run", async () => {
+  test("a task disposed in flight stays pending, and a subscriber outside is not run", async () => {
     expect.assertions(1);
     const { promise, resolve } = Promise.withResolvers<string>();
     const t = own(() => task(() => promise));
@@ -488,7 +488,7 @@ describe("after the disposal", () => {
   });
 });
 
-describe("re-entrancy: a reader of", () => {
+describe("re-entrancy: a subscriber of", () => {
   /** A task over `id` whose loads resolve at once, and a subscriber that answers one of its states. */
   const answering = (
     when: TaskStatus,
@@ -546,7 +546,7 @@ describe("re-entrancy: a reader of", () => {
     expect([m.keys, shown(m.t.r)]).toStrictEqual([[1, 2], "ready:v2"]);
   });
 
-  test("the landing that writes the key: every other reader ends with the same state", async () => {
+  test("the landing that writes the key: every other subscriber ends with the same state", async () => {
     expect.assertions(1);
     const m = answering(TaskStatus.Ready, ({ id }) => {
       set(id, 2);
@@ -557,7 +557,7 @@ describe("re-entrancy: a reader of", () => {
   });
 
   // A subscriber that has not run yet when one before it writes the key
-  test("trap: not every reader sees every landing: the next pending state may cover it", async () => {
+  test("trap: not every subscriber sees every landing: the next pending state may cover it", async () => {
     expect.assertions(1);
     const id = signal(1);
     const seen: string[] = [];
@@ -575,7 +575,7 @@ describe("re-entrancy: a reader of", () => {
     expect(seen).toStrictEqual(["pending:undefined", "pending:v1", "ready:v2"]);
   });
 
-  describe("a subscription that must be told of every landing, beside a reader that writes the key", () => {
+  describe("a subscription that must be told of every landing, beside a subscriber that writes the key", () => {
     const told = async (first: "sub" | "reader"): Promise<string[]> => {
       const id = signal(1);
       const pages: string[] = [];
@@ -634,7 +634,7 @@ describe("re-entrancy: a reader of", () => {
     });
   });
 
-  test("the landing that disposes the owner: the state stays, and other readers are told", async () => {
+  test("the landing that disposes the owner: the state stays, and other subscribers are told", async () => {
     expect.assertions(1);
     const m = answering(TaskStatus.Ready, ({ end }) => {
       end();
@@ -1220,7 +1220,7 @@ describe("misuse that a production build does not see", () => {
   );
 
   // In a process of its own, which is killed
-  test("trap: a dispose of the returned signal, with a reader, never returns", () => {
+  test("trap: a dispose of the returned signal, with a subscriber, never returns", () => {
     expect.assertions(1);
     const { stdout } = Bun.spawnSync(
       [

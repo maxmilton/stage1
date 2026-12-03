@@ -28,7 +28,7 @@ export interface TxApi {
   /** The tier's `signal`. */
   signal: <T>(value: T) => Signal<T>;
   /**
-   * Calls `fn` with each value of `signal` (stage1: an effect; lite: a subscription); returns its
+   * Calls `fn` with each value of `signal` (stage1: `effect`; lite: `sub`); returns its
    * disposal.
    */
   watch: <T>(signal: Signal<T>, fn: (value: T) => void) => () => void;

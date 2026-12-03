@@ -3,7 +3,7 @@
 // callbacks chained on a load's promise; timers are faked (`clock`). bun test fails the running
 // test on an unhandled rejection (Bun 1.4.4), so every test also checks that it leaves none;
 // whether a subscriber's throw, or a handler's, is reported as one is observed in a subprocess
-// (test/fixtures/reader-error.ts, latest-error.ts). Run in both modes: `bun test` and
+// (test/fixtures/landing-error.ts, latest-error.ts). Run in both modes: `bun test` and
 // `NODE_ENV=production bun test`.
 
 import { beforeAll, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
@@ -1685,7 +1685,7 @@ describe("examples/when-lite.ts: whenSource", () => {
       () => {},
     );
     lite.set(enabled, true);
-    // The check before the subscription, then the subscription's first call
+    // The check before `sub`, then its first callback
     expect(checks).toBe(2);
   });
 });
@@ -1843,9 +1843,9 @@ describe("examples/latest.ts: latest", () => {
     const api = loader<string, string>(honour);
     let l!: Latest<string>;
     const s = owned(() => {
-      l = latest<string>((status, result) => {
+      l = latest<string>((status, payload) => {
         if (status === "pending") told.push(status);
-        else told.push(`${status} ${status === "error" ? (result as Error).message : result}`);
+        else told.push(`${status} ${status === "error" ? (payload as Error).message : payload}`);
       });
     });
     return {
@@ -1911,10 +1911,10 @@ describe("examples/latest.ts: latest", () => {
       readonly stop: () => void;
       readonly current: () => Load | undefined;
     }>();
-    latest<string>((status, result) => {
-      if (status === "ready") expectTypeOf(result).toEqualTypeOf<string>();
-      else if (status === "error") expectTypeOf(result).toEqualTypeOf<unknown>();
-      else expectTypeOf(result).toEqualTypeOf<undefined>();
+    latest<string>((status, payload) => {
+      if (status === "ready") expectTypeOf(payload).toEqualTypeOf<string>();
+      else if (status === "error") expectTypeOf(payload).toEqualTypeOf<unknown>();
+      else expectTypeOf(payload).toEqualTypeOf<undefined>();
     });
     latest<string>((status) => {
       expectTypeOf(status).toEqualTypeOf<"pending" | "ready" | "error">();
@@ -2455,8 +2455,8 @@ describe("examples/latest.ts: latest", () => {
       expect.assertions(1);
       const told: string[] = [];
       let again = true;
-      const l = latest<string>((status, result) => {
-        told.push(`${status} ${String(result)}`);
+      const l = latest<string>((status, payload) => {
+        told.push(`${status} ${String(payload)}`);
         if (again) {
           again = false;
           l.start(() => "two");
@@ -2674,8 +2674,8 @@ describe("examples/latest.ts: latest", () => {
       using _ = owned(() => {
         effect(() => {
           const k = get(key);
-          const l = latest<string>((status, result) => {
-            if (status === "ready") told.push(`${k} ${result}`);
+          const l = latest<string>((status, payload) => {
+            if (status === "ready") told.push(`${k} ${payload}`);
           });
           l.start(() => api.load(k));
         });
@@ -2699,7 +2699,7 @@ describe("examples/latest.ts: latest", () => {
     });
   });
 
-  // Process-global: a defer where nothing owns warns, in development builds
+  // Process-global: a `defer` call where nothing owns warns, in development builds
   test.serial("made where nothing owns it, it warns of nothing", () => {
     expect.assertions(1);
     using warn = spyOn(console, "warn").mockImplementation(noop);
@@ -2712,8 +2712,8 @@ describe("examples/latest.ts: latest", () => {
     const key = signal(1);
     const landed: number[] = [];
     using _ = owned(() => {
-      const l = latest<number>((status, result) => {
-        if (status === "ready") landed.push(result);
+      const l = latest<number>((status, payload) => {
+        if (status === "ready") landed.push(payload);
       });
       sub(key, (k) => {
         l.start(() => {

@@ -2,7 +2,7 @@
 // Loads are settled by hand; `after` waits for the callbacks chained on a load's promise. bun test
 // fails the running test on an unhandled rejection (Bun 1.4.4), so every test also checks that it
 // leaves none; a subscriber's throw is one, caught by `catching`, and whether it is reported as one is
-// observed in a subprocess (test/fixtures/reader-error.ts). Run in both modes: `bun test`
+// observed in a subprocess (test/fixtures/landing-error.ts). Run in both modes: `bun test`
 // (development checks on) and `NODE_ENV=production bun test`.
 
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
@@ -123,7 +123,7 @@ describe("task", () => {
     expect(t.r.v).toEqual({ status: TaskStatus.Error, value: undefined, error: boom });
   });
 
-  test("a reader comparing status to TaskStatus's members tells the states apart", async () => {
+  test("a subscriber comparing status to TaskStatus's members tells the states apart", async () => {
     expect.assertions(1);
     const l = loader<number, string>();
     const id = signal(1);
@@ -482,7 +482,7 @@ describe("task", () => {
     expect(t.r.v).toEqual({ status: TaskStatus.Pending, value: "local" });
   });
 
-  test("a reader's throw while a load lands is not the task's error", async () => {
+  test("a subscriber's throw while a load lands is not the task's error", async () => {
     expect.assertions(1);
     const user = Promise.resolve({
       get name(): string {
@@ -504,7 +504,7 @@ describe("task", () => {
     expect([t.r.v.status, errors]).toStrictEqual([TaskStatus.Ready, [new Error("reader")]]);
   });
 
-  test("a reader's throw while a rejection lands is not the task's error", async () => {
+  test("a subscriber's throw while a rejection lands is not the task's error", async () => {
     expect.assertions(1);
     const boom = new Error("load");
     const load = Promise.reject(boom);
@@ -525,13 +525,13 @@ describe("task", () => {
     ]);
   });
 
-  test("a reader's throw while a load lands is reported as an unhandled rejection", async () => {
+  test("a subscriber's throw while a load lands is reported as an unhandled rejection", async () => {
     expect.assertions(1);
     expect(await report("task")).toBe("Error: reader");
   });
 
   // Regression: nothing was reported, as this thenable drops what its callback throws
-  test("a reader's throw as a thenable lands is reported as an unhandled rejection", async () => {
+  test("a subscriber's throw as a thenable lands is reported as an unhandled rejection", async () => {
     expect.assertions(1);
     expect(await report("thenable")).toBe("Error: reader");
   });
@@ -544,7 +544,7 @@ describe("task", () => {
     expect(l.calls).toHaveLength(1);
   });
 
-  test("superseding a pending load does not run its readers", () => {
+  test("superseding a pending load does not run its subscribers", () => {
     expect.assertions(1);
     const l = loader<number, string>();
     const id = signal(1);
@@ -1027,7 +1027,7 @@ describe("task", () => {
     expect(t.r.v).toEqual({ status: TaskStatus.Pending, value: "a" });
   });
 
-  test("a reader of the value alone does not run when an idle task stays idle", () => {
+  test("a subscriber of the value alone does not run when an idle task stays idle", () => {
     expect.assertions(1);
     const id = signal(1);
     let runs = 0;
@@ -1339,7 +1339,7 @@ describe("task: development checks", () => {
     },
   );
 
-  test.serial.if(DEV)("a reader that writes what fn reads during a landing warns", async () => {
+  test.serial.if(DEV)("a subscriber that writes what fn reads during a landing warns", async () => {
     expect.assertions(1);
     using warn = spyOn(console, "warn").mockImplementation(noop);
     const page = signal(0);
@@ -1410,7 +1410,7 @@ describe("task: development checks", () => {
   );
 
   test.serial.if(DEV)(
-    "two tasks whose readers write each other's input warn once each",
+    "two tasks whose subscribers write each other's input warn once each",
     async () => {
       expect.assertions(2);
       using warn = spyOn(console, "warn").mockImplementation(noop);
@@ -1494,7 +1494,7 @@ describe("task: development checks", () => {
     expect(warn.mock.calls).toEqual([]);
   });
 
-  test.serial.if(DEV)("a reload after a landing whose reader threw does not warn", async () => {
+  test.serial.if(DEV)("a reload after a landing whose subscriber threw does not warn", async () => {
     expect.assertions(1);
     using warn = spyOn(console, "warn").mockImplementation(noop);
     const id = signal(0);
@@ -1656,7 +1656,7 @@ describe("task: development checks", () => {
   const LOST =
     "stage1: a task's load landed over a local set; keep a local value in a signal of its own (progress: set a pending record)";
   const SELF_WRITE =
-    "stage1: a task's fn wrote a signal it had read; that write does not run it again (write to it in a subscription to that signal)";
+    "stage1: a task's fn wrote a signal it had read; that write does not run it again (write to it in a sub callback for that signal)";
   const STARVED =
     "stage1: 100 runs of a task in a row, each before the last one's load landed; none lands until they stop (pause in fn, or wait for the landing)";
 
