@@ -1,5 +1,21 @@
 # Code conventions
 
+Use [the glossary](GLOSSARY.md) for domain terminology.
+
+## Names
+
+- Use `source` for read and subscription parameters (including the lite tiers), `signal` for
+  writes and forced invalidation, and `handle` for disposal.
+- Name graph endpoints `source` and `target`, and use dependency and subscriber when describing
+  their relationship. Prefer domain names for internal types (e.g. `Source` rather than `Head`);
+  use representation names such as `Node` and `Link` where they describe the role more accurately.
+- Use runner for effects and subs collectively. The public `Effect` type is the handle of either.
+- Prefer descriptive locals, including in graph mechanisms. Keep supporting locals compact when
+  their roles are clear (e.g. `l` for a link, `i` and `j` for indices). Preserve compact runtime
+  fields, field order and measured implementation shapes.
+- Use `fn` for generic callbacks and role names for specific ones, such as `cleanup` and
+  `schedule`.
+
 ## Types
 
 - Use explicit variance for generic interfaces with a known read/write contract. Keep writable

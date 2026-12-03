@@ -14,10 +14,67 @@ A read-only view of a **Signal**, permitting reads and subscriptions, but not re
 A view of a **Signal** with separate bounds on the values it can hold and the replacement values it accepts.
 
 **Computed**:
-A lazily evaluated, cached reactive outcome derived from dependencies (full only).
+A lazily evaluated, cached reactive **Outcome** derived from **Dependencies** (full only).
+
+**Source**:
+A **Signal** or **Computed** that supplies an observable **Outcome**.
+
+**Target**:
+A **Computed** or **Runner** that can reactively observe a **Source**.
+
+**Dependency**:
+A **Source** in relation to a **Target** that observes it.
+
+**Subscriber**:
+A **Target** in relation to a **Source** it observes.
+
+**Reader**:
+Code that reads a **Source**, whether tracked or untracked.
+
+**Outcome**:
+A stored or returned value, or the thrown payload of a failed evaluation.
+
+**Observation**:
+A recorded **Outcome** of a tracked read or value observed by a **Sub**.
+
+## Execution and lifetime
+
+**Runner**:
+An **Effect** or **Sub**, including their scheduled forms.
+_Avoid_: Effect when referring to both effects and subs.
+
+**Effect**:
+A **Runner** that tracks its reads and disposes its owned resources before each rerun (full only).
+
+**Sub**:
+A **Runner** following one explicitly chosen **Source**. Its callback receives the source's value and does not track reads.
+
+**Invalidation**:
+A change or force that makes retained **Observations** candidates for **Validation** or **Delivery**.
+
+**Validation**:
+Determining whether a **Target**'s retained **Observations** are still satisfied.
+
+**Delivery**:
+Execution of a **Runner** in response to **Invalidation**, distinct from its initial call.
+
+**Owner**:
+An **Effect**, **Sub**, or **Scope** responsible for the lifetimes of **Computeds**, **Runners**, **Scopes**, and deferred **Cleanups** created under it (full only).
+
+**Scope**:
+An **Owner** whose body runs once and that retains its resources until disposal.
+
+**Handle**:
+A public reference identifying a reactive resource or active operation for use with Stage1 APIs.
 
 **Context key**:
-The identity under which an owner can provide a value to itself and its descendants (full only).
+The identity under which an **Owner** can provide a value to itself and its descendants (full only).
+
+**Cleanup**:
+A callback invoked when a resource lifetime ends, including before an **Effect** reruns.
+
+**Teardown**:
+Disposal of an **Owner**'s resources and execution of its **Cleanups**.
 
 ## Transactions
 
