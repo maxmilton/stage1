@@ -30,7 +30,7 @@
 //
 // Reentrancy:
 // - An acquisition during `start` joins the generation being started: a write in `start` at rest
-//   (a scope's body and `within` do not batch) may run, before `start` returns, a reader that
+//   (a scope's body and `within` do not batch) may run, before `start` returns, a subscriber that
 //   acquires this lease. Its release may come during `start` or later, as any other.
 // - `start` throwing while such an acquisition is held is unsupported: that release refers to a
 //   generation that never started. Development builds throw (the error as cause); production ones

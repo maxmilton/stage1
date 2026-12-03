@@ -1,4 +1,4 @@
-// The same windows from lite's public API, as an app writes them today: a sub that keeps the latest
+// The same windows from lite's public API, as an app writes them today: a subscription that keeps the latest
 // value and schedules a call of fn with it.
 import { type Effect, type Scheduler, type Signal, sub } from "stage1/src/lite/signal.ts";
 

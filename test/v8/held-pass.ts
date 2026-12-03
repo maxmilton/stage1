@@ -44,7 +44,7 @@ export const sub = (s: Source, fn: (value: unknown) => void): Source => {
 };
 
 export const dispose = (_handle: Source): void => {
-  // nothing to stop: the probe disposes only subs it never writes again
+  // nothing to stop: the probe disposes only subscriptions it never writes again
 };
 
 export const batch = <T>(fn: () => T): T => {

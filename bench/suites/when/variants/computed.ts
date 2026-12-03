@@ -1,4 +1,4 @@
-// The predicate as a computed, followed by a sub; one scope owns both and is disposed when the
+// The predicate as a computed, followed by a subscription; one scope owns both and is disposed when the
 // computed's value turns true (the handle is that scope).
 import {
   computed,

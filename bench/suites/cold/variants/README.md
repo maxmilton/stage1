@@ -22,6 +22,6 @@ Adapter exports (all required):
 | `meta`             | `{ strategy: string }`: how the graph lives while no consumer is open, in a word                                                                                                                   |
 | `source(value)`    | a writable source holding `value`                                                                                                                                                                  |
 | `write(source, v)` | writes it                                                                                                                                                                                          |
-| `read(node)`       | a tracked read of a source or computed                                                                                                                                                             |
+| `read(node)`       | a tracked read of a source                                                                                                                                                                         |
 | `computed(fn)`     | a computed of `fn`                                                                                                                                                                                 |
 | `subsystem(build)` | `{ open(observe) }`: `open` starts a consumer whose effect calls `observe(leaves)` with the leaves `build()` returned, and returns what closes it. When and how often `build` runs is the strategy |

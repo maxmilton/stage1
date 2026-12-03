@@ -1,5 +1,5 @@
 // What leaseScope promises (src/composables/lease-scope.ts header): the generation's ownership, the provider's
-// bounds, and how it composes with effects, subs and later callbacks. Run in both modes: `bun test`
+// bounds, and how it composes with effects, subscriptions and later callbacks. Run in both modes: `bun test`
 // (dev checks on) and `NODE_ENV=production bun test`.
 
 import { describe, expect, expectTypeOf, test } from "bun:test";
@@ -541,7 +541,7 @@ describe("leaseScope", () => {
       expect(log).toEqual(["start 1"]);
     });
 
-    test("a sub's calls hold their leases until the sub is disposed", () => {
+    test("a subscription's calls hold their leases until the subscription is disposed", () => {
       expect.assertions(2);
       const { acquire, log } = shared();
       const calls = signal(0);

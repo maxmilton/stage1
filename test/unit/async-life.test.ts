@@ -384,7 +384,7 @@ describe("a teardown", () => {
 });
 
 describe("after the disposal", () => {
-  // Accepted tradeoff: a reader outside is told nothing
+  // Accepted tradeoff: a subscriber outside is told nothing
   test("a task disposed in flight stays pending, and a reader outside is not run", async () => {
     expect.assertions(1);
     const { promise, resolve } = Promise.withResolvers<string>();
@@ -489,7 +489,7 @@ describe("after the disposal", () => {
 });
 
 describe("re-entrancy: a reader of", () => {
-  /** A task over `id` whose loads resolve at once, and a reader that answers one of its states. */
+  /** A task over `id` whose loads resolve at once, and a subscriber that answers one of its states. */
   const answering = (
     when: TaskStatus,
     act: (m: { id: ReturnType<typeof signal<number>>; end: () => void; t: Task<string> }) => void,
@@ -556,7 +556,7 @@ describe("re-entrancy: a reader of", () => {
     expect(m.late.at(-1)).toBe("ready:v2");
   });
 
-  // A reader that has not run yet when one before it writes the key
+  // A subscriber that has not run yet when one before it writes the key
   test("trap: not every reader sees every landing: the next pending state may cover it", async () => {
     expect.assertions(1);
     const id = signal(1);
@@ -575,7 +575,7 @@ describe("re-entrancy: a reader of", () => {
     expect(seen).toStrictEqual(["pending:undefined", "pending:v1", "ready:v2"]);
   });
 
-  describe("a sub that must be told of every landing, beside a reader that writes the key", () => {
+  describe("a subscription that must be told of every landing, beside a reader that writes the key", () => {
     const told = async (first: "sub" | "reader"): Promise<string[]> => {
       const id = signal(1);
       const pages: string[] = [];
@@ -1175,7 +1175,7 @@ describe("list rows", () => {
     expect(signals.map((s) => s.aborted)).toStrictEqual([true, false]);
   });
 
-  // It belongs to the list's sub: nothing ends it with its row
+  // It belongs to the list's subscription: nothing ends it with its row
   test.serial.if(DEV)("a task made in create, in a list without drop, warns", () => {
     expect.assertions(1);
     using warn = spyOn(console, "warn").mockImplementation(noop);

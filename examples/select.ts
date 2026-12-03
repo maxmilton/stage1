@@ -28,7 +28,7 @@ export const Picker = (
 ): Scope =>
   scope(() => {
     // The id last shown and its row. Its own copy, not `selected.v`: a batch that writes both
-    // signals may run either sub first, and `lit` must always be the row for `id`
+    // signals may run either subscription first, and `lit` must always be the row for `id`
     let id: number | undefined;
     let lit: HTMLLIElement | undefined;
     // The items the rows show, for the same reason not `items.v`

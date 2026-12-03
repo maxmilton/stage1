@@ -26,8 +26,8 @@
 //   nothing owns a call, and nothing aborts it (development builds warn). Between steps ask
 //   `abort.aborted`. A load that awaits an inner abortable stops for good when the run ends, its
 //   `finally` too: give the inner loads the outer abort signal instead.
-// - In a sub's callback or a list's create, make a scope per call, and dispose the last call's (a
-//   row's in `drop`): what a sub's call makes lives until the sub is disposed. Development builds
+// - In a subscription's callback or a list's create, make a scope per call, and dispose the last call's (a
+//   row's in `drop`): what a subscription's call makes lives until the subscription is disposed. Development builds
 //   warn of a call made straight in one; a scope that is never disposed hides the same mistake.
 // - From an event, inside `within(parent, …)`: calls do not end each other, and each leaves a small
 //   cleanup in `parent`. A newest-wins load from events is examples/latest.ts.
@@ -143,7 +143,7 @@ export const abortable: {
 
 /** Dev builds only: warns where a call would not end, or where its promise would outrun its end. */
 const checkOwner = (ok: unknown): void => {
-  // The core's node and its flags: an effect (2) that keeps its children (4) is a sub
+  // The core's node and its flags: an effect (2) that keeps its children (4) is a subscription
   // oxlint-disable-next-line id-length
   const node = owner() as unknown as { readonly f: number } | undefined;
   if (node === undefined) {

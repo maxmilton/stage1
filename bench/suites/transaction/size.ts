@@ -2,10 +2,10 @@
 // and → swc → brotli 11). A variant's library is the text of its file above the `// ── adapter ──`
 // line, bundled from a virtual file next to the variant; the adapter is never bundled. Entries
 // (CORE = the tier the library imports: src/signal.ts, or src/lite/signal.ts; LIB = the library):
-//   base   export { signal, get, set, batch, <reader> } from CORE (reader: effect, or lite's sub)
+//   base   export { signal, get, set, batch, <runner> } from CORE (runner: `effect`, or lite's `sub`)
 //   lib    base + export { transaction } from LIB
 //   app    a form of three fields: an input stages a field and a total, a check throws on a bad
-//          total, an optional discount runs in a savepoint, and the reader renders the total
+//          total, an optional discount runs in a savepoint, and the runner renders the total
 
 // oxlint-disable node/no-sync -- reads a variant file once
 

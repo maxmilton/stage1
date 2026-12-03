@@ -1,5 +1,5 @@
 // What when promises (src/composables/when.ts: its header and JSDoc): `fn` once, the first time
-// `predicate` holds, run as the caller's code; the observer is gone before `fn` runs. Run in both
+// `predicate` holds, run as the caller's code; the effect is gone before `fn` runs. Run in both
 // modes: `bun test` (development checks on) and `NODE_ENV=production bun test`.
 
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
@@ -434,7 +434,7 @@ describe("when", () => {
       });
     });
 
-    test("under a sub, a pending observer outlives the sub's later calls", () => {
+    test("under a subscription, a pending observer outlives the subscription's later calls", () => {
       expect.assertions(1);
       using _ = own(() => {
         const tick = signal(0);

@@ -35,19 +35,20 @@ Code that reads a **Source**, whether tracked or untracked.
 A stored or returned value, or the thrown payload of a failed evaluation.
 
 **Observation**:
-A recorded **Outcome** of a tracked read or value observed by a **Sub**.
+A recorded **Outcome** of a tracked read or value observed by a **Subscription**.
 
 ## Execution and lifetime
 
 **Runner**:
-An **Effect** or **Sub**, including their scheduled forms.
-_Avoid_: Effect when referring to both effects and subs.
+An **Effect** or **Subscription**, including their scheduled forms.
+_Avoid_: Effect when referring to both effects and subscriptions.
 
 **Effect**:
 A **Runner** that tracks its reads and disposes its owned resources before each rerun (full only).
 
-**Sub**:
-A **Runner** following one explicitly chosen **Source**. Its callback receives the source's value and does not track reads.
+**Subscription**:
+A **Runner** created by `sub()` or `scheduledSub()` that follows one explicitly chosen **Source**. Its callback receives the source's value and does not track reads.
+_Avoid_: Sub as a noun.
 
 **Invalidation**:
 A change or force that makes retained **Observations** candidates for **Validation** or **Delivery**.
@@ -59,7 +60,7 @@ Determining whether a **Target**'s retained **Observations** are still satisfied
 Execution of a **Runner** in response to **Invalidation**, distinct from its initial call.
 
 **Owner**:
-An **Effect**, **Sub**, or **Scope** responsible for the lifetimes of **Computeds**, **Runners**, **Scopes**, and deferred **Cleanups** created under it (full only).
+An **Effect**, **Subscription**, or **Scope** responsible for the lifetimes of **Computeds**, **Runners**, **Scopes**, and deferred **Cleanups** created under it (full only).
 
 **Scope**:
 An **Owner** whose body runs once and that retains its resources until disposal.

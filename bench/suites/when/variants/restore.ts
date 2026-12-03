@@ -1,5 +1,5 @@
 // Option B: Option A, but fn runs in a within of the caller's owner; called where nothing owns, it
-// runs untracked under the disposed observer (no root scope made).
+// runs untracked under the disposed effect (no root scope made).
 import {
   dispose,
   type Effect,

@@ -1,20 +1,20 @@
 // A one-shot condition on one signal for the lite tiers, which track nothing and have no owners
 // (stage1's `when` takes a predicate of any reads). Calls `fn(value)` once, the first time
-// `predicate(value)` holds: at once, with no sub made, if it holds already; else from the sub,
-// which it disposes first. Returns that sub, for `dispose` (undefined if `fn` ran at once).
+// `predicate(value)` holds: at once, with no subscription made, if it holds already; else from the subscription,
+// which it disposes first. Returns that subscription, for `dispose` (undefined if `fn` ran at once).
 //
 //   const pending = whenSource(status, (s) => s === "ready", start);
 //   if (pending !== undefined) dispose(pending); // cancel
 //
-// - `predicate` must be pure: the sub's first call sees the value the check before it saw, so it
+// - `predicate` must be pure: the subscription's first call sees the value the check before it saw, so it
 //   never holds there and `handle` is never read unassigned (an impure one can throw a ReferenceError
-//   from that call, which disposes the sub).
+//   from that call, which disposes the subscription).
 // - Only `source` is followed: another signal `predicate` reads (with `get` or `.v`) does not run
 //   it again when written.
-// - On `stage1/lite` each sub allocates a node that is also its handle. Disposal unlinks it;
-//   later subs get fresh handles.
+// - On `stage1/lite` each subscription allocates a node that is also its handle. Disposal unlinks it;
+//   later subscriptions get fresh handles.
 // - The same code runs on `stage1/ultralite` (import from it): there `source` must have no other
-//   sub, and disposing this one frees the signal's one slot.
+//   subscription, and disposing this one frees the signal's one slot.
 import { dispose, type Effect, type ReadonlySignal, sub } from "stage1/lite";
 
 export const whenSource = <T>(

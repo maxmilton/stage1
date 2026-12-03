@@ -2,7 +2,7 @@
 // patterns", "when", and "Selecting a row"), one describe per example. Loads are settled by hand; `after` waits for the
 // callbacks chained on a load's promise; timers are faked (`clock`). bun test fails the running
 // test on an unhandled rejection (Bun 1.4.4), so every test also checks that it leaves none;
-// whether a reader's throw, or a handler's, is reported as one is observed in a subprocess
+// whether a subscriber's throw, or a handler's, is reported as one is observed in a subprocess
 // (test/fixtures/reader-error.ts, latest-error.ts). Run in both modes: `bun test` and
 // `NODE_ENV=production bun test`.
 
@@ -1575,7 +1575,7 @@ describe("examples/when-lite.ts: whenSource", () => {
     expect(seen).toEqual(["ready"]);
   });
 
-  test("a value that already matches makes no sub: whenSource returns undefined", () => {
+  test("a value that already matches makes no subscription: whenSource returns undefined", () => {
     expect.assertions(1);
     expect(
       whenSource(
@@ -1620,7 +1620,7 @@ describe("examples/when-lite.ts: whenSource", () => {
     expect(calls).toBe(1);
   });
 
-  test("disposing the returned sub first cancels fn", () => {
+  test("disposing the returned subscription first cancels fn", () => {
     expect.assertions(1);
     const status = lite.signal("idle");
     let calls = 0;
@@ -1685,7 +1685,7 @@ describe("examples/when-lite.ts: whenSource", () => {
       () => {},
     );
     lite.set(enabled, true);
-    // The check before the sub, then the sub's first call
+    // The check before the subscription, then the subscription's first call
     expect(checks).toBe(2);
   });
 });
@@ -1782,7 +1782,7 @@ describe("examples/select.ts: Picker", () => {
     expect(p.on()).toEqual(["#2"]);
   });
 
-  // Either sub may run first at the batch's end; each write order, over each kind of change
+  // Either subscription may run first at the batch's end; each write order, over each kind of change
   test.each([
     ["the new id's row is new", picks(1, 2), picks(1, 2, 3), 3],
     ["the new id's row is kept", picks(1, 2, 3), picks(3, 2), 3],
@@ -2707,7 +2707,7 @@ describe("examples/latest.ts: latest", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  test("started from a sub of its key, a load that writes the key is followed", async () => {
+  test("started from a subscription to its key, a load that writes the key is followed", async () => {
     expect.assertions(1);
     const key = signal(1);
     const landed: number[] = [];

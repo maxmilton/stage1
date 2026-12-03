@@ -3,13 +3,13 @@
 // (a case measures in the JIT state the cases before it leave).
 //
 // Names: `now_1000` 1000 conditions made on a signal that already holds (made and called: ns per
-// observer); `later_1000` 1000 made on one signal, then the write that satisfies them all;
+// condition); `later_1000` 1000 made on one signal, then the write that satisfies them all;
 // `cycle` one condition made, satisfied by a write, its handle disposed; `wait10` the same with 10
 // writes that leave it false first; `cancel` one made and disposed, never satisfied; `after1_k64`
 // 64 writes to a signal one satisfied condition read (ns per write); `and3` a three-signal
 // short circuit; `chain2` a condition on a computed of a computed; `scope8` 8 pending conditions
-// whose scope is disposed (ns per observer); `*_owned` a case made inside a scope's body (the
-// columns that restore the caller's owner take their owned path); `mem_*` bytes per observer.
+// whose scope is disposed (ns per condition); `*_owned` a case made inside a scope's body (the
+// columns that restore the caller's owner take their owned path); `mem_*` bytes per condition.
 
 /** A signal or computed of the column's tier, opaque to the cases. */
 export type Sig = object;

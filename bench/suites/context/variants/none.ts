@@ -1,5 +1,5 @@
 // No context: provide registers nothing and inject finds nothing. The floor of the provide and mem
-// groups (a scope, an effect re-run, a sub call without a provider); its lookup cases are n/a.
+// groups (a scope, an effect re-run, a subscription call without a provider); its lookup cases are n/a.
 export const context = (): object => ({});
 
 // oxlint-disable-next-line no-empty-function -- registers nothing

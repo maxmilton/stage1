@@ -335,7 +335,7 @@ describe("superseded reads, own writes", () => {
     ]);
   });
 
-  // The direct run of a write's only reader takes no other run's id first
+  // The direct run of a write's only subscriber takes no other run's id first
   test("a re-run reading its sources in another order stays subscribed to each", () => {
     expect.assertions(1);
     const flip = signal(false);
@@ -827,7 +827,7 @@ describe("disposal during runs", () => {
     expect(order).toEqual(["read 0", "end", "read 1"]);
   });
 
-  test("an effect disposing itself mid-run drops the deps it reads afterwards", () => {
+  test("an effect disposing itself mid-run drops the dependencies it reads afterwards", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -1326,8 +1326,8 @@ describe.skipIf(PROD)("dev checks", () => {
     ).toEqual([]);
   });
 
-  // A sub's call exempts creation under a disposed owner from create's own check
-  test("an effect within made in a sub's call after fn disposed its target throws when fn returns", () => {
+  // A subscription's call exempts creation under a disposed owner from create's own check
+  test("an effect within made in a subscription's call after fn disposed its target throws when fn returns", () => {
     expect.assertions(1);
     const root = scope(() => {});
     const s = signal(0);
@@ -1390,8 +1390,8 @@ interface Raw {
   p: Raw | undefined;
 }
 interface RawLink {
-  D: Raw;
   S: Raw;
+  T: Raw;
   d: RawLink | undefined;
   n: RawLink | undefined;
 }
@@ -1405,7 +1405,7 @@ const subscribers = (node: unknown): RawLink[] => {
   for (let l = raw(node).s as RawLink | undefined; l !== undefined; l = l.n) out.push(l);
   return out;
 };
-/** The links in a reader's dep list. */
+/** The links in a target's dependency list. */
 const depsOf = (node: unknown): RawLink[] => {
   const out: RawLink[] = [];
   for (let l = raw(node).d; l !== undefined; l = l.d) out.push(l);
@@ -1428,7 +1428,7 @@ describe("Implementation: mechanisms", () => {
       set(s, 3);
       expect(subscribers(s)).toHaveLength(1);
       expect(subscribers(t)).toHaveLength(1);
-      expect(depsOf(e).map((l) => l.D)).toEqual([raw(s), raw(t)]);
+      expect(depsOf(e).map((l) => l.S)).toEqual([raw(s), raw(t)]);
     });
 
     test("a computed read many times in one run is linked once", () => {
@@ -1462,7 +1462,7 @@ describe("Implementation: mechanisms", () => {
         get(c);
         get(s);
       });
-      expect(depsOf(e).map((l) => l.D)).toEqual([raw(s), raw(c)]);
+      expect(depsOf(e).map((l) => l.S)).toEqual([raw(s), raw(c)]);
       set(other, 1);
       set(s, 2);
       expect(runs).toBe(3);
@@ -1714,10 +1714,9 @@ describe("Implementation: mechanisms", () => {
     });
   });
 
-  // Changed mechanism (I3): each runner keeps in `o` its climb target, the nearest effect or sub
-  // among its owners, instead of an N flag for "an effect among its owners"
+  // I3: effects, subscriptions and scopes keep their nearest ancestor runner in `o`, skipping scopes.
   describe("climb target (I3)", () => {
-    test("effects, subs and scopes keep the nearest effect or sub above them, through scopes", () => {
+    test("effects, subscriptions and scopes keep the nearest effect or subscription above them, through scopes", () => {
       expect.assertions(8);
       let top: unknown;
       let inScope: unknown;
@@ -1832,7 +1831,7 @@ describe("Implementation: mechanisms", () => {
         if (get(s) === 1) set(s, 2);
         get(s);
       });
-      expect(depsOf(e).map((l) => l.D)).toEqual([raw(s), raw(s)]);
+      expect(depsOf(e).map((l) => l.S)).toEqual([raw(s), raw(s)]);
       expect(depsOf(e).map((l) => (l as RawLink & { v: unknown }).v)).toEqual([1, 2]);
     });
 
@@ -1868,7 +1867,7 @@ describe("Implementation: mechanisms", () => {
       const e = effect(() => {
         get(c);
       });
-      const order = ["D", "S", "v", "d", "p", "n"];
+      const order = ["S", "T", "v", "d", "p", "n"];
       expect(Object.keys(depsOf(c)[0])).toEqual(order);
       expect(Object.keys(depsOf(e)[0])).toEqual(order);
     });
@@ -1927,7 +1926,7 @@ describe("Implementation: mechanisms", () => {
           scope(() => () => {
             order.push("C");
           });
-          // Its `p` was cleared when it left: the second kill touches no list
+          // Its `p` was cleared when it left: the second disposal touches no list
           dispose(b);
           return () => {
             order.push("O");
@@ -1988,7 +1987,7 @@ describe("Implementation: mechanisms", () => {
 // ── Characterization: what the core chose where its header leaves the answer open ──
 
 describe("characterization", () => {
-  // One reader: the write runs the effect alone; two: another effect ran before it in the same
+  // One subscriber: the write runs the effect alone; two: another effect ran before it in the same
   // flush, so a stale owner would adopt what the cleanup made
   test.each([1, 2])(
     "Characterization: what a cleanup creates during its effect's re-run is disposed with that effect (%i readers)",
@@ -2022,9 +2021,9 @@ describe("characterization", () => {
     },
   );
 
-  // A sub's run validates its marked computed source at its end and stays marked, so it is called
+  // A subscription's run validates its marked computed source at its end and stays marked, so it is called
   // again with the value its own write made
-  test("Characterization: a sub on a computed whose fn writes the computed's source is called with each new value", () => {
+  test("Characterization: a subscription on a computed whose fn writes the computed's source is called with each new value", () => {
     expect.assertions(1);
     const s = signal(0);
     const c = computed(() => get(s) * 10);
@@ -2046,10 +2045,10 @@ describe("characterization", () => {
 const SITES = ["changed", "run", "update", "climb"] as const;
 type Site = (typeof SITES)[number];
 const HEADS: Record<Site, RegExp> = {
-  changed: /^const changed = \(n: Node\): boolean => \{\n/mu,
-  run: /^const run = \(e: Node\): void => \{\n/mu,
-  update: /^const update = \(e: Node\): void => \{\n/mu,
-  climb: /^const climb = \(e: Node\): Node => \{\n/mu,
+  changed: /^const changed = \(target: Node\): boolean => \{\n/mu,
+  run: /^const run = \(runner: Node\): void => \{\n/mu,
+  update: /^const update = \(runner: Node\): void => \{\n/mu,
+  climb: /^const climb = \(runner: Node\): Node => \{\n/mu,
 };
 const faultSource = await Bun.file(`${import.meta.dir}/../../src/signal.ts`).text();
 /** Sites whose head is in src/signal.ts exactly once (a renamed function shows up here). */
@@ -2099,11 +2098,11 @@ const faulty = await ((): Promise<Faulty> => {
 
 // LIMIT-04: change only the identifier mask, not tracking or delivery. This reproduces identifier
 // reuse cheaply; it is not a billion-run endurance test. A changed fixture fails before test.failing.
-const stampMask = /^ {2}MASK = 0x3fffffff,$/gmu;
+const stampMask = /^ {2}Mask = 0x3fffffff,$/gmu;
 if (faultSource.match(stampMask)?.length !== 1) {
   throw new Error("LIMIT-04 fixture must replace exactly one run-id mask");
 }
-const reduced = await loadCopy<typeof Core>(faultSource.replace(stampMask, "  MASK = 0xf,"));
+const reduced = await loadCopy<typeof Core>(faultSource.replace(stampMask, "  Mask = 0xf,"));
 describe("reduced run-id mask", () => {
   let seen: number[];
   beforeEach(() => {
@@ -2117,7 +2116,7 @@ describe("reduced run-id mask", () => {
     seen = [];
     const handle = reduced.effect(() => {
       seen.push(reduced.get(s));
-    }); // reuses the old reader's stamp
+    }); // reuses the old subscriber's stamp
     try {
       reduced.set(s, 1);
     } finally {
@@ -2140,8 +2139,8 @@ const PERSISTENT = 200_000;
 /**
  * A graph on `s`, built in a root scope: owners make their child, then read `s`, so a child pops
  * first and climbs to its marked owner, `levels` deep, under `roots` roots; `top` "sub" puts each
- * chain under a sub on `s`. `runners`: how many runners one write to `s` marks; `live`: each live
- * runner's last value of `s` (an effect's cleanup removes it).
+ * chain under a subscription on `s`. `runners`: how many runners one write to `s` marks; `live`:
+ * each live runner's last value of `s` (an effect's cleanup removes it).
  */
 const nested = (
   roots: number,

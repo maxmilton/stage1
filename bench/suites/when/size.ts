@@ -2,7 +2,7 @@
 // library is the text of its file above the `// ── adapter ──` line, bundled from a virtual file
 // next to the variant; the adapter is never bundled. Entries, N bindings each a signal shown in a
 // node and set by its click handler (TIER = the variant's tier, src/signal.ts or src/lite/signal.ts):
-//   base   1 binding shown by an effect (lite: a sub): no condition, the app the others add to
+//   base   1 binding shown by an effect (lite: a subscription): no condition, the app the others add to
 //   one    1 binding with a one-shot condition only (no effect): what the condition pulls in
 //   app1   base plus the binding's condition, in the variant's form
 //   app8   8 such bindings

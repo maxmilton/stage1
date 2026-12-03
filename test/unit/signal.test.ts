@@ -2,7 +2,7 @@
 // Characterization and Known limitation tests retain current behavior without making promises;
 // Quality groups check bounded scale/retention, and Diagnostics groups cover invalid usage.
 // The signal core's regressions: ordering, ownership, teardown order, keep-alive computeds,
-// consistency, batches, writes in effects, errors, disposal, subs, scope bodies, owner and within,
+// consistency, batches, writes in effects, errors, disposal, subscriptions, scope bodies, owner and within,
 // depth, memory and dev checks. Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the dev checks group skips; the cleanup-error tests expect each
 // mode's own outcome).
@@ -121,7 +121,7 @@ const thrownBy = (fn: () => void): unknown => {
 
 /** Sibling order is unspecified: tests whose outcome hinges on queue order run both write orders. */
 const ORDERS = [
-  ["the sub's signal written first", true],
+  ["the subscription's signal written first", true],
   ["the child's signal written first", false],
 ] as const;
 
@@ -151,7 +151,7 @@ describe("ordering", () => {
     expect(seen).toEqual(["effect", "computed"]);
   });
 
-  test("a userland sub gets the value now and after each change, never for an equal write", () => {
+  test("a userland subscription gets the value now and after each change, never for an equal write", () => {
     expect.assertions(1);
     const source = signal(1);
     const seen: number[] = [];
@@ -346,7 +346,7 @@ describe("ordering", () => {
 });
 
 describe("ownership", () => {
-  test("an effect created in a userland sub's untracked callback is disposed with the sub", () => {
+  test("an effect created in a userland subscription's untracked callback is disposed with the subscription", () => {
     expect.assertions(1);
     const source = signal(0);
     const other = signal(0);
@@ -1315,7 +1315,7 @@ describe("consistency", () => {
     expect(runs).toBe(1);
   });
 
-  test("a userland sub on a computed is called only when the computed's value changes", () => {
+  test("a userland subscription on a computed is called only when the computed's value changes", () => {
     expect.assertions(1);
     const source = signal(1);
     const parity = computed(() => get<number>(source) % 2);
@@ -1330,7 +1330,7 @@ describe("consistency", () => {
     expect(seen).toEqual([1, 0]);
   });
 
-  test("a userland sub reading a computed of its signal sees the computed's new value", () => {
+  test("a userland subscription reading a computed of its signal sees the computed's new value", () => {
     expect.assertions(1);
     const source = signal(1);
     const double = computed(() => get<number>(source) * 2);
@@ -1347,7 +1347,7 @@ describe("consistency", () => {
     expect(seen).toEqual([2, 4]);
   });
 
-  test("a userland sub's callback subscribes nothing", () => {
+  test("a userland subscription's callback subscribes nothing", () => {
     expect.assertions(1);
     const source = signal(1);
     const other = signal(1);
@@ -1633,7 +1633,7 @@ describe("batch", () => {
     expect(seen).toEqual([0, 2, 3]);
   });
 
-  test("a userland sub made in a batch after a write learns when the batch restores the value", () => {
+  test("a userland subscription made in a batch after a write learns when the batch restores the value", () => {
     expect.assertions(1);
     const source = signal(0);
     const seen: number[] = [];
@@ -1649,7 +1649,7 @@ describe("batch", () => {
     expect(seen).toEqual([1, 0]);
   });
 
-  test("a userland sub made in a batch on a signal others watch learns when the batch restores it", () => {
+  test("a userland subscription made in a batch on a signal others watch learns when the batch restores it", () => {
     expect.assertions(1);
     const source = signal(0);
     const watcher = userSub(source, () => {});
@@ -1697,7 +1697,7 @@ describe("writes in effects", () => {
     expect(source.v).toBeGreaterThanOrEqual(1);
   });
 
-  test("a userland sub writing its own signal leaves every other sub seeing each value once, in order", () => {
+  test("a userland subscription writing its own signal leaves every other subscription seeing each value once, in order", () => {
     expect.assertions(1);
     const source = signal(0);
     const firstSeen: number[] = [];
@@ -1897,7 +1897,7 @@ describe("writes in effects", () => {
     ]);
   });
 
-  test("a run reading a source after a child effect, a child sub and a computed read it is subscribed to it", () => {
+  test("a run reading a source after a child effect, a child subscription and a computed read it is subscribed to it", () => {
     expect.assertions(1);
     const b = signal(0);
     const c = computed(() => {
@@ -1945,7 +1945,7 @@ describe("writes in effects", () => {
 // 1 + 10 × `extra`, 0 until a test writes it); an effect keeps `top` observed.
 // `swap` clears `gate`, then sets `flip`: the two computeds swap which reads the other, never
 // forming a cycle. Bringing `bottom` up to date before that effect re-runs re-evaluates `middle`,
-// which drops `bottom`, its only reader so far: `bottom` loses its last reader during its own
+// which drops `bottom`, its only subscriber so far: `bottom` loses its last subscriber during its own
 // evaluation. Then clearing and setting `flip` makes `bottom` 5, then 1 again.
 const trio = (viaLink = false, root = signal(0)) => {
   const tick = bound();
@@ -2169,7 +2169,7 @@ describe("computeds that swap which reads the other", () => {
     ]);
   });
 
-  test("a read by a userland sub's callback after its swap is current, and so are later reads", () => {
+  test("a read by a userland subscription's callback after its swap is current, and so are later reads", () => {
     expect.assertions(1);
     const { flip, bottom, topSeen, tick, keep, swap, stop: end } = trio();
     const go = signal(0);
@@ -2382,7 +2382,7 @@ describe("errors", () => {
     dispose(bad);
   });
 
-  test("a userland sub whose first call throws is not subscribed", () => {
+  test("a userland subscription whose first call throws is not subscribed", () => {
     expect.assertions(2);
     const source = signal(0);
     let calls = 0;
@@ -2453,7 +2453,7 @@ describe("errors", () => {
     expect(runs).toBe(2);
   });
 
-  test("a write rethrows a userland sub's error after the other subs ran", () => {
+  test("a write rethrows a userland subscription's error after the other subscriptions ran", () => {
     expect.assertions(2);
     const source = signal(0);
     const seen: number[] = [];
@@ -2654,7 +2654,7 @@ describe("errors", () => {
     expect(runs).toBe(2);
   });
 
-  // Regressions: links recorded a returned value and a thrown one alike, so a reader missed the
+  // Regressions: links recorded a returned value and a thrown one alike, so a subscriber missed the
   // change from one to the other when both were the same value.
   const thrown = new Error("E");
   /** A computed whose getter throws `value` while `source` is odd and returns it while it is even. */
@@ -2720,7 +2720,7 @@ describe("errors", () => {
       expect(get(over)).toBe("returned");
     });
 
-    test("a sub of it: the write that makes it throw gets the error, and the next one calls it", () => {
+    test("a subscription to it: the write that makes it throw gets the error, and the next one calls it", () => {
       expect.assertions(4);
       const source = signal(0);
       const seen: unknown[] = [];
@@ -3038,7 +3038,7 @@ describe("disposal", () => {
     dispose(observer);
   });
 
-  test("of two userland subs that dispose each other when notified, only the first called runs", () => {
+  test("of two userland subscriptions that dispose each other when notified, only the first called runs", () => {
     expect.assertions(1);
     const source = signal(0);
     const seen: string[] = [];
@@ -3285,7 +3285,7 @@ describe("disposal", () => {
   );
 });
 
-describe("sub", () => {
+describe("sub()", () => {
   test("calls fn at once with the signal's value", () => {
     expect.assertions(1);
     const seen: number[] = [];
@@ -3309,7 +3309,7 @@ describe("sub", () => {
     expect(seen).toEqual([1, 2, 3]);
   });
 
-  test("fn's reads subscribe neither the sub nor the effect that made it", () => {
+  test("fn's reads subscribe neither the subscription nor the effect that made it", () => {
     expect.assertions(1);
     const t = signal(0);
     let runs = 0;
@@ -3325,7 +3325,7 @@ describe("sub", () => {
     expect([runs, calls]).toEqual([1, 1]);
   });
 
-  test("a sub made in an effect's run does not subscribe that effect to its signal", () => {
+  test("a subscription made in an effect's run does not subscribe that effect to its signal", () => {
     expect.assertions(1);
     const s = signal(0);
     let runs = 0;
@@ -3356,7 +3356,7 @@ describe("sub", () => {
     expect(runs.toSorted()).toEqual(["0:1", "1:1"]);
   });
 
-  test("what fn creates is disposed only with the sub, newest first", () => {
+  test("what fn creates is disposed only with the subscription, newest first", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -3390,7 +3390,7 @@ describe("sub", () => {
     expect(log).toEqual(["effect 2", "defer 2", "effect 1", "defer 1", "effect 0", "defer 0"]);
   });
 
-  test("a disposed sub calls nothing more and its children's effects stop", () => {
+  test("a disposed subscription calls nothing more and its children's effects stop", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -3409,7 +3409,7 @@ describe("sub", () => {
     expect([calls, runs]).toEqual([1, 1]);
   });
 
-  test("disposing a sub twice leaves a later sub on its signal following it", () => {
+  test("disposing a subscription twice leaves a later subscription on its signal following it", () => {
     expect.assertions(1);
     const s = signal(0);
     const first = sub(s, () => {});
@@ -3423,7 +3423,7 @@ describe("sub", () => {
     expect(seen).toEqual([0, 1]);
   });
 
-  test("a sub disposed in a batch after its signal's write is not called", () => {
+  test("a subscription disposed in a batch after its signal's write is not called", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: number[] = [];
@@ -3467,7 +3467,7 @@ describe("sub", () => {
     expect(calls).toBe(1);
   });
 
-  test("a sub made in a batch is called at once, and at the batch end if the value moved since", () => {
+  test("a subscription made in a batch is called at once, and at the batch end if the value moved since", () => {
     expect.assertions(1);
     const s = signal("a");
     const seen: string[] = [];
@@ -3481,7 +3481,7 @@ describe("sub", () => {
     expect(seen).toEqual(["b", "a"]);
   });
 
-  test("a sub made in nested batches is called at once, then once at the outer end", () => {
+  test("a subscription made in nested batches is called at once, then once at the outer end", () => {
     expect.assertions(2);
     const s = signal(0);
     const seen: number[] = [];
@@ -3498,7 +3498,7 @@ describe("sub", () => {
     expect(seen).toEqual([0, 2]);
   });
 
-  test("a sub made in an effect's run is disposed, with what fn made, when the effect re-runs", () => {
+  test("a subscription made in an effect's run is disposed, with what fn made, when the effect re-runs", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -3545,7 +3545,7 @@ describe("sub", () => {
     expect(runs).toBe(2);
   });
 
-  test("a top-level sub() leaves no owner: an effect made after it outlives the sub", () => {
+  test("a top-level sub() leaves no owner: an effect made after it outlives the subscription", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: number[] = [];
@@ -3558,7 +3558,7 @@ describe("sub", () => {
     expect(log).toEqual([0, 1]);
   });
 
-  test("untracked inside fn keeps the sub as the owner", () => {
+  test("untracked inside fn keeps the subscription as the owner", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -3591,7 +3591,7 @@ describe("sub", () => {
   });
 
   // The source may be a computed, read as get reads it (src/signal.ts: unspecified)
-  test("Characterization: a sub on a computed gets each new value, and the computed's error reaches the writer", () => {
+  test("Characterization: a subscription on a computed gets each new value, and the computed's error reaches the writer", () => {
     expect.assertions(1);
     const s = signal(1);
     const c = computed(() => {
@@ -3610,7 +3610,7 @@ describe("sub", () => {
   });
 });
 
-describe("sub re-delivery and own writes", () => {
+describe("subscription re-delivery and own writes", () => {
   test("a write to the signal in fn calls fn again after it returns, with the latest value", () => {
     expect.assertions(1);
     const s = signal(0);
@@ -3673,7 +3673,7 @@ describe("sub re-delivery and own writes", () => {
     expect([seen, s.v]).toEqual([["in 0", "in 1", "out 1", "in 3"], 3]);
   });
 
-  test("an effect made in fn whose first run writes the sub's signal is delivered after fn", () => {
+  test("an effect made in fn whose first run writes the subscription's signal is delivered after fn", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: number[] = [];
@@ -3707,7 +3707,7 @@ describe("sub re-delivery and own writes", () => {
     expect(seen).toEqual([0, 1, 9]);
   });
 
-  test("an effect does not re-run for the first-call write of a sub it made", () => {
+  test("an effect does not re-run for the first-call write of a subscription it made", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -3722,7 +3722,7 @@ describe("sub re-delivery and own writes", () => {
     expect([runs, s.v]).toEqual([1, 1]);
   });
 
-  test("an effect re-runs for a later call's write of a sub it made, and that terminates", () => {
+  test("an effect re-runs for a later call's write of a subscription it made, and that terminates", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -3754,7 +3754,7 @@ describe("sub re-delivery and own writes", () => {
     expect([runs, x.v]).toEqual([1, 1]);
   });
 
-  test("a sub made in a re-run whose first call writes its signal is called again in that flush, and the re-run still tracks", () => {
+  test("a subscription made in a re-run whose first call writes its signal is called again in that flush, and the re-run still tracks", () => {
     expect.assertions(3);
     const s = signal(0);
     const x = signal(0);
@@ -3776,14 +3776,14 @@ describe("sub re-delivery and own writes", () => {
     expect(calls).toEqual([0, 1]);
     set(x, 1);
     expect(parentRuns).toBe(3);
-    // The third run disposed the sub, a child of the second
+    // The third run disposed the subscription, a child of the second
     set(t, 2);
     expect(calls).toEqual([0, 1]);
   });
 });
 
-describe("sub parent-first", () => {
-  test("an effect fn made re-runs after the sub when one write reaches both", () => {
+describe("subscription parent-first", () => {
+  test("an effect fn made re-runs after the subscription when one write reaches both", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -3886,7 +3886,7 @@ describe("sub parent-first", () => {
   );
 
   test.each([true, false])(
-    "a sub's call that writes its owner's source: the sub's child does not run (child's source first: %p)",
+    "a subscription's call that writes its owner's source: the subscription's child does not run (child's source first: %p)",
     (childFirst) => {
       expect.assertions(1);
       const a = signal(0);
@@ -3914,7 +3914,7 @@ describe("sub parent-first", () => {
   );
 
   test.each([true, false])(
-    "two subs deep: the inner sub's write to the outer's source runs the outer first (inner's source first: %p)",
+    "two subscriptions deep: the inner subscription's write to the outer's source runs the outer first (inner's source first: %p)",
     (innerFirst) => {
       expect.assertions(1);
       const a = signal(0);
@@ -3937,13 +3937,13 @@ describe("sub parent-first", () => {
         set(s, 1);
         if (!innerFirst) set(t, 1);
       });
-      // The outer sub keeps its children: the leaf follows t after the outer got 1
+      // The outer subscription keeps its children: the leaf follows t after the outer got 1
       expect(log).toEqual(["outer 1", "leaf 0 1"]);
     },
   );
 
   test.each(["sub", "effect"] as const)(
-    "an inner sub's call that writes its outer %s's source while its child is queued: the outer runs before the child",
+    "an inner subscription's call that writes its outer %s's source while its child is queued: the outer runs before the child",
     (outerKind) => {
       expect.assertions(1);
       const s1 = signal(0);
@@ -3980,7 +3980,7 @@ describe("sub parent-first", () => {
     },
   );
 
-  test("effect > sub > scope > effect: one batch reaching all three runs only the new leaf", () => {
+  test("effect > subscription > scope > effect: one batch reaching all three runs only the new leaf", () => {
     expect.assertions(1);
     const a = signal(0);
     const b = signal(0);
@@ -4006,7 +4006,7 @@ describe("sub parent-first", () => {
   });
 
   test.each(ORDERS)(
-    "a grandchild effect does not run in a batch where its parent sub's call makes the outer sub dispose it (%s)",
+    "a grandchild effect does not run in a batch where its parent subscription's call makes the outer subscription dispose it (%s)",
     (_label, subFirst) => {
       expect.assertions(1);
       const a = signal(0);
@@ -4040,7 +4040,7 @@ describe("sub parent-first", () => {
   );
 
   test.each(ORDERS)(
-    "a grandchild effect does not run in a batch whose change makes the outer sub dispose it (%s)",
+    "a grandchild effect does not run in a batch whose change makes the outer subscription dispose it (%s)",
     (_label, subFirst) => {
       expect.assertions(1);
       const a = signal(0);
@@ -4068,7 +4068,7 @@ describe("sub parent-first", () => {
     },
   );
 
-  test("nothing under a scope an outer sub's call disposes runs in that batch, through nested subs", () => {
+  test("nothing under a scope an outer subscription's call disposes runs in that batch, through nested subscriptions", () => {
     expect.assertions(1);
     const outer = signal(0);
     const inner = signal(0);
@@ -4095,7 +4095,7 @@ describe("sub parent-first", () => {
     expect(log).toEqual(["inner 1:1", "effect 1:1:1"]);
   });
 
-  test("a child sub on its owner's signal, writing it, is not called again before the owner", () => {
+  test("a child subscription on its owner's signal, writing it, is not called again before the owner", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -4115,7 +4115,7 @@ describe("sub parent-first", () => {
     expect(log).toEqual(["owner 1", "child 1", "owner 2"]);
   });
 
-  test("a sub's write to its own source that changes its owner effect's computed: the owner re-runs before fn is called again", () => {
+  test("a subscription's write to its own source that changes its owner effect's computed: the owner re-runs before fn is called again", () => {
     expect.assertions(1);
     const s = signal(0);
     const big = computed(() => get(s) > 5);
@@ -4151,11 +4151,11 @@ describe("sub parent-first", () => {
     batch(() => {
       set(s, 1);
     });
-    // The owner's re-run disposes the sub; the new sub's first call gets 2
+    // The owner's re-run disposes the subscription; the new subscription's first call gets 2
     expect(log).toEqual(["sub 1", "owner 1", "sub 2"]);
   });
 
-  test("a call at depth 2 that writes its grandparent sub's signal and its own: the grandparent is called first", () => {
+  test("a call at depth 2 that writes its grandparent subscription's signal and its own: the grandparent is called first", () => {
     expect.assertions(1);
     const a = signal(0);
     const b = signal(0);
@@ -4183,7 +4183,7 @@ describe("sub parent-first", () => {
   });
 
   test.each(ORDERS)(
-    "an effect's change that disposes a sub it made stops the old sub's call (%s)",
+    "an effect's change that disposes a subscription it made stops the old subscription's call (%s)",
     (_label, subFirst) => {
       expect.assertions(1);
       const s = signal(0);
@@ -4207,7 +4207,7 @@ describe("sub parent-first", () => {
 
   // Not a timing test: a delivery loop that linked its source once per call would be quadratic
   test.each(ORDERS)(
-    "a child's climb settles a sub that writes its signal 100k times before the child runs (%s)",
+    "a child's climb settles a subscription that writes its signal 100k times before the child runs (%s)",
     (_label, subFirst) => {
       expect.assertions(1);
       const s = signal(0);
@@ -4231,7 +4231,7 @@ describe("sub parent-first", () => {
     },
   );
 
-  test("an effect under a scope under a sub climbs to the sub, which runs first", () => {
+  test("an effect under a scope under a subscription climbs to the subscription, which runs first", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -4256,7 +4256,7 @@ describe("sub parent-first", () => {
     expect(log).toEqual(["sub 1", "child 1"]);
   });
 
-  test("an effect that owns a sub owning an effect: the owner's re-run disposes both before they run", () => {
+  test("an effect that owns a subscription owning an effect: the owner's re-run disposes both before they run", () => {
     expect.assertions(1);
     const a = signal(0);
     const s = signal(0);
@@ -4295,7 +4295,7 @@ describe("sub parent-first", () => {
     ["b's call disposes c's sub", "b", ["a1", "b1"]],
     ["c's call disposes the leaf", "c", ["a1", "b1", "c1"]],
   ] as const)(
-    "three nested subs over an effect, %s: a batch writing all four signals runs owners first, in every write order",
+    "three nested subscriptions over an effect, %s: a batch writing all four signals runs owners first, in every write order",
     (_label, kill, expected) => {
       const orders = permutations(LEVELS);
       expect.assertions(1);
@@ -4339,7 +4339,7 @@ describe("sub parent-first", () => {
   );
 });
 
-describe("sub errors", () => {
+describe("subscription errors", () => {
   test("a first call that throws disposes what it made, sub() rethrows, and later writes call nothing", () => {
     expect.assertions(1);
     const s = signal(0);
@@ -4376,7 +4376,7 @@ describe("sub errors", () => {
     expect(log).toEqual(["defer", "child cleanup"]);
   });
 
-  test("a first call that writes the sub's signal and then throws: disposed, rethrown, never called again", () => {
+  test("a first call that writes the subscription's signal and then throws: disposed, rethrown, never called again", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: number[] = [];
@@ -4391,7 +4391,7 @@ describe("sub errors", () => {
     expect([seen, (thrown as Error).message]).toEqual([[0], "first"]);
   });
 
-  test("a later call that throws reaches the writer, and the sub keeps following", () => {
+  test("a later call that throws reaches the writer, and the subscription keeps following", () => {
     expect.assertions(1);
     const s = signal(0);
     const error = new Error("second call");
@@ -4426,7 +4426,7 @@ describe("sub errors", () => {
     expect(log.toSorted()).toEqual(["0:1", "1:1"]);
   });
 
-  test("three subs on one signal, the middle one throwing on 1: the next write calls all three", () => {
+  test("three subscriptions on one signal, the middle one throwing on 1: the next write calls all three", () => {
     expect.assertions(2);
     const s = signal(0);
     const seen: string[] = [];
@@ -4447,7 +4447,7 @@ describe("sub errors", () => {
     expect(seen.toSorted()).toEqual(["a0", "a1", "a2", "b0", "b1", "b2", "c0", "c1", "c2"]);
   });
 
-  test("fn reading a throwing computed: the throw reaches the writer and the sub keeps following", () => {
+  test("fn reading a throwing computed: the throw reaches the writer and the subscription keeps following", () => {
     expect.assertions(1);
     const s = signal(0);
     const c = computed(() => {
@@ -4466,8 +4466,9 @@ describe("sub errors", () => {
   });
 
   /**
-   * A sub on `s` that made (directly, or through `via`) an effect on `t` and throws on 1; a batch
-   * writes both. A second reader of `t` keeps a later write from running the child alone.
+   * A subscription on `s` that made (directly, or through `via`) an effect on `t` and throws on 1;
+   * a batch writes both. A second subscriber to `t` keeps a later write from running the child
+   * alone.
    */
   const throwingOwner = (
     subFirst: boolean,
@@ -4523,7 +4524,7 @@ describe("sub errors", () => {
     },
   );
 
-  test("a sub's child queued before the sub's throwing call still runs in that flush and follows later writes", () => {
+  test("a subscription's child queued before the subscription's throwing call still runs in that flush and follows later writes", () => {
     expect.assertions(1);
     const a = signal(0);
     const s = signal(0);
@@ -4573,7 +4574,7 @@ describe("sub errors", () => {
   });
 
   test.each([true, false])(
-    "10k effects a throwing sub made all run once in the batch that makes it throw, and on the next write (children's source first: %p)",
+    "10k effects a throwing subscription made all run once in the batch that makes it throw, and on the next write (children's source first: %p)",
     (childFirst) => {
       expect.assertions(1);
       const s = signal(0);
@@ -4601,7 +4602,7 @@ describe("sub errors", () => {
     },
   );
 
-  test("a lone sub that a write calls, throwing after queuing work: the work runs and the writer gets the error", () => {
+  test("a lone subscription that a write calls, throwing after queuing work: the work runs and the writer gets the error", () => {
     expect.assertions(1);
     const s = signal(0);
     const x = signal(0);
@@ -4625,7 +4626,7 @@ describe("sub errors", () => {
     expect([log.toSorted(), (thrown as Error).message]).toEqual([["x 1", "y 1"], "sub"]);
   });
 
-  test("after a lone sub's call throws, an effect made at top level is not the sub's", () => {
+  test("after a lone subscription's call throws, an effect made at top level is not the subscription's", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -4719,8 +4720,8 @@ describe("sub errors", () => {
   });
 });
 
-describe("sub disposal and re-entrancy", () => {
-  test("a sub that disposes itself in fn, after writing its signal, is not called again", () => {
+describe("subscription disposal and re-entrancy", () => {
+  test("a subscription that disposes itself in fn, after writing its signal, is not called again", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: number[] = [];
@@ -4736,7 +4737,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(seen).toEqual([0, 1]);
   });
 
-  test("a sub whose fn disposes it stops, and what it made is disposed once", () => {
+  test("a subscription whose fn disposes it stops, and what it made is disposed once", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -4755,7 +4756,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["call 0", "call 1", "cleanup"]);
   });
 
-  test("a sub disposing itself after creating children tears them down newest first, across calls", () => {
+  test("a subscription disposing itself after creating children tears them down newest first, across calls", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -4774,7 +4775,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["defer 2", "effect 2", "defer 1", "effect 1", "defer 0", "effect 0"]);
   });
 
-  test("a sub disposed by its child's first run is called no more; the child is torn down once", () => {
+  test("a subscription disposed by its child's first run is called no more; the child is torn down once", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -4797,7 +4798,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["sub 0", "sub 1", "child 0", "child cleanup"]);
   });
 
-  test("a sub whose fn disposes its owner effect: no further calls, each cleanup once", () => {
+  test("a subscription whose fn disposes its owner effect: no further calls, each cleanup once", () => {
     expect.assertions(1);
     const a = signal(0);
     const s = signal(0);
@@ -4824,7 +4825,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["sub 0", "sub 1", "defer 1", "defer 0", "effect cleanup"]);
   });
 
-  test("a sub whose later call disposes its owner stops, with its children and the owner's cleanup", () => {
+  test("a subscription whose later call disposes its owner stops, with its children and the owner's cleanup", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -4847,7 +4848,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["call 0", "call 1", "child", "owner"]);
   });
 
-  test("[FREEDOM-01, LIFE-01] of two subs that dispose each other when called, only the first called runs", () => {
+  test("[FREEDOM-01, LIFE-01] of two subscriptions that dispose each other when called, only the first called runs", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: string[] = [];
@@ -4866,7 +4867,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(seen.length).toBe(3);
   });
 
-  test("a child cleanup that disposes the sub during the sub's disposal finishes the teardown, each cleanup once", () => {
+  test("a child cleanup that disposes the subscription during the subscription's disposal finishes the teardown, each cleanup once", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -4887,7 +4888,7 @@ describe("sub disposal and re-entrancy", () => {
     expect(log).toEqual(["defer 1", "disposer 1", "older 1", "defer 0", "disposer 0", "older 0"]);
   });
 
-  test("a row cleanup that disposes the sub during fn's disposal of the row: no further calls", () => {
+  test("a row cleanup that disposes the subscription during fn's disposal of the row: no further calls", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -4913,7 +4914,7 @@ describe("sub disposal and re-entrancy", () => {
   // A list's reconcile cannot stop when a row's effect disposes its wiring: the rest of the call
   // goes on, and the ends of the runs in progress dispose what it made (dev throws nothing)
   test.each(["in a scope fn made", "in an effect's first run fn made", "directly in fn"] as const)(
-    "a sub disposed by a first run, then a creation %s: nothing throws, and nothing it made runs after",
+    "a subscription disposed by a first run, then a creation %s: nothing throws, and nothing it made runs after",
     (site) => {
       expect.assertions(2);
       const s = signal(0);
@@ -5525,7 +5526,7 @@ describe("scope bodies (not batched)", () => {
     expect(runs).toBe(1);
   });
 
-  test("a sub made in a body follows the body's later write at once and dies with the scope", () => {
+  test("a subscription made in a body follows the body's later write at once and dies with the scope", () => {
     expect.assertions(2);
     const s = signal(0);
     const seen: string[] = [];
@@ -5542,7 +5543,7 @@ describe("scope bodies (not batched)", () => {
     expect(seen).toHaveLength(3);
   });
 
-  test("a sub made in the body after a flushing write belongs to the scope", () => {
+  test("a subscription made in the body after a flushing write belongs to the scope", () => {
     expect.assertions(1);
     const s = signal(0);
     const t = signal(0);
@@ -5764,7 +5765,7 @@ describe("owner and within", () => {
     expect(seen.map((node) => node === handle)).toEqual([true, true]);
   });
 
-  test("owner in a sub's first and later calls is the sub", () => {
+  test("owner in a subscription's first and later calls is the subscription", () => {
     expect.assertions(1);
     const s = signal(0);
     const seen: (Effect | Scope | undefined)[] = [];
@@ -6036,7 +6037,7 @@ describe("owner and within", () => {
     expect(log).toEqual(["made"]);
   });
 
-  test("what within makes under a sub outlives the sub's later calls", () => {
+  test("what within makes under a subscription outlives the subscription's later calls", () => {
     expect.assertions(1);
     const s = signal(0);
     const log: string[] = [];
@@ -6214,9 +6215,9 @@ describe("a throwing owner strands no child", () => {
     ["an app's RangeError", RangeError],
   ] as const)("throwing %s", (_kind, Thrown) => {
     /**
-     * A sub G on `s` makes, on its first call, `middle` (a sub or an effect on `s`), which makes a
-     * child effect on `t`; one batch writes `s` and `t`, so G, the middle and the child are marked,
-     * and the child waits for both. `thrower` throws a `Thrown` on 1.
+     * A subscription G on `s` makes, on its first call, `middle` (a subscription or an effect on
+     * `s`), which makes a child effect on `t`; one batch writes `s` and `t`, so G, the middle and
+     * the child are marked, and the child waits for both. `thrower` throws a `Thrown` on 1.
      */
     const build = (
       middle: "sub" | "effect",
@@ -6226,7 +6227,7 @@ describe("a throwing owner strands no child", () => {
       const s = signal(0);
       const t = signal(0);
       const log: string[] = [];
-      // A second reader of `t`: a later write to `t` does not run the child alone
+      // A second subscriber to `t`: a later write to `t` does not run the child alone
       effect(() => {
         get(t);
       });
@@ -6334,7 +6335,7 @@ describe("Quality: errors at scale", () => {
     ]);
   });
 
-  test("100k subs that throw in one flush are all called, twice", () => {
+  test("100k subscriptions that throw in one flush are all called, twice", () => {
     expect.assertions(1);
     const s = signal(0);
     const error = new Error("thrower");
@@ -6573,7 +6574,7 @@ describe("Quality: memory", () => {
 
 /**
  * The two ways to write a changed array: `trigger` after an in-place push, and the oracle, a `set`
- * of a copy (a value no reader has seen). Tests run per write against one expected outcome.
+ * of a copy (a value no subscriber has seen). Tests run per write against one expected outcome.
  */
 const WRITES: [name: string, write: (s: Signal<number[]>, x: number) => void][] = [
   [
@@ -6689,7 +6690,7 @@ describe("trigger", () => {
       expect(seen[1]).toBe(value);
     });
 
-    test("a sub is called again with the same reference", () => {
+    test("a subscription is called again with the same reference", () => {
       expect.assertions(2);
       const value = [1];
       const source = signal(value);
@@ -6793,7 +6794,7 @@ describe("trigger", () => {
     });
   });
 
-  // Documented: a trigger reaches direct readers only (a set of a copy goes through)
+  // Documented: a trigger reaches direct subscribers only (a set of a copy goes through)
   describe("shallow: a computed that returns the same reference stops it", () => {
     test("a pass-through computed evaluates again, but its effect does not run", () => {
       expect.assertions(2);
@@ -6813,7 +6814,7 @@ describe("trigger", () => {
       expect(runs).toBe(1);
     });
 
-    test("a sub on a pass-through computed is not called", () => {
+    test("a subscription on a pass-through computed is not called", () => {
       expect.assertions(1);
       const source = signal([1]);
       let calls = 0;
@@ -6964,7 +6965,7 @@ describe("trigger", () => {
     });
 
     test.each(WRITES)(
-      "an effect that writes its own dep on its first run does not run again for it (%s)",
+      "an effect that writes its own dependency on its first run does not run again for it (%s)",
       (_name, write) => {
         expect.assertions(2);
         const source = signal([1]);
@@ -6979,7 +6980,7 @@ describe("trigger", () => {
     );
 
     test.each(WRITES)(
-      "an effect that wrote its own dep runs again on its next check (%s)",
+      "an effect that wrote its own dependency runs again on its next check (%s)",
       (_name, write) => {
         expect.assertions(2);
         const source = signal([1]);
@@ -7000,7 +7001,7 @@ describe("trigger", () => {
     );
 
     test.each(WRITES)(
-      "an effect that writes its own dep on a re-run does not run again for it (%s)",
+      "an effect that writes its own dependency on a re-run does not run again for it (%s)",
       (_name, write) => {
         expect.assertions(2);
         const source = signal([1]);
@@ -7043,7 +7044,7 @@ describe("trigger", () => {
     );
 
     test.each(WRITES)(
-      "a sub that writes its own source is called again until it stops (%s)",
+      "a subscription that writes its own source is called again until it stops (%s)",
       (_name, write) => {
         expect.assertions(1);
         const source = signal([0]);
@@ -7057,7 +7058,7 @@ describe("trigger", () => {
       },
     );
 
-    test("a sub that triggers its own source gets the same reference each call", () => {
+    test("a subscription that triggers its own source gets the same reference each call", () => {
       expect.assertions(2);
       const value = [0];
       const source = signal(value);
@@ -7111,7 +7112,7 @@ describe("trigger", () => {
     );
 
     test.each(WRITES)(
-      "an effect whose own cleanup writes its dep runs once more (%s)",
+      "an effect whose own cleanup writes its dependency runs once more (%s)",
       (_name, write) => {
         expect.assertions(1);
         const source = signal([1]);
@@ -7383,7 +7384,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     expect(spy.mock.calls).toEqual([["stage1: a cleanup threw", error]]);
   });
 
-  test("creating a sub inside a computed's getter throws on read, naming sub", () => {
+  test("creating a subscription inside a computed's getter throws on read, naming sub()", () => {
     expect.assertions(1);
     const node = computed(() => {
       sub(signal(0), () => {});
@@ -7394,7 +7395,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     );
   });
 
-  test("a sub made inside untracked inside a computed's getter throws on read", () => {
+  test("a subscription made inside untracked inside a computed's getter throws on read", () => {
     expect.assertions(1);
     const node = computed(() => {
       untracked(() => sub(signal(0), () => {}));
@@ -7403,7 +7404,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     expect(() => get(node)).toThrow(/^stage1: /u);
   });
 
-  test("a sub that writes a new value to its signal on every call throws instead of looping", () => {
+  test("a subscription that writes a new value to its signal on every call throws instead of looping", () => {
     expect.assertions(1);
     const s = signal(0);
     let calls = 0;
@@ -7487,7 +7488,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
         }),
       );
     });
-    // `positive` stays true: only a reader's link to `source` voided by the throw runs it again
+    // `positive` stays true: only a subscriber's link to `source` voided by the throw runs it again
     set(level, 2);
     expect(runs).toBe(1);
   });
@@ -7531,7 +7532,7 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     );
   });
 
-  test("a sub of a lite tier's signal throws", () => {
+  test("calling sub() with a lite tier's signal throws", () => {
     expect.assertions(1);
     expect(() => sub(lite.signal(0) as never, () => {})).toThrow(
       /^stage1: get of an object, not a signal or computed/u,

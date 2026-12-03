@@ -1,8 +1,8 @@
 // Keyed list behavior through each tier. `list` returns the rows function; the "on <tier>"
-// groups wire it with that tier's sub, which decides what becomes of a write to the items made
-// inside a callback: stage1's and stage1/lite's subs deliver it after the callback returns,
-// stage1/ultralite's calls back at once (nested). stage1/ultralite holds one sub per signal and has no batch, so tests that sub a signal
-// twice or batch skip it. Then the full tier's own behaviour (rows that own effects through drop,
+// groups wire it with that tier's `sub()`, which decides what becomes of a write to the items made
+// inside a callback: stage1's and stage1/lite's subscriptions deliver it after the callback returns,
+// stage1/ultralite's subscription calls back at once (nested). It holds one subscription per
+// signal and has no batch, so tests that subscribe to a signal twice or batch skip it. Then the full tier's own behaviour (rows that own effects through drop,
 // parent-first, re-entrancy, components, dev row warnings), and the diff's paths, called directly.
 // The lite tiers' own checks are in lite-reconcile.test.ts.
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
@@ -232,7 +232,7 @@ describe("list", () => {
         },
       );
       expectTypeOf(rows).toEqualTypeOf<(items: readonly Item[]) => void>();
-      // Any tier's sub wires it
+      // Any tier's `sub()` wires it
       sub(signal<readonly Item[]>([]), rows);
       lite.sub(lite.signal<readonly Item[]>([]), rows);
       ultralite.sub(ultralite.signal<readonly Item[]>([]), rows);
@@ -244,7 +244,7 @@ describe("list", () => {
   });
 });
 
-/** A tier's signals and sub, loosely typed, as the list tests drive them. */
+/** A tier's signal APIs, loosely typed, as the list tests drive them. */
 interface Source<T> {
   readonly v: T;
 }
@@ -252,7 +252,7 @@ interface Wiring {
   readonly list: typeof list;
   /** What becomes of a write to the source made inside the callback (outside a batch). */
   readonly reentry: "nested" | "after";
-  /** "one": a signal holds at most one live sub (a second is a dev error). */
+  /** "one": a signal holds at most one live subscription (a second is a dev error). */
   readonly subs: "many" | "one";
   readonly signal: <T>(value: T) => Source<T>;
   readonly set: <T>(source: Source<T>, value: T) => void;
@@ -307,7 +307,7 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
 
 describe.each(TIERS)("on %s", (tier, w) => {
   const hasBatch = w.batch !== undefined;
-  /** A list in a new parent on a new items signal, wired with the tier's sub. */
+  /** A list in a new parent on a new items signal, wired with the tier's `sub()`. */
   const render = (
     items: readonly Item[],
     create: (item: Item) => HTMLSpanElement = createItemNode,
@@ -829,7 +829,7 @@ describe.each(TIERS)("on %s", (tier, w) => {
 });
 
 describe("list on stage1 (owners)", () => {
-  /** A list wired with the full tier's sub, in a new parent. */
+  /** A list wired with the full tier's `sub()`, in a new parent. */
   const render = (
     items: readonly Item[],
     create: (item: Item) => HTMLSpanElement = createItemNode,
@@ -1006,7 +1006,7 @@ const dropScope = (row: ScopedRow): void => {
 };
 
 describe("rows that own effects (through drop)", () => {
-  /** A list on `source` whose rows own what create makes, wired with stage1's sub. */
+  /** A list on `source` whose rows own what create makes, wired with stage1's `sub()`. */
   const ownedOn = (
     source: Signal<readonly Item[]>,
     create: (item: Item) => HTMLSpanElement,
@@ -1458,7 +1458,7 @@ describe("rows that own effects (through drop)", () => {
       if (fail) throw new Error("wiring");
       rows(next);
     });
-    // A second reader of `t`, so its writes mark rather than run one reader alone
+    // A second subscriber to `t`, so its writes mark rather than run one subscriber alone
     effect(() => {
       get(t);
     });
@@ -1602,7 +1602,7 @@ describe("rows that own effects (through drop)", () => {
       expect(runs).toBe(0);
     });
 
-    // The reconcile cannot stop when a row's effect disposes its wiring: the rest of the sub's
+    // The reconcile cannot stop when a row's effect disposes its wiring: the rest of the subscription's
     // call goes on, and dev builds throw nothing for what it makes after
     test("a row effect disposing the wiring, then the row making more: nothing throws, and nothing it made runs after", () => {
       expect.assertions(3);
@@ -1796,7 +1796,7 @@ describe("rows that own effects (through drop)", () => {
     test("a page swap stops the old page's list, rows' effects and selection", () => {
       expect.assertions(1);
       const [old] = swapPages();
-      // The old rows still show the old selection (title: row effect; class: the selection's sub),
+      // The old rows still show the old selection (title: row effect; class: the selection's subscription),
       // and no new row came
       expect(
         [...old.children].map((node) => `${(node as HTMLElement).title}/${node.className}`),
@@ -1814,7 +1814,7 @@ describe("rows that own effects (through drop)", () => {
 // Dev builds warn when what rows make outlives them: the list tells the full core when a create or
 // update runs. Production builds warn nothing
 describe("dev row warnings", () => {
-  // What a row's create makes straight under its sub wiring (the list has no drop)
+  // What a row's create makes straight under its subscription (the list has no drop)
   test.serial.each([
     [
       "an effect",
@@ -1822,7 +1822,7 @@ describe("dev row warnings", () => {
         effect(() => {});
       },
     ],
-    // A sub keeps its children like a scope: it must still count as made outside a scope
+    // A subscription keeps its children like a scope: it must still count as made outside a scope
     [
       "a sub",
       () => {
@@ -1842,7 +1842,7 @@ describe("dev row warnings", () => {
       },
     ],
   ] as const)(
-    "a create that makes %s straight under its sub wiring warns once per list, naming create",
+    "a create that makes %s straight under its subscription warns once per list, naming create",
     (_what, make) => {
       expect.assertions(1);
       using warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -2056,7 +2056,7 @@ describe("dev row warnings", () => {
   });
 
   test.serial(
-    "a create whose first creation is within another owner still warns about a later effect straight under its sub wiring",
+    "a create whose first creation is within another owner still warns about a later effect straight under its subscription wiring",
     () => {
       expect.assertions(1);
       using warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -2080,7 +2080,7 @@ describe("dev row warnings", () => {
   );
 
   test.serial(
-    "a create whose within threw still warns about a later effect straight under its sub wiring",
+    "a create whose within threw still warns about a later effect straight under its subscription wiring",
     () => {
       expect.assertions(1);
       using warn = spyOn(console, "warn").mockImplementation(() => {});

@@ -1,4 +1,4 @@
-// The stage1 columns' signals and readers (adapter exports, never in a size bundle).
+// The stage1 columns' signals and subscribers (adapter exports, never in a size bundle).
 import { dispose, effect, get, type Signal } from "stage1/src/signal.ts";
 
 export { signal } from "stage1/src/signal.ts";

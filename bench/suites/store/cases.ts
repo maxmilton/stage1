@@ -1,7 +1,7 @@
 // The store suite's cases, ported from the earlier store harness, imports adjusted: one exported
 // function per group (groups.ts), run on a column's adapter through suite.ts's entry. Method:
 // - Each case builds its own stores. Callbacks the core sees are made once per case, never per
-//   sample: one `add` for subs, one closure per store for effects (made with the stores), one
+//   sample: one `add` for subscriptions, one closure per store for effects (made with the stores), one
 //   shared body for batch4 and component (they read the current store from a variable).
 // - Each case has its own loop code, so no timed call site sees two cases' functions (V8 and JSC
 //   share feedback between closures of one function literal).
@@ -233,7 +233,7 @@ export const writeSuite = (
   want: Want,
 ): Row[] => {
   const rows: Row[] = [];
-  // No reader
+  // No subscriber
   if (want("write_nosub")) {
     const stores = many(make4);
     const passes = n([3600, 2700, 4500]);
@@ -244,7 +244,7 @@ export const writeSuite = (
     });
     rows.push(["write_nosub", passes * STORES, samples]);
   }
-  // Each store's own value again: no-op writes (no reader)
+  // Each store's own value again: no-op writes (no subscriber)
   if (want("write_equal")) {
     const stores = many(make4);
     const passes = n([4000, 4600, 5300]);

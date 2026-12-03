@@ -498,7 +498,7 @@ describe("reloadable", () => {
         },
       ],
       [
-        "in a sub's callback",
+        "in a subscription's callback",
         (fn) => {
           sub(signal(1), () => {
             fn();
@@ -506,7 +506,7 @@ describe("reloadable", () => {
         },
       ],
       [
-        "in a scheduledSub's callback",
+        "in a scheduled subscription's callback",
         (fn) => {
           scheduledSub(signal(1), () => {
             fn();

@@ -24,26 +24,26 @@ returns. The lite columns run on their own, with `lite-transaction` first; `pub_
 
 One op is one `transaction` call (with its catch, for the throwing cases) and what it publishes:
 
-| group     | case                           | what one op is                                                                    |
-| --------- | ------------------------------ | --------------------------------------------------------------------------------- |
-| `stage`   | `write_1`                      | one staged write, no readers                                                      |
-|           | `write_8` (pick `write`)       | 8 writes to 8 signals                                                             |
-|           | `write_32`                     | 32 writes to 32 signals                                                           |
-|           | `rmw_8`                        | 8 read-modify-writes of unstaged signals                                          |
-|           | `read_8`                       | 8 reads of unstaged signals, nothing staged                                       |
-|           | `abort_8` (pick `abort`)       | 8 writes, then a throw                                                            |
-|           | `abort_early`                  | a throw before any write                                                          |
-| `nest`    | `nest_ok_8` (pick `savepoint`) | 4 writes, then a savepoint that reads and writes 6, 2 of them the parent's        |
-|           | `nest_abort_8`                 | the same savepoint throws, and its parent catches it                              |
-|           | `siblings_16`                  | 16 writes, then 16 sibling savepoints of one write each                           |
-|           | `deep_8`                       | 8 nested savepoints, one write each; the innermost reads all 8                    |
-| `publish` | `pub_one`                      | one write, one reader (the adapter's `watch`: an effect on stage1, a sub on lite) |
-|           | `pub_each_8` (pick `publish`)  | 8 writes, a reader on each                                                        |
-|           | `pub_shared_8`                 | 8 writes, one effect reading all 8 (stage1 only)                                  |
-|           | `pub_diamond`                  | one write through a → b, c → d → an effect (stage1 only)                          |
-|           | `repeat_128`                   | 128 writes to one signal one reader reads                                         |
-|           | `repeat_1024_fan32`            | 1024 writes to one signal 32 readers read                                         |
-| `scale`   | `write_128`, `write_1024`      | writes to that many signals, no readers                                           |
+| group     | case                           | what one op is                                                                                 |
+| --------- | ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `stage`   | `write_1`                      | one staged write, no subscribers                                                               |
+|           | `write_8` (pick `write`)       | 8 writes to 8 signals                                                                          |
+|           | `write_32`                     | 32 writes to 32 signals                                                                        |
+|           | `rmw_8`                        | 8 read-modify-writes of unstaged signals                                                       |
+|           | `read_8`                       | 8 reads of unstaged signals, nothing staged                                                    |
+|           | `abort_8` (pick `abort`)       | 8 writes, then a throw                                                                         |
+|           | `abort_early`                  | a throw before any write                                                                       |
+| `nest`    | `nest_ok_8` (pick `savepoint`) | 4 writes, then a savepoint that reads and writes 6, 2 of them the parent's                     |
+|           | `nest_abort_8`                 | the same savepoint throws, and its parent catches it                                           |
+|           | `siblings_16`                  | 16 writes, then 16 sibling savepoints of one write each                                        |
+|           | `deep_8`                       | 8 nested savepoints, one write each; the innermost reads all 8                                 |
+| `publish` | `pub_one`                      | one write, one subscriber (the adapter's `watch`: an effect on stage1, a subscription on lite) |
+|           | `pub_each_8` (pick `publish`)  | 8 writes, a subscriber on each                                                                 |
+|           | `pub_shared_8`                 | 8 writes, one effect reading all 8 (stage1 only)                                               |
+|           | `pub_diamond`                  | one write through a → b, c → d → an effect (stage1 only)                                       |
+|           | `repeat_128`                   | 128 writes to one signal one subscriber reads                                                  |
+|           | `repeat_1024_fan32`            | 1024 writes to one signal 32 subscribers read                                                  |
+| `scale`   | `write_128`, `write_1024`      | writes to that many signals, no subscribers                                                    |
 
 Every op writes values no earlier op wrote (a counter), so every write is a change. Cases size at
 ~12 ms per sample on the base; `batch`, `lite-batch` and `eager` run `repeat_1024_fan32` 9–21×
@@ -68,7 +68,7 @@ engines takes ~94 s here, so 9 rounds plus gates crowd the 20 min budget: they r
 pairs. `size` entries (size.ts) are built on the core the variant's library imports: `base` (its
 `signal`, `get`, `set`, `batch` and `effect` or lite's `sub`), `lib` (`base` + `transaction`) and
 `app` (a three-field form: an input stages a field and the total, a check throws on a bad total, an
-optional discount runs in a savepoint, a reader renders the total). Each variant's library is the
+optional discount runs in a savepoint, a subscriber renders the total). Each variant's library is the
 text above its `// ── adapter ──` line.
 
 ## First runs (2026-11-29)
@@ -123,7 +123,7 @@ Read together:
 - An undo journal (`eager`) is faster on savepoints and large write sets (a write goes straight to
   its signal, nothing to search) and 0.91 on V8's geomean, but its writes reach `get` and
   computeds early, it is 1.6–5.9× on aborts (writes made, then undone), and each repeated write
-  marks the readers, as a `batch` does.
+  marks the subscribers, as a `batch` does.
 - A `batch` of the same writes is 0.26–0.39× on the geomean. On V8 a one-write batch is 0.07–0.39×:
   there a transaction's cost is mostly its handle and two arrays (`flat`, one array fewer, takes up
   to a third off). Staging wins it back on repeated writes: 1024 writes to a signal 32 effects read

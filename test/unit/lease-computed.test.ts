@@ -252,7 +252,7 @@ describe("leaseScope as a cold computed", () => {
   });
 
   // Each shape builds its graph in `init` over sources made outside it and returns the reader of
-  // its leaves; `work` counts every getter, effect and sub call. `expected` is the same value as a
+  // its leaves; `work` counts every getter, effect and subscription call. `expected` is the same value as a
   // plain function of the source values (the oracle).
   interface Shape {
     sources: number;
@@ -379,7 +379,7 @@ describe("leaseScope as a cold computed", () => {
       },
       expected: (v) => v[0] * 3 + 1,
     },
-    "computeds, an effect and a sub": {
+    "computeds, an effect and a subscription": {
       sources: 2,
       make: (s, work) => () => {
         const mid = signal(0);

@@ -34,13 +34,13 @@
 //   an effect (but for a native promise whose own `then` was replaced by one that calls back at
 //   once). Each call is one batch, untracked. A throw of the handler is never the load's error: it
 //   reaches the caller of `start`, or is reported as an unhandled rejection.
-// - `fn` runs untracked: read what it loads by before. Start it from a `sub` of its key rather than
+// - `fn` runs untracked: read what it loads by before. Start it from a subscription to its key rather than
 //   an effect if the load may write the key: an effect's own write does not run it again.
 // - Between the steps of a load ask `signal.aborted`. What a load reports on the way (progress)
 //   asks `current() === load`, which is false once it has landed, too.
 // - Nothing owns what "ready" and "error" create. Write a signal, and let the effect that reads it
 //   create (it owns that until the next one), or create `within` an owner kept for it. What `fn`
-//   and "pending" create belongs to the owner `start` was called under: a sub keeps it until its
+//   and "pending" create belongs to the owner `start` was called under: a subscription keeps it until its
 //   end.
 // - A load that never settles keeps `fn` and the handler: pass the signal on, so that an abort
 //   settles it.

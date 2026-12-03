@@ -1,4 +1,4 @@
-// The base: stage1's when (src/composables/when.ts). The observer disposes itself through owner()
+// The base: stage1's when (src/composables/when.ts). The effect disposes itself through owner()
 // and calls fn in a within of the caller's owner, which must exist.
 // oxlint-disable-next-line unicorn/prefer-export-from -- the adapter's whenSource calls it too
 import { when } from "stage1/src/composables/when.ts";

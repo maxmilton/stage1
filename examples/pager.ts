@@ -1,6 +1,6 @@
 // A pager's view model whose state reads and writes as plain properties: reading one in an effect
 // follows it, writing one runs what follows it, and `pager.$key` is the key's signal or computed
-// (for sub). Each key is a native accessor pair over its `$key` field (README "State patterns");
+// (for `sub()`). Each key is a native accessor pair over its `$key` field (README "State patterns");
 // `page` and `pages` have only a getter, over a computed: read only. The methods read through the
 // accessors: call them from event handlers (in an effect, their reads would subscribe it).
 //

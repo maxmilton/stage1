@@ -795,7 +795,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
     };
     const load = (): Promise<never> => Promise.withResolvers<never>().promise;
 
-    test.serial.if(DEV)("a call in a sub's callback warns", () => {
+    test.serial.if(DEV)("a call in a subscription's callback warns", () => {
       expect.assertions(1);
       const said = warnings(() => {
         sub(signal(1), () => {
@@ -807,7 +807,7 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
       ]);
     });
 
-    test.serial.if(DEV)("a call in a scope made in a sub's callback does not warn", () => {
+    test.serial.if(DEV)("a call in a scope made in a subscription's callback does not warn", () => {
       expect.assertions(1);
       const said = warnings(() => {
         sub(signal(1), () => {

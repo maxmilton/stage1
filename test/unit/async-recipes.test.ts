@@ -139,8 +139,8 @@ describe("the README's recipe", () => {
     expect(m.out).toStrictEqual(["cached"]);
   });
 
-  // Why it is then(ok, err): a reader's throw must not be shown as the load's
-  test("trap: with .catch, what a reader throws as the outcome is shown reaches the load's error handler", async () => {
+  // Why it is then(ok, err): a subscriber's throw must not be shown as the load's
+  test("trap: with .catch, what a subscriber throws as the outcome is shown reaches the load's error handler", async () => {
     expect.assertions(1);
     const errors: string[] = [];
     Promise.resolve("ok")
@@ -167,7 +167,7 @@ describe("the README's recipe", () => {
       expect(keys).toStrictEqual([" a"]);
     });
 
-    test("in a sub, with the last load's end in a variable, the new key is loaded and the old one aborted", () => {
+    test("in a subscription, with the last load's end in a variable, the new key is loaded and the old one aborted", () => {
       expect.assertions(1);
       const id = signal("a");
       const signals: [string, AbortSignal][] = [];
@@ -198,7 +198,10 @@ describe("the README's recipe", () => {
   });
 
   describe("what a continuation creates within its owner", () => {
-    /** Makes an effect in a continuation, before or after a write whose reader disposes the owner. */
+    /**
+     * Makes an effect in a continuation, before or after a write whose subscriber disposes the
+     * owner.
+     */
     const late = async (how: "create first" | "publish first" | "batch") => {
       const tick = signal(0);
       const ready = signal(false);
@@ -534,7 +537,7 @@ describe("a load whose outcome has to be closed", () => {
 });
 
 describe("one request for several readers", () => {
-  // Put the load in the shared generation instead, which the last reader ends
+  // Put the load in the shared generation instead, which ends on the last release
   test("trap: a shared promise under the first caller's signal fails for the second when the first ends", async () => {
     expect.assertions(1);
     const l = loader<number, string>();
@@ -783,7 +786,7 @@ describe("a scope per user", () => {
 });
 
 describe("data changed in place", () => {
-  // Authority covers the record alone: change the data where the outcome lands, in a sub or a
+  // Authority covers the record alone: change the data where the outcome lands, in a subscription or a
   // handler
   test("trap: an fn that applies its data after an await does so for a superseded run", async () => {
     expect.assertions(1);
@@ -847,7 +850,7 @@ describe("data changed in place", () => {
     expect([runs, book.length]).toStrictEqual([2, 2]);
   });
 
-  test("trap: a second sub of one task applies each landing again", async () => {
+  test("trap: a second subscription to one task applies each landing again", async () => {
     expect.assertions(1);
     const applied: string[] = [];
     using _ = own(() => {
@@ -862,7 +865,7 @@ describe("data changed in place", () => {
     expect(applied).toStrictEqual(["page", "page"]);
   });
 
-  test("a sub of the task applies and tells in one step, a trigger included", async () => {
+  test("a subscription to the task applies and tells in one step, a trigger included", async () => {
     expect.assertions(1);
     const book = signal<number[]>([]);
     const seen: number[] = [];
@@ -973,7 +976,7 @@ describe("transactions", () => {
     expect(keys).toStrictEqual([1, 1, 2]);
   });
 
-  // The savepoint tells a refusal from what a reader throws
+  // The savepoint tells a refusal from what a subscriber throws
   test("trap: a catch around one takes a reader's throw for a refusal, with the values written", () => {
     expect.assertions(1);
     const total = signal(0);
@@ -1052,7 +1055,7 @@ describe("schedulers", () => {
     expect(told).toStrictEqual(["ready:4"]);
   });
 
-  // Schedule the readers, or the key: not the load
+  // Schedule the runners, or the key: not the load
   test("trap: before a load, in a scheduledEffect, the last key's load lands under the new key until the frame", async () => {
     expect.assertions(1);
     const p = pacer();
@@ -1101,7 +1104,7 @@ describe("schedulers", () => {
     expect(keys).toStrictEqual([1, 3]);
   });
 
-  // A sub, scheduled or not, keeps what its calls deferred until its own end
+  // A subscription, scheduled or not, keeps what its calls deferred until its own end
   test("trap: an abort put in a defer of a scheduledSub's fn does not come before its next call", () => {
     expect.assertions(1);
     const p = pacer();

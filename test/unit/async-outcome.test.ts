@@ -1,5 +1,5 @@
 // What becomes of a load's outcome in task and abortable: what counts as a load, how it settles,
-// when it lands, and what its readers see. Headers: src/composables/task.ts and abortable.ts.
+// when it lands, and what its subscribers see. Headers: src/composables/task.ts and abortable.ts.
 //
 // A test named "trap: …" pins documented behaviour that an app must avoid, and "Accepted" marks a
 // tradeoff: a change that makes one fail may be an improvement, and then the documentation changes
@@ -664,7 +664,7 @@ describe("what runs it", () => {
 });
 
 describe("when it lands", () => {
-  /** The order in which `task`, or what stands for it, and later readers of one promise are told. */
+  /** The order in which `task`, or what stands for it, and later reactions to the same promise run. */
   const order = async (
     how: "resolve" | "reject",
     make: (p: Promise<string>, log: () => void) => void,
@@ -869,7 +869,7 @@ describe("when it lands", () => {
     expect(runs).toBe(2);
   });
 
-  // Accepted tradeoff: as every landing; a reader of the value alone does not run
+  // Accepted tradeoff: as every landing; a subscriber to the value alone does not run
   test("idle again is a new record", () => {
     expect.assertions(1);
     const id = signal(1);
@@ -961,7 +961,7 @@ describe("when it lands", () => {
 
 describe("torn reads", () => {
   // Any state that an effect writes has this: the header's "compare a key the value carries". Each
-  // reader reads the task and another signal, and what it shows is the key there is then
+  // target reads the task and another signal, and what it shows is the key there is then
   const reader = (
     show: (t: Task<{ key: number }>, id: Signal<number>) => () => unknown,
   ): string[] => {

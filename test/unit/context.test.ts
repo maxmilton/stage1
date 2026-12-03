@@ -158,7 +158,7 @@ describe("ownerOf", () => {
     expect(kids.map((kid) => ownerOf(kid))).toEqual([undefined, handle]);
   });
 
-  test("is the sub for what each of its calls makes", () => {
+  test("is the subscription for what each of its calls makes", () => {
     expect.assertions(1);
     const s = signal(0);
     const kids: Scope[] = [];
@@ -565,7 +565,7 @@ describe("provide", () => {
     expect(counts).toEqual([1, 1, 1]);
   });
 
-  test("Implementation: a sub's later calls replace its value and add no cleanup node", () => {
+  test("Implementation: a subscription's later calls replace its value and add no cleanup node", () => {
     expect.assertions(1);
     const key = context<number>();
     const s = signal(0);
@@ -756,7 +756,7 @@ describe("cleanups", () => {
   });
 });
 
-describe("scheduled effects and subs", () => {
+describe("scheduled effects and subscriptions", () => {
   test("a scheduled run, called by the scheduler, resolves from its effect's owners", () => {
     expect.assertions(1);
     const key = context<number>();
@@ -778,7 +778,7 @@ describe("scheduled effects and subs", () => {
     expect(seen).toEqual([1, 1]);
   });
 
-  test("Implementation: a scheduled sub's later calls replace its value and add no cleanup node", () => {
+  test("Implementation: a scheduled subscription's later calls replace its value and add no cleanup node", () => {
     expect.assertions(1);
     const key = context<number>();
     const s = signal(0);
@@ -875,7 +875,7 @@ describe("lists", () => {
   }
   type Row = HTMLLIElement & { s: Scope };
 
-  test("rows in scopes of their own find their item, and the app's value above the sub", () => {
+  test("rows in scopes of their own find their item, and the app's value above the subscription", () => {
     expect.assertions(1);
     const app = context<string>();
     const item = context<Item>();

@@ -280,7 +280,7 @@ describe("transaction", () => {
     expect(get(sum)).toBe(30);
   });
 
-  // The first assertion guards the second: readers must not have run before the batch ended
+  // The first assertion guards the second: subscribers must not have run before the batch ended
   test("inside an outer batch, readers run when that batch ends", () => {
     expect.assertions(2);
     const a = signal(1);
@@ -322,7 +322,7 @@ describe("transaction", () => {
     expect(order).toEqual(["reader 1 2", "writer done", "reader 10 20"]);
   });
 
-  test("inside a sub callback, the staged writes are delivered after the callback returns", () => {
+  test("inside a subscription callback, the staged writes are delivered after the callback returns", () => {
     expect.assertions(1);
     const source = signal(0);
     const a = signal(1);
@@ -1277,14 +1277,14 @@ describe("stage1/lite transaction", () => {
     expect(a.v).toBe(1);
   });
 
-  /** Disposes lite subs when `using` ends. */
+  /** Disposes lite subscriptions when `using` ends. */
   const disposing = (...handles: lite.Effect[]): Disposable => ({
     [Symbol.dispose]: () => {
       for (const handle of handles) lite.dispose(handle);
     },
   });
 
-  /** A sub logging each value of `s`, disposed by `using`. */
+  /** A subscription logging each value of `s`, disposed by `using`. */
   const watchLite = <T>(s: lite.Signal<T>): { log: T[] } & Disposable => {
     const log: T[] = [];
     const handle = lite.sub(s, (v) => {
@@ -1307,7 +1307,7 @@ describe("stage1/lite transaction", () => {
     expect(a.v).toBe(10);
   });
 
-  test("each sub is called once more, after every staged signal is written", () => {
+  test("each subscription is called once more, after every staged signal is written", () => {
     expect.assertions(1);
     const a = lite.signal(1);
     const b = lite.signal(2);
@@ -1340,7 +1340,7 @@ describe("stage1/lite transaction", () => {
     expect(a.v).toBe(1);
   });
 
-  test("no sub is called for an aborted write", () => {
+  test("no subscription is called for an aborted write", () => {
     expect.assertions(1);
     const a = lite.signal(1);
     using w = watchLite(a);
@@ -1366,8 +1366,8 @@ describe("stage1/lite transaction", () => {
     expect([a.v, b.v]).toEqual([10, 20]);
   });
 
-  // The first assertion guards the second: the sub must not have been called before the batch ended
-  test("inside a lite batch, subs are called when the batch ends", () => {
+  // The first assertion guards the second: the subscription must not have been called before the batch ended
+  test("inside a lite batch, subscriptions are called when the batch ends", () => {
     expect.assertions(2);
     const a = lite.signal(1);
     using w = watchLite(a);
@@ -1380,7 +1380,7 @@ describe("stage1/lite transaction", () => {
     expect(w.log).toEqual([1, 10]);
   });
 
-  test("a sub's error after publishing propagates from transaction", () => {
+  test("a subscription's error after publishing propagates from transaction", () => {
     expect.assertions(1);
     const a = lite.signal(1);
     const error = new Error("sub");
@@ -1398,7 +1398,7 @@ describe("stage1/lite transaction", () => {
     ).toBe(error);
   });
 
-  test("a sub's error after publishing leaves the write committed", () => {
+  test("a subscription's error after publishing leaves the write committed", () => {
     expect.assertions(1);
     const a = lite.signal(1);
     using _ = disposing(

@@ -1,5 +1,5 @@
 // Disposal with `using` (README "Owners"): run once at startup, before the first `using`. It sets
-// `Symbol.dispose` once on the prototype every stage1 node shares, so an effect, sub, scope or
+// `Symbol.dispose` once on the prototype every stage1 node shares, so an effect, subscription, scope or
 // computed made with `using` is disposed when its block ends. No node changes shape (a property
 // on each node would slow the core), and nothing runs per node. The augmentation types every
 // handle as Disposable in the whole program that includes this file (TypeScript cannot scope it to

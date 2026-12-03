@@ -1,7 +1,7 @@
 // The when suite's app-state prelude (tool/suite.ts `prelude`), the scheduled suite's: every bundle
 // calls it first, once at load, before any case. The full core's part is the store suite's
 // (signals hold strings, objects and doubles; one effect runs and is disposed); lite's does the
-// same with a signal's own sub and a later sub's node, so neither tier keeps fields Smi-only that
+// same with two independent subscriptions on one signal, so neither tier keeps fields Smi-only that
 // apps generalize.
 import {
   dispose as liteDispose,

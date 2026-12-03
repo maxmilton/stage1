@@ -27,8 +27,9 @@ const PAGES = 4;
  * Runs `op` at the stack edge in up to PAGES fresh pages, each until a wedge: recurses to the stack
  * limit and, in 48 frames from the first where a call fits, calls `op` with 0 to 127 padding
  * arguments; once cold, then again after 300 calls. After each frame, and after each sweep, an
- * unbatched write that returns without calling its sub means the state stayed raised (wedged).
- * Returns the first page's loop time (the tier-up gate) and how the first wedge was found.
+ * unbatched write that returns without calling its subscription means the state stayed raised
+ * (wedged). Returns the first page's loop time (the tier-up gate) and how the first wedge was
+ * found.
  */
 export async function probe(
   browser: Browser,
@@ -67,7 +68,7 @@ export async function probe(
             set(big, ++value);
           };
         } else if (args.op === "subchain") {
-          // A first call whose write starts a 64-signal chain, each sub writing the next
+          // A first call whose write starts a 64-signal chain, each subscription writing the next
           const chain = Array.from({ length: 64 }, () => signal(0));
           for (const [link, each] of chain.entries()) {
             if (link < 63) {
@@ -87,7 +88,7 @@ export async function probe(
             );
           };
         } else {
-          // A batch whose end calls a sub that writes `subs` signals, drained in the same loop
+          // A batch whose end calls a subscription that writes `subs` signals, drained in the same loop
           const many = Array.from({ length: args.subs }, () => signal(0));
           for (const each of many) sub(each, noop);
           const source = signal(0);
@@ -107,7 +108,7 @@ export async function probe(
           seen = next;
         });
         let probes = 0;
-        /** A write that returned without calling its sub: the state is raised at rest. */
+        /** A write that returned without calling its subscription: the state is raised at rest. */
         const raised = (): boolean => {
           const next = ++probes;
           try {

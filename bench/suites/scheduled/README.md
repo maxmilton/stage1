@@ -6,39 +6,39 @@ K writes, then the drain of a manual scheduler that every column shares, so the 
 core's, not the event loop's. Columns are `variants/*.ts` (variants/README.md has the adapter
 contract):
 
-| column           | tier   | observers                                                                      |
-| ---------------- | ------ | ------------------------------------------------------------------------------ |
-| `effect`         | stage1 | `effect()` and `sub()`: fn on every write (the stage1 base)                    |
-| `scheduled`      | stage1 | `scheduledEffect()` and `scheduledSub()`                                       |
-| `composed`       | stage1 | an effect (or sub) that schedules fn in a `within` of itself, behind a flag    |
-| `lite-sub`       | lite   | lite `sub()`: fn on every write (the lite base)                                |
-| `lite-scheduled` | lite   | lite `scheduledSub()`                                                          |
-| `lite-composed`  | lite   | a lite sub that keeps the latest value and schedules fn with it, behind a flag |
+| column           | tier   | runners                                                                                 |
+| ---------------- | ------ | --------------------------------------------------------------------------------------- |
+| `effect`         | stage1 | `effect()` and `sub()`: fn on every write (the stage1 base)                             |
+| `scheduled`      | stage1 | `scheduledEffect()` and `scheduledSub()`                                                |
+| `composed`       | stage1 | an effect (or subscription) that schedules fn in a `within` of itself, behind a flag    |
+| `lite-sub`       | lite   | lite `sub()`: fn on every write (the lite base)                                         |
+| `lite-scheduled` | lite   | lite `scheduledSub()`                                                                   |
+| `lite-composed`  | lite   | a lite subscription that keeps the latest value and schedules fn with it, behind a flag |
 
 The effect cases are n/a on lite, so lite runs with `--cases=sub` and its own base first.
 
 ## Groups and cases
 
-| group    | case                                   | ops (per sample)   | what one op is                                                    |
-| -------- | -------------------------------------- | ------------------ | ----------------------------------------------------------------- |
-| `window` | `d1_k1`, `d4_k8`, `d16_k64`, `d64_k64` | windows            | one observer of D signals: K writes round robin, then the drain   |
-|          | `comp4_k64`                            | windows            | the same with 4 computeds as the deps                             |
-|          | `batch16_k64`                          | windows            | the 64 writes in one batch, then the drain                        |
-|          | `fn2000_k8`                            | windows            | fn folds its sum 2000 times (fn's work dominates)                 |
-|          | `dyn_k8`                               | windows            | fn reads a flag, then one of two signals; writes alternate        |
-|          | `nest_k8`                              | windows            | each fn run makes 4 effects                                       |
-| `fanout` | `fan256_k1`, `fan256_k64`              | windows            | 256 observers of one signal                                       |
-| `sub`    | `sub_k1`, `sub_k64`, `sub_k1024`       | windows            | one sub of one signal, trivial fn                                 |
-|          | `subfan256_k1`, `subfan256_k64`        | windows            | 256 subs of one signal                                            |
-|          | `subfn2000_k8`                         | windows            | one sub whose fn folds 2000 times                                 |
-| `life`   | `create_effect`, `create_sub`          | observers          | 1000 observers of one signal made (then dropped, untimed)         |
-|          | `dispose_effect`, `dispose_sub`        | observers          | 1000 observers dropped (made untimed)                             |
-| `mem`    | `mem_effect`, `mem_sub`                | bytes per observer | 100 000 observers of one signal held, drained, after a collection |
+| group    | case                                   | ops (per sample) | what one op is                                                       |
+| -------- | -------------------------------------- | ---------------- | -------------------------------------------------------------------- |
+| `window` | `d1_k1`, `d4_k8`, `d16_k64`, `d64_k64` | windows          | one runner observing D signals: K writes round robin, then the drain |
+|          | `comp4_k64`                            | windows          | the same with 4 computed dependencies                                |
+|          | `batch16_k64`                          | windows          | the 64 writes in one batch, then the drain                           |
+|          | `fn2000_k8`                            | windows          | fn folds its sum 2000 times (fn's work dominates)                    |
+|          | `dyn_k8`                               | windows          | fn reads a flag, then one of two signals; writes alternate           |
+|          | `nest_k8`                              | windows          | each fn run makes 4 effects                                          |
+| `fanout` | `fan256_k1`, `fan256_k64`              | windows          | 256 subscribers to one signal                                        |
+| `sub`    | `sub_k1`, `sub_k64`, `sub_k1024`       | windows          | one subscription to one signal, trivial fn                           |
+|          | `subfan256_k1`, `subfan256_k64`        | windows          | 256 subscribers to one signal                                        |
+|          | `subfn2000_k8`                         | windows          | one subscription whose fn folds 2000 times                           |
+| `life`   | `create_effect`, `create_sub`          | runners          | 1000 runners of one signal made (then dropped, untimed)              |
+|          | `dispose_effect`, `dispose_sub`        | runners          | 1000 runners dropped (made untimed)                                  |
+| `mem`    | `mem_effect`, `mem_sub`                | bytes per runner | 100 000 runners of one signal held, drained, after a collection      |
 
 Cases size at ~10 ms per sample on `effect` (the `dispose_*` cases' timed part at ~2 ms, as their
 untimed creation is most of the wall). The scheduled columns run the many-write cases 5–14× faster,
 so their samples there are short by design. Every bundle first calls `prelude.ts`, the store
-suite's core state plus the same for lite (a signal's own sub and a later sub's node).
+suite's core state plus the same for lite (two independent subscriptions on one signal).
 
 ## Running
 
@@ -55,8 +55,8 @@ bun $T size scheduled lite-sub lite-scheduled lite-composed
 
 `size` takes its entries from the first variant listed, so list one tier's variants at a time. Its
 entries (size.ts) are N bindings, each a signal shown in a node and written by the node's click
-handler: `app1`, `app8` in the column's main form (effects on stage1, subs on lite) and `sub1`,
-`sub8` as subs; the scheduled forms use `requestAnimationFrame`, and a composition is written once
+handler: `app1`, `app8` in the column's main form (effects on stage1, subscriptions on lite) and `sub1`,
+`sub8` as subscriptions; the scheduled forms use `requestAnimationFrame`, and a composition is written once
 per app. mem counts bytes, which do not depend on the machine: on a cloud machine leave it out
 (`--cases='^(?!mem)'`, bench/cloud/README.md "The cloud profile").
 
@@ -89,16 +89,16 @@ about 6–21% on geomeans and 6–37% per case. Ratios to `effect` (stage1) and 
 | `lite-scheduled` subfn2000_k8  | 0.13* | 0.11* | 0.11*  | 0.13*         |
 | `lite-composed` subfan256_k1   | 1.10  | 3.16* | 4.05*  | 2.63*         |
 
-| mem, B per observer                  | bun             | node            | chrome          | chrome-maglev   |
-| ------------------------------------ | --------------- | --------------- | --------------- | --------------- |
-| effect / scheduled / composed effect | 144 / 352 / 336 | 160 / 384 / 352 | 80 / 192 / 176  | 80 / 192 / 176  |
-| sub / scheduled / composed sub       | 224 / 368 / 448 | 264 / 384 / 520 | 132 / 192 / 260 | 132 / 192 / 260 |
-| lite sub / scheduled / composed      | 48 / 368 / 224  | 56 / 368 / 240  | 28 / 184 / 120  | 28 / 184 / 120  |
+| mem, B per runner                                | bun             | node            | chrome          | chrome-maglev   |
+| ------------------------------------------------ | --------------- | --------------- | --------------- | --------------- |
+| effect / scheduled / composed effect             | 144 / 352 / 336 | 160 / 384 / 352 | 80 / 192 / 176  | 80 / 192 / 176  |
+| subscription / scheduled / composed subscription | 224 / 368 / 448 | 264 / 384 / 520 | 132 / 192 / 260 | 132 / 192 / 260 |
+| lite subscription / scheduled / composed         | 48 / 368 / 224  | 56 / 368 / 240  | 28 / 184 / 120  | 28 / 184 / 120  |
 
 `size` (brotli, Bun then terser / swc, Δ vs the base): `scheduled` app1 +109 / +109 B, sub1 +85 /
 +79 B; `composed` app1 +83 / +104 B; `lite-scheduled` sub1 +116 / +130 B; `lite-composed` +48 /
 +54 B.
 
-The suite's first smoke run found lite's `scheduledSub` walking every sub of its signal per
+The suite's first smoke run found lite's `scheduledSub` walking every subscriber to its signal per
 scheduler callback (`lite-scheduled` subfan256_k1 33.5× on bun); the lite rows above are after
 that fix.

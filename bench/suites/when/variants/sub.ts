@@ -1,4 +1,4 @@
-// The source form on sub: one signal's value, no predicate tracking. The sub disposes itself
+// The source form using `sub()`: one signal's value, no predicate tracking. The subscription disposes itself
 // through owner() and calls fn, which sub() calls untracked, under itself.
 import { dispose, type Effect, owner, type Signal, sub } from "stage1/src/signal.ts";
 

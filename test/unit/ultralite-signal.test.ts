@@ -1,6 +1,6 @@
-// stage1/ultralite's signals beyond lite-contract.test.ts (which runs its one-sub tests on this
-// tier): one sub per signal (a second is a dev error; production replaces the first), the signal as
-// the handle, every write calling the sub at once (nested inside callbacks), errors, the stack edge
+// stage1/ultralite's signals beyond lite-contract.test.ts (which runs its one-subscription tests on this
+// tier): one subscription per signal (a second is a dev error; production replaces the first), the signal as
+// the handle, every write calling the subscription at once (nested inside callbacks), errors, the stack edge
 // and memory. Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
 // oxlint-disable node/no-process-env
 
@@ -21,7 +21,7 @@ import {
 
 const DEV = process.env.NODE_ENV !== "production";
 
-/** A sub that records every value it is called with. */
+/** A subscription that records every value it is called with. */
 const watch = <T>(source: Signal<T>): T[] => {
   const seen: T[] = [];
   sub(source, (value) => {
@@ -40,7 +40,7 @@ const outcome = (fn: () => void): { error: unknown } | undefined => {
   return undefined;
 };
 
-/** One callback for subs whose calls do not matter. */
+/** One callback for subscriptions whose calls do not matter. */
 const noop = (): void => {};
 
 /** How many of 20 objects from `make` survive a full collection. */
@@ -57,7 +57,7 @@ const heap = (): number => {
   return heapStats().heapSize;
 };
 
-/** Signals in a chain: each one's sub writes its value to the next. */
+/** Signals in a chain: each one's subscription writes its value to the next. */
 const chain = (links: number) => {
   const signals = Array.from({ length: links + 1 }, () => signal(0));
   for (let index = 0; index < links; index++) {
@@ -129,14 +129,14 @@ describe("ultralite signals", () => {
       expect(lite.get(source)).toBe(0);
     });
 
-    test("sub of a stage1/lite signal throws", () => {
+    test("calling sub() with a stage1/lite signal throws", () => {
       expect.assertions(1);
       expect(() => sub(lite.signal(0) as never, noop)).toThrow(
         /^stage1: sub of an object, not a stage1\/ultralite signal/u,
       );
     });
 
-    test("dispose of a stage1/lite sub's handle throws", () => {
+    test("dispose of a stage1/lite subscription's handle throws", () => {
       expect.assertions(1);
       const source = lite.signal(0);
       const handle = lite.sub(source, noop);
@@ -145,7 +145,7 @@ describe("ultralite signals", () => {
       }).toThrow(/^stage1: dispose of an object, not a stage1\/ultralite signal/u);
     });
 
-    test("dispose of a stage1/lite sub's handle leaves that sub", () => {
+    test("dispose of a stage1/lite subscription's handle leaves that subscription", () => {
       expect.assertions(1);
       const source = lite.signal(0);
       const seen: number[] = [];
@@ -178,24 +178,27 @@ describe("ultralite signals", () => {
     });
   });
 
-  describe("one sub per signal", () => {
-    test("a sub's handle is its signal", () => {
+  describe("one subscription per signal", () => {
+    test("a subscription's handle is its signal", () => {
       expect.assertions(1);
       const source = signal(0);
       expect(sub(source, noop)).toBe(source as unknown as Effect);
     });
 
-    test.if(DEV)("dev: a second sub on a signal holding a live sub throws", () => {
-      expect.assertions(1);
-      const source = signal(0);
-      sub(source, noop);
-      expect(() => {
+    test.if(DEV)(
+      "dev: a second subscription on a signal holding a live subscription throws",
+      () => {
+        expect.assertions(1);
+        const source = signal(0);
         sub(source, noop);
-      }).toThrow(/^stage1: sub of a signal that already has a sub; dispose that first$/u);
-    });
+        expect(() => {
+          sub(source, noop);
+        }).toThrow(/^stage1: sub of a signal that already has a sub; dispose that first$/u);
+      },
+    );
 
     test.if(DEV)(
-      "dev: a rejected second sub is never called and leaves the first subscribed",
+      "dev: a rejected second subscription is never called and leaves the first subscribed",
       () => {
         expect.assertions(1);
         const source = signal(0);
@@ -212,7 +215,7 @@ describe("ultralite signals", () => {
     );
 
     test.if(!DEV)(
-      "production: a second sub replaces the first, which is never called again",
+      "production: a second subscription replaces the first, which is never called again",
       () => {
         expect.assertions(1);
         const source = signal(0);
@@ -224,7 +227,7 @@ describe("ultralite signals", () => {
     );
 
     test.if(!DEV)(
-      "production: a sub made inside the replaced sub's call gets that call's later write",
+      "production: a subscription made inside the replaced subscription's call gets that call's later write",
       () => {
         expect.assertions(1);
         const source = signal(0);
@@ -240,7 +243,7 @@ describe("ultralite signals", () => {
       },
     );
 
-    test("a callback that disposes its own sub may sub its signal again", () => {
+    test("a callback that disposes its own subscription may subscribe to its signal again", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -257,7 +260,7 @@ describe("ultralite signals", () => {
       expect(seen).toEqual([1, 2]);
     });
 
-    test("a sub made after its signal's sub was disposed is called once per change", () => {
+    test("a subscription made after its signal's subscription was disposed is called once per change", () => {
       expect.assertions(1);
       const source = signal(0);
       dispose(sub(source, noop));
@@ -268,7 +271,7 @@ describe("ultralite signals", () => {
       expect(seen).toEqual([0, 1, 2]);
     });
 
-    test("a handle disposed twice leaves its signal free for the next sub", () => {
+    test("a handle disposed twice leaves its signal free for the next subscription", () => {
       expect.assertions(1);
       const source = signal(0);
       const handle = sub(source, noop);
@@ -279,7 +282,7 @@ describe("ultralite signals", () => {
       expect(seen).toEqual([0, 1]);
     });
 
-    test("Accepted tradeoff: disposing a handle again after its signal got a new sub disposes that sub", () => {
+    test("Accepted tradeoff: disposing a handle again after its signal got a new subscription disposes that subscription", () => {
       expect.assertions(1);
       const source = signal(0);
       const first = sub(source, noop);
@@ -290,7 +293,7 @@ describe("ultralite signals", () => {
       expect(seen).toEqual([0]);
     });
 
-    test("Accepted tradeoff: a first call that disposes its sub, subs its signal again and throws leaves the signal with no sub", () => {
+    test("Accepted tradeoff: a first call that disposes its subscription, subscribes to its signal again and throws leaves the signal with no subscription", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -309,7 +312,7 @@ describe("ultralite signals", () => {
   });
 
   describe("writes", () => {
-    test("a sub is called with its signal already holding the new value", () => {
+    test("a subscription is called with its signal already holding the new value", () => {
       expect.assertions(1);
       const source = signal(0);
       const held: number[] = [];
@@ -320,7 +323,7 @@ describe("ultralite signals", () => {
       expect(held).toEqual([0, 1]);
     });
 
-    test("a write in a callback calls the written signal's sub before the callback goes on", () => {
+    test("a write in a callback calls the written signal's subscription before the callback goes on", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -351,7 +354,7 @@ describe("ultralite signals", () => {
       expect(log).toEqual(["start 0", "end 0", "start 1", "start 2", "end 2", "end 1"]);
     });
 
-    test("a sub that writes its own signal below a bound is called with each value up to it", () => {
+    test("a subscription that writes its own signal below a bound is called with each value up to it", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -362,7 +365,7 @@ describe("ultralite signals", () => {
       expect([seen, get(source)]).toEqual([[0, 1, 2, 3], 3]);
     });
 
-    test("an error from the sub a callback's write calls is thrown into that callback", () => {
+    test("an error from the subscription a callback's write calls is thrown into that callback", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -382,7 +385,7 @@ describe("ultralite signals", () => {
       expect(caught).toEqual({ error });
     });
 
-    test("a 10k chain of subs, each writing the next signal, reaches the last", () => {
+    test("a 10k chain of subscriptions, each writing the next signal, reaches the last", () => {
       expect.assertions(1);
       const { head, last } = chain(10_000);
       set(head, 1);
@@ -404,7 +407,7 @@ describe("ultralite signals", () => {
   });
 
   describe("errors", () => {
-    test("sub rethrows a first call's thrown undefined", () => {
+    test("sub() rethrows a first call's thrown undefined", () => {
       expect.assertions(1);
       expect(
         outcome(() => {
@@ -416,7 +419,7 @@ describe("ultralite signals", () => {
       ).toEqual({ error: undefined });
     });
 
-    test("a sub whose first call threw undefined is never called again", () => {
+    test("a subscription whose first call threw undefined is never called again", () => {
       expect.assertions(1);
       const source = signal(0);
       let calls = 0;
@@ -431,7 +434,7 @@ describe("ultralite signals", () => {
       expect(calls).toBe(1);
     });
 
-    test("a write rethrows the error its sub threw", () => {
+    test("a write rethrows the error its subscription threw", () => {
       expect.assertions(1);
       const source = signal(0);
       const error = new Error("sub");
@@ -445,7 +448,7 @@ describe("ultralite signals", () => {
       ).toEqual({ error });
     });
 
-    test("a write whose sub throws has stored the value", () => {
+    test("a write whose subscription throws has stored the value", () => {
       expect.assertions(1);
       const source = signal(0);
       sub(source, (value) => {
@@ -457,7 +460,7 @@ describe("ultralite signals", () => {
       expect(get(source)).toBe(1);
     });
 
-    test("a sub that threw on a write is called on the next change", () => {
+    test("a subscription that threw on a write is called on the next change", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -537,7 +540,7 @@ describe("ultralite signals", () => {
       expect(seen).toEqual([0, 1]);
     });
 
-    test("a sub that throws at the stack limit leaves its callback unsubscribed", () => {
+    test("a subscription that throws at the stack limit leaves its callback unsubscribed", () => {
       expect.assertions(1);
       const failed: [Signal<number>, { calls: number }][] = [];
       atEdge(() => {
@@ -561,11 +564,11 @@ describe("ultralite signals", () => {
   });
 
   describe("memory", () => {
-    test("a signal keeps none of the callbacks of the subs made and disposed on it", async () => {
+    test("a signal keeps none of the callbacks of the subscriptions made and disposed on it", async () => {
       expect.assertions(1);
       const source = signal(0);
       const alive = await survivors(() => {
-        // A distinct callback per sub, each held only by it
+        // A distinct callback per subscription, each held only by it
         const callback = (): void => {};
         dispose(sub(source, callback));
         return callback;
@@ -590,14 +593,14 @@ describe("ultralite signals", () => {
       expect(alive).toBeLessThan(10);
     });
 
-    test("a sub allocates nothing", () => {
+    test("a subscription allocates nothing", () => {
       expect.assertions(1);
       const sources = Array.from({ length: 100_000 }, () => signal(0));
       const before = heap();
       for (const source of sources) sub(source, noop);
       const grown = heap() - before;
       set(sources[0], 1); // the signals live past the measurement
-      // A node or closure per sub is 32 B or more on JSC: 3.2 MB
+      // A node or closure per subscription is 32 B or more on JSC: 3.2 MB
       expect(grown).toBeLessThan(400_000);
     });
 

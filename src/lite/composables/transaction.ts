@@ -1,6 +1,6 @@
 // transaction for stage1/lite: the same staged signal-write transaction as stage1's
 // (../../composables/transaction.ts, whose header documents it), publishing through this tier's
-// `batch` and `set`. Its readers are subs: once the callback returns they are called after all
+// `batch` and `set`. Its subscribers are subscriptions: once the callback returns they are called after all
 // the staged values are written (inside a callback or batch, when that ends).
 
 // Short names and `as` casts are deliberate (bytes), as in the core; dev checks read process.env.

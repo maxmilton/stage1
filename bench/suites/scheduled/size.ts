@@ -2,8 +2,8 @@
 // an app ships for N bindings, each a signal shown in a node and written by the node's click
 // handler, in the variant's form. Entries:
 //   app1, app8   N bindings in the variant's main form: effects on stage1 (effect, scheduledEffect
-//                on requestAnimationFrame, or the composition), subs on lite
-//   sub1, sub8   N bindings as subs (sub, scheduledSub on requestAnimationFrame, or the composition)
+//                on requestAnimationFrame, or the composition), subscriptions on lite
+//   sub1, sub8   N bindings as subscriptions (`sub()`, `scheduledSub()` on requestAnimationFrame, or the composition)
 // The compositions are the adapters' (variants/composed.ts, lite-composed.ts), written once per app.
 
 // Bindings are numbered `i`, as the entries name their signals (s0, s1, …)
@@ -36,7 +36,7 @@ interface Form {
   head: string;
   /** Binding `i` (signal `s<i>`, node `nodes[i]`) in the main form. */
   app: (i: number) => string;
-  /** Binding `i` as a sub. */
+  /** Binding `i` as a subscription. */
   sub: (i: number) => string;
   info: string;
 }

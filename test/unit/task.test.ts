@@ -1,7 +1,7 @@
 // What task promises (src/composables/task.ts: header comment and JSDoc; README "Async data").
 // Loads are settled by hand; `after` waits for the callbacks chained on a load's promise. bun test
 // fails the running test on an unhandled rejection (Bun 1.4.4), so every test also checks that it
-// leaves none; a reader's throw is one, caught by `catching`, and whether it is reported as one is
+// leaves none; a subscriber's throw is one, caught by `catching`, and whether it is reported as one is
 // observed in a subprocess (test/fixtures/reader-error.ts). Run in both modes: `bun test`
 // (development checks on) and `NODE_ENV=production bun test`.
 
@@ -59,7 +59,7 @@ describe("task", () => {
     };
   };
 
-  /** Each state a reader effect of `t` sees, as "status:value". */
+  /** Each state an effect subscribed to `t` sees, as "status:value". */
   const seen = (t: ReadonlySignal<TaskState<unknown>>): string[] => {
     const log: string[] = [];
     effect(() => {
@@ -1599,7 +1599,7 @@ describe("task: development checks", () => {
       const loads: Promise<number>[] = [];
       const sc = scope(() => {
         effect(() => {
-          // Lands before the task the effect reads, each time; its reader makes no task
+          // Lands before the task the effect reads, each time; its subscriber makes no task
           const side = task(() => Promise.resolve(0));
           effect(() => {
             get(side);

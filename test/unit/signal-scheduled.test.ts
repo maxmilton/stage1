@@ -1,7 +1,7 @@
-// The scheduled runners' contract (src/signal.ts I10, src/lite/signal.ts I7): scheduledEffect and
-// scheduledSub run like effect and sub at creation and in the flush (lite: the pass) their
+// The scheduled runners' contract (src/signal.ts I10, src/lite/signal.ts I7): `scheduledEffect()` and
+// `scheduledSub()` run like `effect()` and `sub()` at creation and in the flush (lite: the pass) their
 // scheduler's callback starts; a change between those asks the scheduler once, and the callback
-// runs them only if an observation differs or was forced. scheduledSub's subs-only contract runs on
+// runs them only if an observation differs or was forced. `scheduledSub()`'s subscription contract runs on
 // stage1 and stage1/lite; what needs a graph or owners (computed sources, tracking, ownership)
 // runs on stage1 alone. Most tests drive a manual scheduler; some run the default
 // (queueMicrotask). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun
@@ -132,7 +132,7 @@ describe("scheduledEffect scheduling", () => {
     expect([pending, seen]).toEqual([1, [0, 1, 2]]);
   });
 
-  test("changes to several deps run it once", () => {
+  test("changes to several dependencies run it once", () => {
     expect.assertions(1);
     const m = manual();
     const seen: string[] = [];
@@ -234,7 +234,7 @@ describe("scheduledEffect scheduling", () => {
   });
 
   // This immediate duplicate does not establish safety of stale callbacks across requests.
-  test("Characterization: an immediate second callback runs nothing, even after its run wrote a dep", () => {
+  test("Characterization: an immediate second callback runs nothing, even after its run wrote a dependency", () => {
     expect.assertions(1);
     const held: (() => void)[] = [];
     const a = signal(0);
@@ -348,7 +348,7 @@ describe("scheduledEffect dependencies", () => {
     expect(seen).toEqual(["1:2:2", "3:6:4"]);
   });
 
-  test("a change to one dep after another's change and undo runs it", () => {
+  test("a change to one dependency after another's change and undo runs it", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
@@ -364,7 +364,7 @@ describe("scheduledEffect dependencies", () => {
     expect(seen).toEqual(["00", "01"]);
   });
 
-  test("a dep its last run did not read asks nothing", () => {
+  test("a dependency its last run did not read asks nothing", () => {
     expect.assertions(1);
     const m = manual();
     const flag = signal(true);
@@ -380,7 +380,7 @@ describe("scheduledEffect dependencies", () => {
     expect(m.pending).toBe(0);
   });
 
-  test("a dep its last run read first asks", () => {
+  test("a dependency its last run read first asks", () => {
     expect.assertions(1);
     const m = manual();
     const flag = signal(true);
@@ -575,7 +575,7 @@ describe("scheduledEffect ownership and cleanup", () => {
     expect(m.pending).toBe(0);
   });
 
-  test("a write in its cleanup to a dep is read by the run after it, and asks nothing more", () => {
+  test("a write in its cleanup to a dependency is read by the run after it, and asks nothing more", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
@@ -623,7 +623,7 @@ describe("scheduledEffect ownership and cleanup", () => {
 });
 
 describe("scheduledEffect writes and errors", () => {
-  test("its own write to a dep after reading it does not run it again", () => {
+  test("its own write to a dependency after reading it does not run it again", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
@@ -637,7 +637,7 @@ describe("scheduledEffect writes and errors", () => {
     expect([runs, a.v, m.pending]).toEqual([1, 1, 0]);
   });
 
-  test("its own write to a dep after reading it leaves the next change to run it", () => {
+  test("its own write to a dependency after reading it leaves the next change to run it", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
@@ -654,7 +654,7 @@ describe("scheduledEffect writes and errors", () => {
     expect(seen).toEqual([0, 5, 7]);
   });
 
-  test("its own write to a dep before reading it reads the new value, and asks nothing", () => {
+  test("its own write to a dependency before reading it reads the new value, and asks nothing", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
@@ -778,7 +778,7 @@ describe("scheduledEffect writes and errors", () => {
     expect([before, seen]).toEqual([[0], [0, 2]]);
   });
 
-  test("after an error in a scheduled run, a change to a dep it read before the error runs it", () => {
+  test("after an error in a scheduled run, a change to a dependency it read before the error runs it", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
@@ -981,7 +981,7 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     expect([before, pending, seen]).toEqual([[0], 1, [0, 2]]);
   });
 
-  test("behind another sub on its signal, changes call fn once, and only fn, at the callback", () => {
+  test("behind another subscription on its signal, changes call fn once, and only fn, at the callback", () => {
     expect.assertions(1);
     const m = manual();
     const s = t.signal(0);
@@ -1152,7 +1152,7 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     }
   });
 
-  test("[VAL-01] a scheduled sub created after a trigger does not inherit force", () => {
+  test("[VAL-01] a scheduled subscription created after a trigger does not inherit force", () => {
     expect.assertions(1);
     const m = manual();
     const s = t.signal({ value: 0 });
@@ -1273,7 +1273,7 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     expect([seen, m.pending]).toEqual([[0, 5], 0]);
   });
 
-  test("writes in fn reach other subs after fn returns", () => {
+  test("writes in fn reach other subscriptions after fn returns", () => {
     expect.assertions(1);
     const m = manual();
     const s = t.signal(0);
@@ -1490,7 +1490,7 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
 });
 
 describe("scheduledSub on stage1/lite only", () => {
-  test("a nested scheduled sub does not inherit an ordinary callback's force", () => {
+  test("a nested scheduled subscription does not inherit an ordinary callback's force", () => {
     expect.assertions(2);
     const a = lite.signal({ n: 0 });
     const b = lite.signal(0);
@@ -1528,7 +1528,7 @@ describe("scheduledSub on stage1/lite only", () => {
     if (handle !== undefined) lite.dispose(handle);
   });
 
-  test("a disposed first scheduled sub's callback is collectable while the source lives", async () => {
+  test("a disposed first scheduled subscription's callback is collectable while the source lives", async () => {
     expect.assertions(1);
     const sources: lite.Signal<number>[] = [];
     const alive = await survivors(() => {
@@ -1653,7 +1653,7 @@ describe("scheduledSub on stage1 only", () => {
     expect([...tbody.children].map((tr) => tr.className)).toEqual(["1-dark", "2-dark"]);
   });
 
-  // As in sub's call: a list's reconcile cannot stop when a row's cleanup disposed what calls it
+  // As in an ordinary subscription's callback: a list's reconcile cannot stop when a row's cleanup disposed what calls it
   test.if(DEV)("dev checks: fn may create after disposing it", () => {
     expect.assertions(1);
     const m = manual();

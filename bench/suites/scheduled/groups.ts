@@ -2,11 +2,11 @@
 // each group in a fresh process or page per column per round; cases.ts implements them, in this
 // order (a case measures in the JIT state the cases before it leave).
 //
-// Names: `d<D>_k<K>` one observer of D signals, K writes then the scheduler's drain (one op);
-// `comp4` its deps are computeds; `batch16` the K writes in one batch; `fn2000` fn folds its sum
-// 2000 times (`subfn2000`: the sub's fn); `dyn` fn reads a flag, then one of two signals; `nest`
-// each fn run makes 4 effects; `fan256` / `subfan256` 256 observers of one signal; `create_*` /
-// `dispose_*` ns per observer; `mem_*` bytes per observer.
+// Names: `d<D>_k<K>` one runner observing D signals, K writes then the scheduler's drain (one op);
+// `comp4` its dependencies are computeds; `batch16` the K writes in one batch; `fn2000` fn folds its sum
+// 2000 times (`subfn2000`: the subscription's fn); `dyn` fn reads a flag, then one of two signals; `nest`
+// each fn run makes 4 effects; `fan256` / `subfan256` 256 subscribers to one signal; `create_*` /
+// `dispose_*` ns per runner; `mem_*` bytes per runner.
 
 /** A signal or computed of the column's tier, opaque to the cases. */
 export type Sig = object;
@@ -30,9 +30,12 @@ export interface ScheduledApi {
   computed: ((fn: () => number) => Sig) | undefined;
   /** stage1: a plain effect (nest_k8's children); undefined on lite. */
   effect: ((fn: () => void) => Handle) | undefined;
-  /** One observer running `fn` (which reads `deps`) in the column's form; undefined on lite. */
+  /**
+   * One effect running `fn` (which reads the supplied dependencies) in the column's form; undefined
+   * on lite.
+   */
   observe: ((fn: () => void, schedule: Scheduler, deps: readonly Sig[]) => Handle) | undefined;
-  /** One observer of `source` calling `fn` with its value in the column's form. */
+  /** One subscription to `source` calling `fn` with its value in the column's form. */
   observeSub: (source: Sig, fn: (value: number) => void, schedule: Scheduler) => Handle;
   drop: (handle: Handle) => void;
 }

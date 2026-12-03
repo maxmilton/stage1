@@ -1,5 +1,5 @@
 // Writes made at once inside one batch, each signal's previous value journalled and written back,
-// newest first, when the callback (or a savepoint's) throws: ordinary readers and computeds see the
+// newest first, when the callback (or a savepoint's) throws: ordinary subscribers and computeds see the
 // speculative values, and an abort makes a second round of writes.
 // oxlint-disable typescript/explicit-member-accessibility typescript/non-nullable-type-assertion-style
 // oxlint-disable no-multi-assign id-length

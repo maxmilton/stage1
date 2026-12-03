@@ -1,4 +1,4 @@
-// sub.ts with a check of the signal's own value first (`.v`): no sub when it holds already (fn
+// sub.ts with a check of the signal's own value first (`.v`): no subscription when it holds already (fn
 // then runs as the caller's code, and the handle is undefined).
 import { dispose, type Effect, owner, type Signal, sub } from "stage1/src/signal.ts";
 

@@ -65,7 +65,7 @@ const graph =
     return layer;
   };
 
-/** An observer summing every leaf (a consumer's effect body), one per case. */
+/** An effect body summing every leaf, one per case. */
 const observer =
   ({ read }: ColdApi): Observe =>
   (leaves) => {

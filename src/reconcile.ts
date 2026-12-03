@@ -6,11 +6,11 @@
 // with no others left to place go in in order.
 //
 // The full tier imports no signal module here: `list` returns the rows function, and
-// the app wires it with its tier's sub, `sub(items, rows)`. The list only reconciles: it keeps no
+// the app wires it with its tier's `sub()`, `sub(items, rows)`. The list only reconciles: it keeps no
 // state per row beyond the row itself and exposes none, so finding a row (to select it, say) is the
 // app's, which already holds what it needs (README "Selecting a row"). The list never touches
 // owners: what `create` and `update` make belongs to whatever calls the rows function (on the full
-// tier, the sub, until it is disposed). Rows that own effects opt in through `drop`, which runs for
+// tier, the subscription, until it is disposed). Rows that own effects opt in through `drop`, which runs for
 // each row the list removes, clears or replaces, while the row is still in the DOM.
 // The list keeps the items array it is given and diffs the next call's against it, so an array it
 // has rendered must not change in place (pass a new one); if it did, a dev build throws at the
@@ -19,9 +19,9 @@
 // `create`, `update` and `drop` must not throw (unsupported: the rows no longer match the items,
 // a connected parent can remain detached in production); a dev build restores the parent and
 // wraps the error. Calling the rows function again while it reconciles is unsupported; a dev build throws. When a stage1 or
-// stage1/lite sub runs the reconcile, a create, update or drop callback that writes the items
-// reconciles again after it (those subs deliver a write made in a callback after that callback
-// returns). A write delivered at once re-enters: under stage1/ultralite's sub (it has no batch), or
+// stage1/lite subscription runs the reconcile, a create, update or drop callback that writes the items
+// reconciles again after it (those subscriptions deliver a write made in a callback after that callback
+// returns). A write delivered at once re-enters: under stage1/ultralite's subscription (it has no batch), or
 // on any tier when the rows function was called outside every callback and batch. Dev builds also
 // tell a full core when a create or update runs (`watchRows` in ./dev.ts), so it can warn about
 // what rows make outside a scope.

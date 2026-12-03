@@ -43,8 +43,8 @@ export const valueName = (value: unknown): string => {
 // ── Checkers ─────────────────────────────────────────────────────────────────
 
 /**
- * Full core (`start`, `run`): throws if a runner's fn (an effect's or scope's) returned neither a
- * function, its cleanup, nor undefined; clears that value first.
+ * Full core (`init`, `run`): throws if an effect's or scope's fn returned neither a cleanup
+ * function nor undefined; clears that value first.
  */
 export const checkReturn = (runner: { v: unknown }): void => {
   if (runner.v !== undefined && typeof runner.v !== "function") {
@@ -70,7 +70,8 @@ const warned = /* @__PURE__ */ new WeakSet<object>();
 
 /**
  * Every tier's `set`: warns, once per signal, of a write of NaN to a signal that holds NaN. ===
- * counts it as a change, so it runs the readers again (endlessly from a sub that makes it).
+ * counts it as a change, so it notifies the subscribers again (endlessly from a subscription that
+ * makes it).
  */
 export const checkNaN = (signal: { readonly v: unknown }, value: unknown): void => {
   if (Number.isNaN(value) && Number.isNaN(signal.v) && !warned.has(signal)) {
@@ -187,8 +188,8 @@ export const unwatched = <R>(fn: () => R): R => {
 
 /**
  * Full core (`create`): for a node made under `owner` while a list call runs, warns once per list
- * when its create makes it `unscoped` (an effect, sub, computed, or cleanup straight under a
- * re-running wiring, not in a scope of the row's own), and once per list when its update makes
+ * when its create makes it `unscoped` (an effect, subscription, computed, or cleanup straight under
+ * a re-running wiring, not in a scope of the row's own), and once per list when its update makes
  * anything straight under whatever runs it (never the row's).
  */
 export const checkRow = (owner: unknown, unscoped: boolean): void => {

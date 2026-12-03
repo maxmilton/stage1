@@ -4,9 +4,9 @@
 //   value satisfies it. Values written grow across samples, so no write is a no-op.
 // - Each case builds its own signals, computeds and callbacks once per case, never per sample, and
 //   has its own loop code, so no timed call site sees two cases' functions. What a column makes per
-//   condition (its observer, a predicate closure over `get`) is the column's cost.
+//   condition (its reactive resources and predicate closure over `get`) is the column's cost.
 // - A condition that keeps observing (guarded, flagged) is dropped before the case's next write, so
-//   no op pays for an earlier op's observer; `cycle`, `wait10`, `cancel` and `and3` time that drop,
+//   no op pays for an earlier condition's reactive resources; `cycle`, `wait10`, `cancel` and `and3` time that drop,
 //   as an owner's disposal (a no-op for a condition that disposed itself).
 // - Sizes aim at ~10 ms per sample on `when` (the base) per engine `[bun, node, chromium]`, set from
 //   a smoke run's per-op times on a 2-vCPU VM, so full-size samples run up to that.

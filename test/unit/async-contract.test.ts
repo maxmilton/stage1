@@ -363,8 +363,8 @@ describe("task", () => {
       expect(made).toStrictEqual([0, 1, 2]);
     });
 
-    // Why it is a sub
-    test("trap: with an effect in the sub's place, that key is missed", () => {
+    // Why it is a subscription
+    test("trap: with an effect in the subscription's place, that key is missed", () => {
       expect.assertions(1);
       const id = signal(0);
       const made: number[] = [];
@@ -439,8 +439,8 @@ describe("task", () => {
   });
 
   describe("its owner", () => {
-    // A leak and a stale view: a sub keeps what its calls make
-    test("trap: made in a sub's callback, it outlives the call that made it", () => {
+    // A leak and a stale view: a subscription keeps what its calls make
+    test("trap: made in a subscription's callback, it outlives the call that made it", () => {
       expect.assertions(1);
       const id = signal(1);
       const tick = signal(0);
@@ -713,7 +713,10 @@ describe("task", () => {
       },
     );
 
-    /** How often a ring warns: `count` tasks, each landing's reader of which runs the next one. */
+    /**
+     * How often a ring warns: `count` tasks, with each task's subscriber running the next one on
+     * landing.
+     */
     const ring = async (count: number): Promise<number> => {
       using warn = spyOn(console, "warn").mockImplementation(noop);
       const ticks = Array.from({ length: count }, () => signal(0));
@@ -1000,7 +1003,7 @@ describe("abortable", () => {
     expect([atWrite, signals[0].aborted]).toStrictEqual([false, true]);
   });
 
-  // Regression: its run carries the flags that a sub has, between runs
+  // Regression: its run carries the flags that a subscription has, between runs
   test.serial.if(DEV)("a call in a scheduledEffect does not warn", () => {
     expect.assertions(1);
     expect(
@@ -1117,7 +1120,7 @@ describe("abortable", () => {
     },
   );
 
-  test("in a sub's callback, a scope per call, the last one's disposed, aborts the last load", () => {
+  test("in a subscription's callback, a scope per call, the last one's disposed, aborts the last load", () => {
     expect.assertions(1);
     const id = signal(0);
     const signals: AbortSignal[] = [];
@@ -1142,7 +1145,7 @@ describe("abortable", () => {
   });
 
   // The scope hides the mistake from the development check
-  test("trap: in a sub's callback, a scope that is not disposed leaves the last load", () => {
+  test("trap: in a subscription's callback, a scope that is not disposed leaves the last load", () => {
     expect.assertions(1);
     const id = signal(0);
     const signals: AbortSignal[] = [];

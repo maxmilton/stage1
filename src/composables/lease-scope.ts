@@ -17,7 +17,7 @@
 //
 // The first acquisition makes a scope under `provider` and runs `init` in it, untracked, as
 // `scope(init)` does; later ones share it, and the last release disposes it (its work, then the
-// cleanup `init` returned). So the resource's effects, subs, computeds, scopes and cleanups belong
+// cleanup `init` returned). So the resource's effects, subscriptions, computeds, scopes and cleanups belong
 // to it, not to the first acquirer: disposing one consumer leaves it running for the others. The
 // ownership tree is unchanged: consumers hold a count, not an edge.
 //

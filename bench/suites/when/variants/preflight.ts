@@ -1,4 +1,4 @@
-// An untracked check first: no observer when the condition holds already (fn then runs as the
+// An untracked check first: no effect when the condition holds already (fn then runs as the
 // caller's code, and the handle is undefined); else Option A (self.ts).
 import {
   dispose,

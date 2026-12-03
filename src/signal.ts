@@ -1,6 +1,6 @@
-// Signals, computeds, effects, subs and scopes: an ownership-first intrusive tree over a
-// single-colour, value-recording dependency graph. An effect, sub or scope owns the effects, subs,
-// computeds, scopes and cleanups (`defer`) its run, or a `within` it, creates: they are disposed,
+// Signals, computeds, effects, subscriptions and scopes: an ownership-first intrusive tree over a
+// single-colour, value-recording dependency graph. An effect, subscription or scope owns the
+// runners, computeds, scopes and cleanups (`defer`) its run, or a `within` it, creates: they are disposed,
 // newest first, when it is disposed, and an effect's also before it re-runs.
 //
 // Public contract and tier profiles: ../docs/signal-semantics.md.
@@ -15,54 +15,57 @@
 // - I1 Marking propagates from a newly marked node to its subscribers, stopping at marked nodes.
 //   Ordinary runs restore that closure through repair. This is not a global invariant: validation
 //   clears a mark when it descends into a node, and a scheduled check may leave later computed
-//   deps marked under its unmarked runner until its callback (I10).
+//   dependencies marked under its unmarked runner until its callback (I10).
 //   Clearing on descent also makes validation terminate on cycles, which remain unsupported.
-// - I2 A link's `v` is the value its subscriber read, or, after a `trigger` of its dep, `queue`:
-//   no node holds it (unless a RangeError cut a trigger short), so the next check sees a change. A
-//   run that reads a source again after its stamp was voided (I4) links it again, so every value
-//   the run read has a link. A node is current when every link's `v` is its dep's current `v`
-//   (deps validated first). A computed's throw is a new `v` each time (a box of the error, F.X).
-// - I3 Runners (effects, subs, scopes, cleanup nodes) keep their children in `s`, newest first. A
-//   child's `n` is its older sibling and `p` its newer one, or its owner if it is the newest.
-//   Effects, subs and scopes keep in `o` their climb target: the nearest effect or sub above them.
-// - I4 Stamp: `runs` is the running reader's id (an effect's or sub's run or first run, a computed's
-//   evaluation). Each run takes a fresh id from `ids` and gives back the id it found when it ends,
-//   so what runs inside it (a nested run, untracked code) leaves its id as it was. A source's `o`
-//   is the id of the last run that read it (NONE: none); before id reuse, `o === runs` means the
-//   running reader linked it in this run. `set` above depth 0 and an evaluation reset it (its value
+// - I2 A link's `v` is the value its target read from its source, or `queue` after triggering
+//   its source: no node holds it (unless a RangeError cut a trigger short), so the next check sees
+//   a change. A run that reads a source again after its stamp was voided (I4) links it again,
+//   so every value the run read has a link. A target is current when every link's `v` is its
+//   source's current `v` (dependencies validated first). A computed's throw is a new `v` each time
+//   (a box of the error, F.Thrown).
+// - I3 Owners keep their children (including cleanup nodes) in `s`, newest first. A child's
+//   `n` is its older sibling and `p` its newer one, or its owner if it is the newest.
+//   Effects, subscriptions and scopes keep in `o` their nearest ancestor runner, if any.
+// - I4 Stamp: `runId` is the running target's id (a runner's run or a computed's
+//   evaluation). Each run takes a fresh id from `lastRunId` and gives back the id it found when it
+//   ends, so what runs inside it (a nested run, untracked code) leaves its id as it was. A source's `o`
+//   is the id of the last run that read it (Id.None: none); before id reuse, `o === runId` means the
+//   running target linked it in this run. `set` above depth 0 and an evaluation reset it (its value
 //   may change while a run that read it is open). A read first tries the link after the cursor (static
 //   re-runs), then the stamp. Ids repeat after 2^30 runs.
-// - I5 Cursor: while an effect, sub or computed runs, its `v` is the last dep link its run read
-//   (undefined before the first); the run's end stores the cleanup or value there.
-// - I6 A marked effect is queued or running. A running effect a write marks (its own, its
+// - I5 Cursor: while a runner or computed runs, its `v` is the last dependency link its run
+//   read (undefined before the first); the run's end stores the cleanup or value there.
+// - I6 A marked runner is queued or running. A running effect a write marks (its own, its
 //   cleanups', its children's first runs') does not run again for it: its run's end validates its
-//   marked deps (restoring I1) and unmarks it, so its queue entry does nothing. Its links keep the
-//   values it read, so a later check re-runs it if the write changed them for good. A sub stays
+//   marked dependencies (restoring I1) and unmarks it, so its queue entry does nothing. Its links
+//   keep the values it read, so a later check re-runs it if the write changed them for good. A subscription stays
 //   marked instead: its queue entry calls its fn again if the value moved, and what climbs to it
-//   waits for that (`climb`: nothing runs while an effect or sub above it is marked).
-// - I7 `depth` is above 0 while a batch, flush, effect's or sub's first run or disposal is open:
+//   waits for that (`climb`: nothing runs while a runner above it is marked).
+// - I7 `depth` is above 0 while a batch, flush, runner's first run or disposal is open:
 //   writes then only mark and queue. A scope's body does not hold it (owner scopes), nor does a
 //   `within`: at depth 0 their writes run what they reach at once. At a completed delivery boundary
-//   no effect is marked or running (computeds stay marked until read) and no tracker is set; a
+//   no runner is marked or running (computeds stay marked until read) and no tracker is set; a
 //   computed evaluated by a later get may set a tracker while depth stays 0. The owner at that
-//   boundary is none, the scope whose body runs, or a `within` target. A re-run sets tracker and
-//   owner and leaves them set (its teardown runs as its own); the flush gives back the owner it found and
-//   no tracker.
+//   boundary is none, the scope whose body runs, or the owner passed to `within`. A re-run sets
+//   tracker and owner and leaves them set (its teardown runs as its own); the flush gives back
+//   the owner it found and no tracker.
 // - I8 Teardown: children and cleanup nodes newest first, in one list, then the node's own
 //   cleanup. A node leaves its owner's list only when its teardown is done, so a `dispose` that
 //   re-enters a teardown (a cleanup disposing an ancestor) drains its remaining work first.
 //   An already executing cleanup still returns to its original caller afterward.
 // - I9 Cleanup exceptions are caught (dev builds console.error them; production drops them), so
-//   they do not interrupt ordinary teardown. A dispose may still throw when its end flushes a
+//   they do not interrupt ordinary teardown. A `dispose` may still throw when `leave` flushes a
 //   notification caused by a cleanup's write and that notification throws.
-// - I10 A scheduled effect or sub (`scheduledEffect`, `scheduledSub`) calls its fn in its first
+// - I10 A scheduled effect or subscription (`scheduledEffect`, `scheduledSub`) calls its fn in its first
 //   run, the flush that run ends, and the flush its scheduler's callback starts (live runs), as
-//   effect() and sub() do. Its other runs are checks: a check calls no fn, preserves the deps and
-//   cleanup of the last live run, and asks the scheduler once. F.S runners skip `trim`: a sub has
-//   one fixed dep, and a scheduled effect's check reads no new deps. A check leaves `v` as its
-//   cleanup, not a cursor (I5). The callback validates it again and starts a flush
-//   with it only if a value still differs. An effect is F.E|F.S between live runs (a check keeps
-//   its children and cleanup) and F.E during them (its teardown, and writes that reach it, as I6).
+//   effect() and sub() do. Its other runs are checks: a check calls no fn, preserves the
+//   dependencies and cleanup of the last live run, and asks the scheduler once. F.Persistent
+//   runners skip `trim`: a subscription has one fixed dependency, and a scheduled effect's check reads no
+//   new dependencies. A check leaves `v` as its cleanup, not a cursor (I5). The callback validates
+//   it again and flushes it only if a value still differs. A scheduled effect is
+//   F.Runner|F.Persistent between live runs
+//   (a check keeps its children and cleanup) and F.Runner during them (its teardown, and writes
+//   that reach it, as I6).
 //
 // Execution choices (FREEDOM-01; what this core does, not promises):
 // - Sibling order: creation order (the stack drain). Several errors in one flush: the last one
@@ -90,22 +93,22 @@
 // Lifecycle and delivery boundary details (see the public contract):
 // - Cleanup reads are untracked. What a cleanup creates belongs to the ambient owner: during a
 //   re-run's teardown, the effect re-running (I7); during explicit disposal, the caller's owner.
-// - A trigger, then a set back to the value its readers read, before they run (in a batch or a
-//   run) still runs them: an extra run, never a missed one. A sub that triggers its source on every
+// - A trigger, then a set back to the value its subscribers read, before they run (in a batch or a
+//   run) still runs them: an extra run, never a missed one. A subscription that triggers its source on every
 //   call is an endless write loop.
-// - A sub's later call that writes its source and then throws is called again in the same flush.
+// - A subscription's later call that writes its source and then throws is called again in the same flush.
 //   A node whose creation rethrows an error from the flush that ends its own effect()/sub() is
-//   disposed. A computed as a sub's source works as `get` reads it (its error reaches the writer).
+//   disposed. A computed as a subscription's source works as `get` reads it (its error reaches the writer).
 //
 // Known implementation limitations, not guarantees for other implementations:
 // ../docs/signal-design.md#known-limitations-and-proposed-changes
 // - Ids wrap after 2^30 runs; a retained old stamp can collide with a reused id (I4).
 // - Under a disposed owner, a cleanup still creates under that owner: an open run's end disposes
 //   it, but a teardown that disposed its own effect ends no run, so later creations can live on.
-//   Dev builds throw for reactive creation there, except during a sub's call.
-// - A `within` whose target is disposed during its fn: what fn then makes under it lives on until
-//   the target is disposed again (dev builds throw at the creation or when fn returns, even where
-//   an open run of the target, or of an owner above it, would dispose it).
+//   Dev builds throw for reactive creation there, except during a subscription's call.
+// - An owner disposed during `within`: what fn then makes under it lives on until that owner is
+//   disposed again (dev builds throw at the creation or when fn returns, even where an open run
+//   of that owner, or of an owner above it, would dispose it).
 //
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
 // Short names, `=== undefined` tests and chained assignments are deliberate (bytes; V8 speed), and
@@ -134,19 +137,19 @@ import {
  * (./dev.ts), Bun keeps its top-level consts as vars but still inlines enum members (dist.test.ts).
  */
 const enum F {
-  L = 0, // signal: no bits; test kinds with !(f & (F.C | F.E | F.S))
-  C = 1, // computed
-  E = 2, // effect: a runner that tracks its reads and re-runs when they change
-  S = 4, // keeps its children until disposed: scope (a fn), cleanup node (none); with F.E, a sub
-  M = 8, // marked: a dep may have changed since the last run or evaluation
-  D = 16, // disposed
-  X = 32, // computed: its getter threw; `v` is a box `{ v }` of the error
-  R = 64, // dev builds only: a computed whose getter is running (cycle check)
+  Signal = 0, // signal: no bits; test kinds with !(f & (F.Computed | F.Runner | F.Persistent))
+  Computed = 1,
+  Runner = 2, // effect or subscription
+  Persistent = 4, // scope or cleanup; with F.Runner: subscription or scheduled effect between live runs
+  Marked = 8, // a dependency may have changed since the last run or evaluation
+  Disposed = 16,
+  Thrown = 32, // computed: its getter threw; `v` is a box `{ v }` of the error
+  Evaluating = 64, // dev builds only: a computed whose getter is running (cycle check)
 }
-/** Run ids wrap below 2^30 to stay small integers; NONE is no run's. */
+/** Run ids wrap below 2^30 to stay small integers; None is no run's. */
 const enum Id {
-  MASK = 0x3fffffff,
-  NONE = -1,
+  Mask = 0x3fffffff,
+  None = -1,
 }
 
 /**
@@ -154,21 +157,21 @@ const enum Id {
  * last Link died deoptimized every function that used one (V8).
  */
 interface Link {
-  D: Node; // dep
-  S: Node; // subscriber
-  v: unknown; // the value S read from D (I2)
-  d: Link | undefined; // next dep of S (continues S's `d`)
-  p: Link | undefined; // previous (newer) subscriber of D
-  n: Link | undefined; // next (older) subscriber of D (named apart from Node.s: sharing it stops JSC inlining run)
+  S: Node; // source (dependency)
+  T: Node; // target (subscriber)
+  v: unknown; // the value the target read from the source (I2)
+  d: Link | undefined; // next dependency of T (continues T's `d`)
+  p: Link | undefined; // previous (newer) subscriber link of S
+  n: Link | undefined; // next (older) subscriber link of S (named apart from Node.s: sharing it stops JSC inlining run)
 }
 
 class Node {
   declare f: F; // bit flags
-  declare v: unknown; // signal/computed: value (or error, F.X); runner: its cleanup; running: cursor (I5)
-  declare g: (() => unknown) | undefined; // computed getter; effect/sub fn; scope fn (body only)
-  declare d: Link | undefined; // deps, in read order
-  declare s: Link | Node | undefined; // signal/computed: subscriber links; runner: children
-  declare o: Node | number | undefined; // signal/computed: stamp (I4); effect/sub/scope: reactive ancestor, climb target (I3)
+  declare v: unknown; // signal/computed: value (or error, F.Thrown); runner: its cleanup; running: cursor (I5)
+  declare g: (() => unknown) | undefined; // computed getter; runner fn; scope fn (body only)
+  declare d: Link | undefined; // dependency links, in read order
+  declare s: Link | Node | undefined; // source: subscriber links; owner: children
+  declare o: Node | number | undefined; // source: stamp (I4); runner/scope: nearest ancestor runner (I3)
   declare n: Node | undefined; // older sibling
   declare p: Node | undefined; // newer sibling, or the owner (I3)
   constructor(f: F, g: (() => unknown) | undefined, v: unknown, p: Node | undefined) {
@@ -177,7 +180,7 @@ class Node {
     this.g = g;
     this.d = undefined;
     this.s = undefined;
-    this.o = Id.NONE;
+    this.o = Id.None;
     this.n = undefined;
     this.p = p;
   }
@@ -217,17 +220,17 @@ export interface Scope {
   readonly [brand]: "scope";
 }
 
-/** The effect, sub or computed whose reads subscribe it. */
+/** The target whose reads are being tracked. */
 let tracker: Node | undefined;
-/** The runner that owns what is created now. */
+/** The owner of what is created now. */
 let owner: Node | undefined;
-/** The running reader's id (I4). */
-let runs = 0;
+/** The running target's id (I4). */
+let runId = 0;
 /** The last run id handed out. */
-let ids = 0;
-/** Batches, flushes, first runs and disposals in progress: effects wait while above 0 (I7). */
+let lastRunId = 0;
+/** Batches, flushes, first runs and disposals in progress: runners wait while above 0 (I7). */
 let depth = 0;
-/** Effects to run (a stack: the flush pops the newest entry); also a value no node holds (I2). */
+/** Runners to execute (a stack: the flush pops the newest entry); also a value no node holds (I2). */
 const queue: (Node | undefined)[] = [];
 let tail = 0;
 /** Walk stack (links), shared by mark and changed; each walk pops back to where it started. */
@@ -235,7 +238,7 @@ const stack: (Link | undefined)[] = [];
 let sp = 0;
 
 export const signal = <T>(value: T): Signal<T> =>
-  new Node(F.L, undefined, value, undefined) as unknown as Signal<T>;
+  new Node(F.Signal, undefined, value, undefined) as unknown as Signal<T>;
 
 /** A new node, the newest child of the current owner (I3). */
 const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
@@ -245,16 +248,19 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
       report("critical", "effect, sub, computed, scope, or defer inside a computed");
     }
     // The owner disposed itself in this run: its end disposes what the rest creates, so only a
-    // cleanup (it then runs) is meaningful. A sub's call is exempt, however deep the owner: it may
-    // be a list's reconcile that cannot stop when a row's cleanup or effect disposed the sub; the
-    // ends of the runs in progress dispose what the rest made, silently (a `within` target that
-    // died during its fn may have no such end: `within` checks it when fn returns)
-    if (o !== undefined && o.f & F.D && calling === 0 && g !== undefined) {
+    // cleanup (it then runs) is meaningful. A subscription's call is exempt, however deep the owner: it may
+    // be a list's reconcile that cannot stop when a row's cleanup or effect disposed the subscription; the
+    // ends of the runs in progress dispose what the rest made, silently (an owner disposed during
+    // `within` may have no such end: `within` checks it when fn returns)
+    if (o !== undefined && o.f & F.Disposed && subDepth === 0 && g !== undefined) {
       report("critical", "effect, sub, computed, or scope under a disposed owner");
     }
-    // Unscoped: made straight under a re-running wiring (an effect or sub), and not a scope (F.S
-    // with a fn; a sub, F.E|F.S, and a cleanup node, F.S with none, are not)
-    checkRow(o, o !== undefined && (o.f & F.E) !== 0 && (f !== F.S || g === undefined));
+    // Unscoped: made straight under a re-running wiring (an effect or subscription), and not a scope
+    // (F.Persistent with a fn; a subscription, F.Runner|F.Persistent, and a cleanup node, F.Persistent with none, are not)
+    checkRow(
+      o,
+      o !== undefined && (o.f & F.Runner) !== 0 && (f !== F.Persistent || g === undefined),
+    );
   }
   const n = new Node(f, g, v, o);
   if (o !== undefined) {
@@ -274,42 +280,43 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
  * See ../docs/signal-semantics.md (COMP-01) for getter restrictions and cache validity.
  */
 export const computed = <T>(fn: () => T): Computed<T> =>
-  create(F.C | F.M, fn, undefined) as unknown as Computed<T>;
+  create(F.Computed | F.Marked, fn, undefined) as unknown as Computed<T>;
 
 /**
- * First run of a new effect, sub or scope: no teardown or trim (a first run only appends links),
- * and the tracker, owner and run id given back. An effect's or sub's holds the flush like a batch
- * (a scope's body does not: I7); if the run or the flush after it throws, the node is disposed.
+ * First run of a new effect, subscription or scope: no teardown or trim (a first run only appends
+ * links), and the tracker, owner and run id given back. An effect or subscription holds the flush
+ * during its initial call, like a batch (a scope's body does not: I7); if the run or the flush
+ * after it throws, the node is disposed.
  */
-const start = (n: Node): Node => {
+const init = (n: Node): Node => {
   const pt = tracker;
   const po = owner;
-  const pr = runs;
+  const pr = runId;
   const d = depth;
-  // Its climb target (I3): its owner if that is an effect or sub, else its owner's
-  n.o = po === undefined || po.f & F.E ? po : po.o;
+  // Nearest ancestor runner (I3): its owner if that is a runner, else its owner's ancestor runner
+  n.o = po === undefined || po.f & F.Runner ? po : po.o;
   owner = n;
-  if (n.f & F.E) {
+  if (n.f & F.Runner) {
     depth++;
     tracker = n;
-    runs = ids = (ids + 1) & Id.MASK;
+    runId = lastRunId = (lastRunId + 1) & Id.Mask;
   } else tracker = undefined;
   try {
     n.v = (n.g as () => unknown)();
     tracker = pt;
     owner = po;
-    runs = pr;
+    runId = pr;
     if (process.env.NODE_ENV !== "production") checkReturn(n);
     // Disposed during its run: dispose what the rest of it linked and made, and its cleanup
-    if (n.f & F.D) kill(n);
-    else if (n.f & F.M) repair(n);
-    if (n.f & F.E) end();
+    if (n.f & F.Disposed) destroy(n);
+    else if (n.f & F.Marked) repair(n);
+    if (n.f & F.Runner) leave();
     // A scope never runs again: it lets its fn (and what that holds) go
     else n.g = undefined;
   } catch (error) {
     tracker = pt;
     owner = po;
-    runs = pr;
+    runId = pr;
     depth = d;
     dispose(n as unknown as Effect);
     throw error;
@@ -320,29 +327,29 @@ const start = (n: Node): Node => {
 /** Runs `fn` now and again after the values it read change; a returned function is its cleanup. */
 // oxlint-disable-next-line typescript/no-invalid-void-type
 export const effect = (fn: () => void | (() => void)): Effect =>
-  start(create(F.E, fn, undefined)) as unknown as Effect;
+  init(create(F.Runner, fn, undefined)) as unknown as Effect;
 
 /**
  * Calls `fn(value)` untracked now and after each change of `source` (a signal, or a computed read
  * as `get` reads it); a write to it during `fn` calls `fn` again after it returns, until the value
- * is stable. What `fn` creates belongs to the sub, across calls, until the sub is disposed. A sub
- * is an effect that keeps its children (F.E|F.S) and stays marked after its own writes (I6,
- * `repair`).
+ * is stable. What `fn` creates belongs to the subscription, across calls, until the subscription is
+ * disposed. A subscription is a persistent runner that keeps its children (F.Runner|F.Persistent)
+ * and stays marked after its own writes (I6, `repair`).
  */
 export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) => void): Effect =>
-  start(
+  init(
     create(
-      F.E | F.S,
+      F.Runner | F.Persistent,
       (): void => {
         const value = get(source);
-        // `start` or the flush gives the tracker back
+        // `init` or the flush gives the tracker back
         tracker = undefined;
         if (process.env.NODE_ENV !== "production") {
-          calling++;
+          subDepth++;
           try {
             fn(value);
           } finally {
-            calling--;
+            subDepth--;
           }
         } else fn(value);
       },
@@ -356,107 +363,111 @@ export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) =
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
 export const scope = (fn: () => void | (() => void)): Scope =>
-  start(create(F.S, fn, undefined)) as unknown as Scope;
+  init(create(F.Persistent, fn, undefined)) as unknown as Scope;
 
 /** Calls `fn` when the current owner is disposed or, for an effect, before its next run. */
 export const defer = (fn: () => void): void => {
   if (process.env.NODE_ENV !== "production" && owner === undefined) {
     report("warn", "defer outside an effect, sub, or scope; its fn is never called");
   }
-  create(F.S, undefined, fn);
+  create(F.Persistent, undefined, fn);
 };
 
 export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
   const n = source as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(n, "get", "a signal or computed");
   // Signals and current computeds take one test; dev builds also send disposed and running ones,
-  // and runners (a cast reaches them: a tracked read would overwrite their climb target, `o`)
+  // and runners (a cast reaches them: a tracked read would overwrite their ancestor runner, `o`)
   if (
-    n.f & (process.env.NODE_ENV !== "production" ? F.M | F.X | F.D | F.R | F.E | F.S : F.M | F.X)
+    n.f
+    & (process.env.NODE_ENV !== "production"
+      ? F.Marked | F.Thrown | F.Disposed | F.Evaluating | F.Runner | F.Persistent
+      : F.Marked | F.Thrown)
   ) {
     return pull(n) as T;
   }
-  const t = tracker;
-  if (t !== undefined) track(n, t);
+  const target = tracker;
+  if (target !== undefined) track(n, target);
   return n.v as T;
 };
 
 /** `get` of a computed that is marked (or new) or holds an error. */
 const pull = (n: Node): unknown => {
   if (process.env.NODE_ENV !== "production") {
-    if (n.f & (F.E | F.S)) report("critical", "get of an effect, sub, or scope");
-    if (n.f & F.D) report("critical", "get of a disposed computed");
-    if (n.f & F.R) report("critical", "cycle: a computed read itself");
+    if (n.f & (F.Runner | F.Persistent)) report("critical", "get of an effect, sub, or scope");
+    if (n.f & F.Disposed) report("critical", "get of a disposed computed");
+    if (n.f & F.Evaluating) report("critical", "cycle: a computed read itself");
   }
-  if (n.f & F.M) refresh(n);
-  const t = tracker;
-  if (t !== undefined) track(n, t);
-  if (n.f & F.X) throw (n.v as { v: unknown }).v;
+  if (n.f & F.Marked) refresh(n);
+  const target = tracker;
+  if (target !== undefined) track(n, target);
+  if (n.f & F.Thrown) throw (n.v as { v: unknown }).v;
   return n.v;
 };
 
-/** Subscribes running `sub` to `n` at its cursor, unless this run did already (I4, I5). */
-const track = (n: Node, sub: Node): void => {
-  const c = sub.v as Link | undefined;
-  const next = c === undefined ? sub.d : c.d;
-  if (next !== undefined && next.D === n) {
+/** Links the running `target` to `source` at its cursor, unless this run did already (I4, I5). */
+const track = (source: Node, target: Node): void => {
+  const c = target.v as Link | undefined;
+  const next = c === undefined ? target.d : c.d;
+  if (next !== undefined && next.S === source) {
     // Read here last run (static re-runs)
-    next.v = n.v;
-    sub.v = next;
-    n.o = runs;
-  } else if (n.o !== runs) {
+    next.v = source.v;
+    target.v = next;
+    source.o = runId;
+  } else if (source.o !== runId) {
     // First read in this run, or again after a write voided its stamp (I2)
-    n.o = runs;
-    const h = n.s as Link | undefined;
-    const l: Link = { D: n, S: sub, v: n.v, d: next, p: undefined, n: h };
+    source.o = runId;
+    const h = source.s as Link | undefined;
+    const l: Link = { S: source, T: target, v: source.v, d: next, p: undefined, n: h };
     if (h !== undefined) h.p = l;
-    n.s = l;
-    if (c === undefined) sub.d = l;
+    source.s = l;
+    if (c === undefined) target.d = l;
     else c.d = l;
-    sub.v = l;
+    target.v = l;
   }
 };
 
-/** Unlinks `l` and the deps after it from their deps' subscribers. */
-const drop = (l: Link | undefined): void => {
+/** Unlinks `l` and the following dependency links from their sources' subscriber lists. */
+const unlink = (l: Link | undefined): void => {
   for (; l !== undefined; l = l.d) {
-    if (l.p === undefined) l.D.s = l.n;
+    if (l.p === undefined) l.S.s = l.n;
     else l.p.n = l.n;
     if (l.n !== undefined) l.n.p = l.p;
   }
 };
 
-/** Ends a run of `n` whose cursor is `last`: drops the deps after it (not read again), if any. */
-const trim = (n: Node, last: Link | undefined): void => {
-  const l = last === undefined ? n.d : last.d;
+/** Trims dependency links after `last`, the final cursor of `target`'s run. */
+const trim = (target: Node, last: Link | undefined): void => {
+  const l = last === undefined ? target.d : last.d;
   if (l !== undefined) {
-    if (last === undefined) n.d = undefined;
+    if (last === undefined) target.d = undefined;
     else last.d = undefined;
-    drop(l);
+    unlink(l);
   }
 };
 
-/** Brings marked computed `c` up to date: evaluates it if it is new or a dep's value changed. */
+/** Brings marked computed `c` up to date: evaluates it if it is new or a dependency's value changed. */
 const refresh = (c: Node): void => {
   if (c.d === undefined || changed(c)) recompute(c);
-  else c.f &= ~F.M;
+  else c.f &= ~F.Marked;
 };
 
 /**
- * Evaluates computed `c` as a run of its own (I4), boxing a throw (F.X): a new box each time, so a
- * throw is a change even from a return, or a throw, of the same value (I2). Then trims its deps.
+ * Evaluates computed `c` as a run of its own (I4), boxing a throw (F.Thrown): a new box each time,
+ * so a throw is a change even from a return, or a throw, of the same value (I2). Then trims its
+ * dependencies.
  */
 const recompute = (c: Node): void => {
   const pt = tracker;
-  const pr = runs;
+  const pr = runId;
   tracker = c;
-  runs = ids = (ids + 1) & Id.MASK;
+  runId = lastRunId = (lastRunId + 1) & Id.Mask;
   // Its value may change: a run in progress that read it reads it again through the slow path
-  c.o = Id.NONE;
-  c.f &= ~(F.M | F.X);
+  c.o = Id.None;
+  c.f &= ~(F.Marked | F.Thrown);
   c.v = undefined;
   if (process.env.NODE_ENV !== "production") {
-    c.f |= F.R;
+    c.f |= F.Evaluating;
     evaluating++;
   }
   let value: unknown;
@@ -464,60 +475,61 @@ const recompute = (c: Node): void => {
     value = (c.g as () => unknown)();
   } catch (error) {
     value = { v: error };
-    c.f |= F.X;
+    c.f |= F.Thrown;
   }
   if (process.env.NODE_ENV !== "production") {
-    c.f &= ~F.R;
+    c.f &= ~F.Evaluating;
     evaluating--;
   }
   tracker = pt;
-  runs = pr;
+  runId = pr;
   const last = c.v as Link | undefined;
   c.v = value;
   trim(c, last);
 };
 
 /**
- * Validates `n` (I1, I2): whether a dep's value differs from the one `n` read, after re-evaluating
- * the marked computeds on the way (iteratively: chains may be deep). Its caller unmarks `n`.
+ * Validates `target` (I1, I2): whether a dependency's value differs from the one it read, after
+ * re-evaluating the marked computeds on the way (iteratively: chains may be deep).
+ * Its caller unmarks the target.
  */
-const changed = (n: Node): boolean => {
+const changed = (target: Node): boolean => {
   const base = sp;
-  let l = n.d;
+  let l = target.d;
   for (;;) {
     if (l === undefined) {
-      // The node's deps are all as it read them; back to its reader's link
+      // The target's dependencies are all as it read them; back to the link of its subscriber
       if (sp === base) return false;
       l = stack[--sp] as Link;
     } else {
-      const d = l.D;
-      if (d.f & F.M) {
-        d.f &= ~F.M;
+      const source = l.S;
+      if (source.f & F.Marked) {
+        source.f &= ~F.Marked;
         stack[sp++] = l;
-        l = d.d;
-      } else if (l.v === d.v) {
+        l = source.d;
+      } else if (l.v === source.v) {
         l = l.d;
       } else {
         if (sp === base) return true;
-        recompute(l.S);
+        recompute(l.T);
         l = stack[--sp] as Link;
       }
     }
   }
 };
 
-/** Marks the subscriber of `l`, its older siblings and what reads them (I1); queues the effects. */
+/** Marks the targets of `l` and older subscriber links, and downstream targets (I1); queues runners. */
 const mark = (l: Link): void => {
   const base = sp;
   for (;;) {
-    const sub = l.S;
-    const f = sub.f;
-    if (!(f & F.M)) {
-      sub.f = f | F.M;
-      if (f & F.E) queue[tail++] = sub;
-      else if (sub.s !== undefined) {
+    const target = l.T;
+    const f = target.f;
+    if (!(f & F.Marked)) {
+      target.f = f | F.Marked;
+      if (f & F.Runner) queue[tail++] = target;
+      else if (target.s !== undefined) {
         if (l.n !== undefined) stack[sp++] = l.n;
-        l = sub.s as Link;
+        l = target.s as Link;
         continue;
       }
     }
@@ -541,7 +553,7 @@ export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void =
       if (depth !== 0) {
         mark(l);
         // A run in progress that read it reads it again through the slow path (I4)
-        s.o = Id.NONE;
+        s.o = Id.None;
       } else notify(l, value);
     }
   }
@@ -551,8 +563,8 @@ export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void =
 const notify = (l: Link, value: unknown): void => {
   // A differing direct observation proves eligibility. Restoration must check the other retained
   // observations: self-suppressed writes can leave them stale even with only one link here.
-  if (l.n === undefined && l.S.f & F.E) {
-    if (l.v !== value || changed(l.S)) flush(l.S);
+  if (l.n === undefined && l.T.f & F.Runner) {
+    if (l.v !== value || changed(l.T)) flush(l.T);
   } else {
     mark(l);
     if (tail !== 0) flush();
@@ -560,128 +572,132 @@ const notify = (l: Link, value: unknown): void => {
 };
 
 /** Leaves a batch, first run or disposal: the outermost one runs what was queued. */
-const end = (): void => {
+const leave = (): void => {
   if (--depth === 0 && tail !== 0) flush();
 };
 
 /**
- * Runs `e` (a write's only reader), then every queued effect, the newest entry first (siblings in
- * creation order). A throw does not stop it: every entry runs, then one error reaches the caller
+ * Executes `runner` if supplied, then every queued runner, newest entry first (siblings
+ * in creation order). A throw does not stop it: every entry runs, then one error reaches the caller
  * (dev builds: past a million runs, each entry left throws instead of running: `run`).
  */
-const flush = (e?: Node): void => {
+const flush = (runner?: Node): void => {
   // Runs leave their tracker and owner set: the flush gives back the owner it found (a scope's
   // body that wrote stays the owner) and no tracker (I7)
-  const o = owner;
+  const po = owner;
   // No error yet: a private object, so a thrown undefined is rethrown too
   let error: unknown = queue;
   depth = 1;
-  if (process.env.NODE_ENV !== "production") ran = 0;
+  if (process.env.NODE_ENV !== "production") attempts = 0;
   for (;;) {
     try {
-      if (e !== undefined) run(e);
+      if (runner !== undefined) run(runner);
       while (tail !== 0) {
-        const q = queue[--tail] as Node;
+        const queued = queue[--tail] as Node;
         queue[tail] = undefined;
         // Unmarked before any call: a stack overflow from here on leaves no popped runner marked
-        if (q.f & F.M) {
-          q.f &= ~F.M;
-          update(q);
+        if (queued.f & F.Marked) {
+          queued.f &= ~F.Marked;
+          update(queued);
         }
       }
       break;
       // `error` is the flush's result above
       // oxlint-disable-next-line unicorn/catch-error-name
     } catch (thrown) {
-      e = undefined;
+      runner = undefined;
       error = thrown;
     }
   }
   tracker = undefined;
-  owner = o;
+  owner = po;
   depth = 0;
   if (error !== queue) throw error;
 };
 
 /**
- * Brings effect or sub `e` (popped marked; the flush unmarked it) up to date once no effect or sub
+ * Brings `runner` (popped marked; the flush unmarked it) up to date once no effect or subscription
  * above it is marked (parent-first): `climb` picks the one to validate.
  */
-const update = (e: Node): void => {
-  if (e.o !== undefined) e = climb(e);
-  if (changed(e)) run(e);
+const update = (runner: Node): void => {
+  if (runner.o !== undefined) runner = climb(runner);
+  if (changed(runner)) run(runner);
 };
 
 /**
- * The runner to bring up to date for unmarked `e`: `e` if no effect or sub above it is marked. Else
- * `e` and each marked one above it but the topmost wait in the queue again, marked (the higher, the
- * sooner), and the topmost, unmarked, is returned (an effect's re-run disposes what it owns; a sub
- * keeps it, and its fn may throw or mark itself or an owner again). No call in between: a throw
- * strands none, and a stack overflow cannot repeat a climb: each retry of the flush unmarks a
- * runner or consumes an entry.
+ * The runner to bring up to date for unmarked `runner`: itself if no effect or subscription above
+ * it is marked. Else it and each marked one above it but the topmost wait in the queue again,
+ * marked (the higher, the sooner), and the topmost, unmarked, is returned (an effect's re-run
+ * disposes what it owns; a subscription keeps it, and its fn may throw or mark itself or an owner
+ * again). No call in between: a throw strands none, and a stack overflow cannot repeat a climb:
+ * each retry of the flush unmarks a runner or consumes an entry.
  */
-const climb = (e: Node): Node => {
-  for (let o = e.o as Node | undefined; o !== undefined; o = o.o as Node | undefined) {
-    if (o.f & F.M) {
-      e.f |= F.M;
-      queue[tail++] = e;
-      e = o;
-      e.f &= ~F.M;
+const climb = (runner: Node): Node => {
+  for (
+    let ancestor = runner.o as Node | undefined;
+    ancestor !== undefined;
+    ancestor = ancestor.o as Node | undefined
+  ) {
+    if (ancestor.f & F.Marked) {
+      runner.f |= F.Marked;
+      queue[tail++] = runner;
+      runner = ancestor;
+      runner.f &= ~F.Marked;
     }
   }
-  return e;
+  return runner;
 };
 
 /**
- * Re-runs effect or sub `e` from a flush, as its tracker and owner (I7: nothing to give back; its
- * teardown's cleanups run as its own too): its teardown, if it has children or a cleanup (a sub
- * keeps them), then its fn, tracked. A live effect drops the deps it did not read again; a sub
- * has one fixed dep and a scheduled effect's check preserves every dep (I10).
+ * Re-runs `runner` from a flush, as its tracker and owner (I7: nothing to give back; its teardown's
+ * cleanups run as its own too): its teardown, if it has children or a cleanup (a subscription keeps
+ * them), then its fn. A live effect drops the dependencies it did not read again; a subscription
+ * has one fixed dependency and a scheduled effect's check preserves every dependency (I10).
  */
-const run = (e: Node): void => {
+const run = (runner: Node): void => {
   // Dev builds: an endless write loop throws (the bound is far above any loop that settles); the
   // flush's catch then drains the queue, each run left throwing here too
   if (process.env.NODE_ENV !== "production") {
-    checkCycle(++ran, "cycle: a flush ran effects and subs a million times");
+    checkCycle(++attempts, "cycle: a flush ran effects and subs a million times");
   }
-  tracker = owner = e;
-  if ((e.s !== undefined || e.v !== undefined) && !(e.f & F.S)) {
-    reset(e);
+  tracker = owner = runner;
+  if ((runner.s !== undefined || runner.v !== undefined) && !(runner.f & F.Persistent)) {
+    teardown(runner);
     // A cleanup disposed it
-    if (e.f & F.D) return;
+    if (runner.f & F.Disposed) return;
   }
-  runs = ids = (ids + 1) & Id.MASK;
+  runId = lastRunId = (lastRunId + 1) & Id.Mask;
   // A scheduled check keeps the previous cleanup; live effects reset it.
-  let fn: unknown = e.v;
+  let cleanup: unknown = runner.v;
   try {
-    fn = (e.g as () => unknown)();
+    cleanup = (runner.g as () => unknown)();
   } finally {
-    const last = e.v as Link | undefined;
-    e.v = fn;
+    const last = runner.v as Link | undefined;
+    runner.v = cleanup;
     // Disposed during its run: dispose what the rest of it linked and made, and its cleanup
-    if (e.f & F.D) kill(e);
+    if (runner.f & F.Disposed) destroy(runner);
     else {
-      // Subs have one fixed dependency; scheduled effect checks preserve their entire live set.
-      if (!(e.f & F.S)) trim(e, last);
-      if (e.f & F.M) repair(e);
+      // Subscriptions have one fixed dependency; scheduled effect checks preserve their entire live set.
+      if (!(runner.f & F.Persistent)) trim(runner, last);
+      if (runner.f & F.Marked) repair(runner);
     }
   }
-  if (process.env.NODE_ENV !== "production") checkReturn(e);
+  if (process.env.NODE_ENV !== "production") checkReturn(runner);
 };
 
 /**
- * A write during runner `e`'s run reached it (I6): validates its marked deps and unmarks an effect
- * (its queue entry does nothing). A sub (F.S) stays marked: its entry calls fn again if the value
- * moved.
+ * A write during `runner`'s run reached it (I6): validates its marked dependencies and unmarks an
+ * effect (its queue entry does nothing). A subscription (F.Persistent) stays marked: its entry
+ * calls fn again if the value moved.
  */
-const repair = (e: Node): void => {
-  if (!(e.f & F.S)) e.f &= ~F.M;
-  for (let l = e.d; l !== undefined; l = l.d) if (l.D.f & F.M) refresh(l.D);
+const repair = (runner: Node): void => {
+  if (!(runner.f & F.Persistent)) runner.f &= ~F.Marked;
+  for (let l = runner.d; l !== undefined; l = l.d) if (l.S.f & F.Marked) refresh(l.S);
 };
 
 /** Disposes `n`'s children and cleanup nodes, newest first, then calls its cleanup (I8, I9). */
-const reset = (n: Node): void => {
-  while (n.s !== undefined) kill(n.s as Node);
+const teardown = (n: Node): void => {
+  while (n.s !== undefined) destroy(n.s as Node);
   const cleanup = n.v;
   n.v = undefined;
   // Not a function: undefined, or the cursor of a node disposed during its run
@@ -712,15 +728,15 @@ const reset = (n: Node): void => {
  * Disposes `n` and what it owns. Again (a cleanup below disposing an ancestor, or the end of a
  * run that disposed it), it finishes the teardown in progress and drops what was linked since.
  */
-const kill = (n: Node): void => {
-  n.f = (n.f & ~F.M) | F.D;
-  drop(n.d);
+const destroy = (n: Node): void => {
+  n.f = (n.f & ~F.Marked) | F.Disposed;
+  unlink(n.d);
   n.d = undefined;
-  if (!(n.f & F.C)) {
-    // A runner lets its fn go; a computed keeps its getter (F.D marks it dead): V8 recompiles the
+  if (!(n.f & F.Computed)) {
+    // A runner lets its fn go; a computed keeps its getter (F.Disposed marks it dead): V8 recompiles the
     // getters of computeds whose `g` was written after creation
     n.g = undefined;
-    reset(n);
+    teardown(n);
   }
   // Leaves its owner's list after its teardown, once (I8)
   const p = n.p;
@@ -744,14 +760,14 @@ export const dispose = (handle: Effect | Scope | Computed<unknown>): void => {
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "dispose inside a computed");
     checkNode(n, "dispose", "an effect, sub, scope, or computed");
-    if (!(n.f & (F.C | F.E | F.S))) report("critical", "dispose of a signal");
-    if (n.f & F.C && !(n.f & F.D) && n.s !== undefined) {
+    if (!(n.f & (F.Computed | F.Runner | F.Persistent))) report("critical", "dispose of a signal");
+    if (n.f & F.Computed && !(n.f & F.Disposed) && n.s !== undefined) {
       report("warn", "dispose of a computed that still has readers; a later get of it throws");
     }
   }
   depth++;
-  kill(n);
-  end();
+  destroy(n);
+  leave();
 };
 
 export const batch = <T>(fn: () => T): T => {
@@ -759,7 +775,7 @@ export const batch = <T>(fn: () => T): T => {
   try {
     return fn();
   } finally {
-    end();
+    leave();
   }
 };
 
@@ -775,8 +791,8 @@ export const untracked = <T>(fn: () => T): T => {
 };
 
 /**
- * The effect, sub or scope that owns what is created now, if any: keep it to create under it later
- * (an event, timer or promise callback) with `within`.
+ * The effect, subscription or scope that owns what is created now, if any: keep it to create under
+ * it later (an event, timer or promise callback) with `within`.
  */
 const getOwner = (): Effect | Scope | undefined => {
   if (process.env.NODE_ENV !== "production" && inComputed()) {
@@ -787,12 +803,12 @@ const getOwner = (): Effect | Scope | undefined => {
 export { getOwner as owner };
 
 /**
- * The effect, sub or scope that owns `handle`, if any: undefined for a root, and for a node
- * disposed and detached. Teardown keeps it linked until detachment, which reentrant disposal may
- * finish before an outer cleanup returns. Not its climb target (`o`, I3): that skips scopes. Walks
- * the newer siblings (I3: the owner is the `p` whose newest child is the node walked from), so it
- * takes one step for its owner's newest child and one more per newer sibling, however they were
- * made.
+ * The effect, subscription or scope that owns `handle`, if any: undefined for a root, and for a
+ * node disposed and detached. Teardown keeps it linked until detachment, which reentrant disposal
+ * may finish before an outer cleanup returns. Unlike the ancestor runner (`o`, I3), this includes
+ * scopes. Walks the newer siblings (I3: the owner is the `p` whose newest child is the node walked
+ * from), so it takes one step for its owner's newest child and one more per newer sibling, however
+ * they were made.
  */
 export const ownerOf = (handle: Effect | Scope | Computed<unknown>): Effect | Scope | undefined => {
   let n = handle as unknown as Node;
@@ -812,11 +828,11 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "within inside a computed");
     checkNode(handle, "within", "an effect, sub, or scope");
-    if (!((handle as unknown as Node).f & (F.E | F.S))) {
+    if (!((handle as unknown as Node).f & (F.Runner | F.Persistent))) {
       report("critical", "within of a signal or computed");
     }
   }
-  if ((handle as unknown as Node).f & F.D) return undefined;
+  if ((handle as unknown as Node).f & F.Disposed) return undefined;
   const pt = tracker;
   const po = owner;
   tracker = undefined;
@@ -827,7 +843,10 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
       const value = unwatched(fn);
       // Disposed during fn, which made something under it after: unless a run of it (or of an
       // owner above it) is open, nothing disposes that; the check does not tell the cases apart
-      if ((handle as unknown as Node).f & F.D && (handle as unknown as Node).s !== undefined) {
+      if (
+        (handle as unknown as Node).f & F.Disposed
+        && (handle as unknown as Node).s !== undefined
+      ) {
         report(
           "critical",
           "effect, sub, computed, scope, or defer under a within target disposed during its fn",
@@ -843,8 +862,8 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
 };
 
 /**
- * Notifies what read `signal` that its value changed in place: a `set` of a value no reader has
- * seen (its readers' links forget the value they read, I2), without replacing or comparing it.
+ * Notifies existing subscribers of an in-place change to `signal`: a `set` of a value no subscriber
+ * has seen (their links forget the value they read, I2), without replacing or comparing it.
  * Shallow: a computed that returns the same reference stops it. A list needs a new array instead.
  *
  * NOTE: It is recommended to use the documented "tick" recipe, as it is both faster and smaller
@@ -853,13 +872,13 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
 export const trigger = <T>(signal: AnySignal<T>): void => {
   const s = signal as unknown as Node;
   // Before any write: a computed boxes this throw, and the signal must keep its value and its
-  // readers' links the values they read
+  // subscribers' links the values they read
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "trigger inside a computed");
     checkSignal(s, "trigger");
   }
   const value = s.v;
-  // No node holds `queue`: every reader's next check sees a changed value, and so does `set`
+  // No node holds `queue`: every subscriber's next check sees a changed value, and so does `set`
   for (let l = s.s as Link | undefined; l !== undefined; l = l.n) l.v = queue;
   s.v = queue;
   set(signal as Signal<T>, value as T);
@@ -893,28 +912,28 @@ export const scheduledEffect = (
   let pending = false;
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production") checkCallback();
-    // Disposed: `kill` dropped its deps, so nothing differs
+    // Disposed: `destroy` dropped its dependencies, so nothing differs
     if (pending) {
       pending = false;
       if (changed(n)) {
         // Live (I10) for the flush, even if it throws
-        n.f ^= F.S;
+        n.f ^= F.Persistent;
         try {
           flush(n);
         } finally {
-          n.f ^= F.S;
+          n.f ^= F.Persistent;
         }
       }
     }
   };
-  const n = start(
+  const n = init(
     create(
-      F.E,
+      F.Runner,
       (): unknown => {
-        const e = tracker as Node;
-        if (!(e.f & F.S)) return fn();
-        // A check: the run's end preserves deps and stores the cleanup back.
-        const cleanup = e.v;
+        const runner = tracker as Node;
+        if (!(runner.f & F.Persistent)) return fn();
+        // A check: the run's end preserves dependencies and stores the cleanup back.
+        const cleanup = runner.v;
         // Pending only once the call returns: one that throws leaves the next change to ask again
         if (!pending) {
           if (process.env.NODE_ENV !== "production") checkedSchedule(schedule, commit);
@@ -926,17 +945,17 @@ export const scheduledEffect = (
       undefined,
     ),
   );
-  n.f ^= F.S;
+  n.f ^= F.Persistent;
   return n as unknown as Effect;
 };
 
 /**
- * Calls `fn(value)` now, as `sub` does. After that, a change to `source` asks `schedule` (default
+ * Calls `fn(value)` now, as `sub()` does. After that, a change to `source` asks `schedule` (default
  * `queueMicrotask`) to call it later instead: changes made before then coalesce into one call with
  * the latest value, and none if the value is back to the one `fn` last got. What `fn` creates
- * belongs to it, across calls, until it is disposed. In the flush that calls it, it is a sub: a
- * write to `source` in `fn` calls `fn` again after it returns. Coalescing pending changes does not
- * promise at most one live call per scheduler callback or animation frame.
+ * belongs to it, across calls, until it is disposed. In the flush that calls it, it is a
+ * subscription: a write to `source` in `fn` calls `fn` again after it returns. Coalescing pending
+ * changes does not promise at most one live call per scheduler callback or animation frame.
  */
 export const scheduledSub = <T>(
   source: ReadonlySignal<T> | Computed<T>,
@@ -947,9 +966,9 @@ export const scheduledSub = <T>(
   let state = 2;
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production") checkCallback();
-    // No pending test: a sub's flush leaves its link current (it calls fn again until the value is
-    // stable), so an extra callback finds nothing changed, or calls fn early. Disposed: `kill`
-    // dropped its dep, so nothing differs
+    // No pending test: a subscription's flush leaves its link current (it calls fn again until the value is
+    // stable), so an extra callback finds nothing changed, or calls fn early. Disposed: `destroy`
+    // dropped its dependency, so nothing differs
     state = 0;
     if (changed(n)) {
       state = 2;
@@ -960,19 +979,19 @@ export const scheduledSub = <T>(
       }
     }
   };
-  const n = start(
+  const n = init(
     create(
-      F.E | F.S,
+      F.Runner | F.Persistent,
       (): void => {
         if (state & 2) {
           const value = get(source);
           tracker = undefined;
           if (process.env.NODE_ENV !== "production") {
-            calling++;
+            subDepth++;
             try {
               fn(value);
             } finally {
-              calling--;
+              subDepth--;
             }
           } else fn(value);
         } else if (!state) {
@@ -993,9 +1012,9 @@ export const scheduledSub = <T>(
 // current owner, `inject` returns the one of the nearest owner, from the current one up
 // (`ownerOf`). Not reactive: inject subscribes nothing, and a provide reaches only later injects
 // (provide a signal for a value that changes). A key is a WeakMap from owner to a box `{ v }`: an
-// explicit undefined shadows, and a replace (a sub's later call) is a field write that adds no
+// explicit undefined shadows, and a replace (a subscription's later call) is a field write that adds no
 // cleanup. The first provide on an owner defers the delete: an effect's before its re-run, a
-// scope's or sub's at disposal. Weak: a key keeps no owner alive.
+// scope's or subscription's at disposal. Weak: a key keeps no owner alive.
 
 /** A context key: `provide` registers a `T` by it, `inject` finds one. */
 export interface Context<in out T> {
@@ -1061,10 +1080,13 @@ export const inject = <T>(key: Context<T>): T | undefined => {
 /** Dev builds only: getters running (untracked inside one does not hide them). */
 let evaluating = 0;
 const inComputed = (): boolean => evaluating !== 0;
-/** Dev builds only: sub calls in progress (creating under a disposed owner is allowed there). */
-let calling = 0;
-/** Dev builds only: runs in the current flush (an endless write loop throws: `run`). */
-let ran = 0;
+/**
+ * Dev builds only: subscription calls in progress (creating under a disposed owner is allowed
+ * there).
+ */
+let subDepth = 0;
+/** Dev builds only: run attempts in the current flush (an endless write loop throws: `run`). */
+let attempts = 0;
 
 /**
  * Dev builds only: throws unless `n` is a node of this core, which `op` takes as `kind` (its kinds
@@ -1084,8 +1106,8 @@ const checkNode = (n: unknown, op: string, kind: string): void => {
 /** Dev builds only, `set` and `trigger` (`op`): throws unless `n` is a signal of this core. */
 const checkSignal = (n: Node, op: string): void => {
   checkNode(n, op, "a signal");
-  if (n.f & (F.C | F.E | F.S)) {
-    report("critical", `${op} of ${n.f & F.C ? "a computed" : "an effect, sub, or scope"}`);
+  if (n.f & (F.Computed | F.Runner | F.Persistent)) {
+    report("critical", `${op} of ${n.f & F.Computed ? "a computed" : "an effect, sub, or scope"}`);
   }
 };
 

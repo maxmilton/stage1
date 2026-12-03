@@ -1,6 +1,6 @@
 // The same windows from the public API, as an app writes them today. observe: an effect that reads
-// the deps and schedules fn, which runs in a `within` of the effect, so the effects fn makes are
-// the effect's (disposed at its next run: the next window's first write). observeSub: a sub that
+// the dependencies and schedules fn, which runs in a `within` of the effect, so the effects fn makes are
+// the effect's (disposed at its next run: the next window's first write). observeSub: a subscription that
 // keeps the latest value and schedules a `within` calling fn with it.
 import {
   type Computed,

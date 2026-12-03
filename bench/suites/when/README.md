@@ -5,20 +5,20 @@ What a one-shot reactive condition costs in each form stage1 can write it: `when
 (`examples/when-lite.ts`). Columns are `variants/*.ts` (variants/README.md has the adapter
 contract):
 
-| column      | tier   | form      | what it is                                                               |
-| ----------- | ------ | --------- | ------------------------------------------------------------------------ |
-| `when`      | stage1 | predicate | stage1's `when` (the base)                                               |
-| `self`      | stage1 | predicate | Option A: fn under the disposed observer                                 |
-| `restore`   | stage1 | predicate | Option B: fn under the caller's owner; with none, as `self`              |
-| `captured`  | stage1 | predicate | a captured handle and a completion flag                                  |
-| `guarded`   | stage1 | predicate | an effect testing the condition: keeps observing                         |
-| `flagged`   | stage1 | predicate | a completion flag only: the effect stays                                 |
-| `preflight` | stage1 | predicate | an untracked check first, else `self`                                    |
-| `computed`  | stage1 | predicate | a computed predicate and a sub in a scope                                |
-| `sub`       | stage1 | source    | a self-disposing sub of one signal                                       |
-| `sub-v`     | stage1 | source    | `sub` with the signal's `.v` checked first                               |
-| `lite`      | lite   | source    | examples/when-lite.ts: `.v` first, else a self-disposing sub (lite base) |
-| `lite-flag` | lite   | source    | a lite sub with a completion flag                                        |
+| column      | tier   | form      | what it is                                                                        |
+| ----------- | ------ | --------- | --------------------------------------------------------------------------------- |
+| `when`      | stage1 | predicate | stage1's `when` (the base)                                                        |
+| `self`      | stage1 | predicate | Option A: fn under the disposed effect                                            |
+| `restore`   | stage1 | predicate | Option B: fn under the caller's owner; with none, as `self`                       |
+| `captured`  | stage1 | predicate | a captured handle and a completion flag                                           |
+| `guarded`   | stage1 | predicate | an effect testing the condition: keeps observing                                  |
+| `flagged`   | stage1 | predicate | a completion flag only: the effect stays                                          |
+| `preflight` | stage1 | predicate | an untracked check first, else `self`                                             |
+| `computed`  | stage1 | predicate | a computed predicate and a subscription in a scope                                |
+| `sub`       | stage1 | source    | a self-disposing subscription to one signal                                       |
+| `sub-v`     | stage1 | source    | `sub` with the signal's `.v` checked first                                        |
+| `lite`      | lite   | source    | examples/when-lite.ts: `.v` first, else a self-disposing subscription (lite base) |
+| `lite-flag` | lite   | source    | a lite subscription with a completion flag                                        |
 
 `bun $T run when` runs `when self restore guarded sub`, the decision's columns (timed modes add
 `when~aa`). The multi group's predicate cases are n/a for the source form, and the multi and owned
@@ -65,7 +65,7 @@ bun $T size when lite lite-flag
 ```
 
 `size` (size.ts) takes each variant's form from its meta (list one tier at a time): `base` an app
-whose one binding an effect shows (lite: a sub), `one` a binding with only a condition, `app1` base
+whose one binding an effect shows (lite: a subscription), `one` a binding with only a condition, `app1` base
 plus the condition, `app8` eight such bindings. mem counts bytes, which do not depend on the
 machine (chrome-maglev's heap layout is chrome's): on a cloud machine time `^(?!mem)` and read mem
 from any run.

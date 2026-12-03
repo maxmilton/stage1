@@ -2,8 +2,8 @@
 // app has without them. Columns are variants/*.ts (variants.ts; any not starting with `_` or `.`):
 // on stage1 `effect` (effect() and sub() on every write: the base), `scheduled` (scheduledEffect()
 // and scheduledSub()) and `composed` (the same windows from the public API); on stage1/lite
-// `lite-sub` (lite's base), `lite-scheduled` and `lite-composed`. Lite columns run the sub, life
-// and mem groups' sub cases only (`--cases=sub`). Every src/ import resolves into this tree, or
+// `lite-sub` (lite's base), `lite-scheduled` and `lite-composed`. Lite columns run the `sub`, `life`
+// and mem groups' `sub` cases only (`--cases=sub`). Every src/ import resolves into this tree, or
 // into --root. Every bundle first calls prelude.ts (the app-state prelude).
 
 import { TREE } from "../../tool/config.ts";

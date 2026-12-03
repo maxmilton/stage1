@@ -1,10 +1,10 @@
 // The cold suite's groups and case names (stable: records compare by them). The runner runs each
 // group in a fresh process or page per column per round; cases.ts implements them, in this order.
 
-/** A source or a computed, opaque to the cases: only the adapter's functions touch it. */
+/** A source, opaque to the cases: only the adapter's functions touch it. */
 export type Node = object;
 
-/** A consumer's observer: called in its effect with the running generation's leaves. */
+/** A callback called in the consumer's effect with the running generation's leaves. */
 export type Observe = (leaves: readonly Node[]) => void;
 
 /** A subsystem the cases open (a consumer observing its leaves) and close again. */
@@ -24,7 +24,7 @@ export interface ColdApi {
   meta: Meta;
   source: (value: number) => Node;
   write: (source: Node, value: number) => void;
-  /** A tracked read of a source or computed. */
+  /** A tracked read of a source. */
   read: (node: Node) => number;
   computed: (fn: () => number) => Node;
   /** The strategy's subsystem around `build` (which makes the graph and returns its leaves). */

@@ -29,19 +29,21 @@
 //   runs again on every landing and makes a new task each time). In `fn`, read it only with `.v` (a
 //   tracked read reloads it on every landing), and not on its first run: `task` has not returned,
 //   so `user.v` throws there, which becomes the error state.
-// - Keys: the value is kept across keys, under the next key's pending or error state. And a reader
-//   of the key and the task can run before the task does (one made before it, say), with the new
+// - Keys: the value is kept across keys, under the next key's pending or error state. A subscriber
+//   to both the key and the task can run before the task does (one made before it, say), with the new
 //   key and the old record, a ready one included. Where that matters, compare a key the value
-//   carries (an error carries none), or give each key a scope for the task and its readers, made in
-//   a `sub` of the key (README "Async data"; an effect misses a write of the key by what it makes).
+//   carries (an error carries none), or give each key a scope for the task and its subscribers,
+//   made in a subscription to the key (README "Async data"; an effect misses a write of the key by what
+//   it makes).
 // - Lifetime: like an effect, it belongs to the current owner until that owner is disposed (a load
-//   in flight then never lands: a pending task stays pending, and its readers are told nothing) or,
-//   for an effect, runs again (its next run makes a new task). Make it in a scope you dispose (for
-//   a list row, in `drop`): made in a sub's callback or a list's create, it outlives the call that
+//   in flight then never lands: a pending task stays pending and its subscribers are told nothing)
+//   or, for an effect, runs again (its next run makes a new task). Make it in a scope you dispose (for
+//   a list row, in `drop`): made in a subscription's callback or a list's create, it outlives the call that
 //   made it, and made at top level it lives on. From an event handler or a later callback, make it
 //   inside `within(parent, …)`. The returned signal is not a handle: `dispose` of a signal throws
-//   in development builds and, when it has readers, never returns in production ones.
-// - Records: every landing writes a new record, so its readers run even when the value is the same.
+//   in development builds and, when it has subscribers, never returns in production ones.
+// - Records: every landing writes a new record, so it notifies subscribers even when the value
+//   is the same.
 //   A reader of the value alone goes through a computed, `computed(() => get(user).value)`, and so
 //   does a list, whose rows function takes arrays: `sub(computed(() => get(items).value), rows)`
 //   with a fallback (below), or `?? NONE` (one shared empty array) without one.
@@ -55,7 +57,7 @@
 //   `await` (changes data in place, commits a transaction, sends the next request) it does for a
 //   superseded run too: do it where the outcome is told (`abortable`'s handlers), or ask the
 //   abort's signal first. Data changed in place is not a task's value: the computed above then
-//   gives the same object, and tells its readers of the first landing only.
+//   gives the same object, and notifies its subscribers of the first landing only.
 // - What a load opens (a connection, a lock, a stream): a dropped outcome is told to nobody, so
 //   nobody closes it. Give it to the run's owner where it arrives: a `defer` in `fn`, before the
 //   first `await`, that closes it, or marks it to be closed when it comes. The kept value is then
@@ -70,14 +72,14 @@
 // - Owners: what `fn` makes lives until the next run or the disposal, not until the landing. After
 //   an `await` there is no context (`inject` before it), and `within(the owner kept, …)` belongs to
 //   the run that is current then: keep a scope that `fn` made instead, which ends with its run.
-// - Schedulers: schedule the readers (`scheduledSub(task, …)`, which also shows no pending state
+// - Schedulers: schedule the runners (`scheduledSub(task, …)`, which also shows no pending state
 //   for a load that lands before its turn), or the key; a load in a `scheduledEffect` goes on, and
 //   lands, under the new key until its turn.
-// - Landings: each is a run of its readers of its own (two that land in one turn run a reader of
-//   both twice), and not every reader sees every one: a reader that writes what `fn` reads starts
-//   the next load before those after it have run. A `sub` of the task that is made after
-//   such a reader misses that landing too: what must be told of each, once, is for `abortable`'s
-//   handlers, or for one `sub` made before all other readers.
+// - Landings: each has its own delivery (two that land in one turn run a subscriber of both twice),
+//   and not every subscriber sees every one: a subscriber that writes what `fn` reads starts the
+//   next load before those after it have run. A subscription to the task that is made after
+//   such a subscriber misses that landing too: what must be told of each, once, is for `abortable`'s
+//   handlers, or for one subscription made before all other subscribers.
 //
 // Recipes:
 // - Fallback: `task(load, NONE)` gives `value` the loader's type in every record: it is `NONE`
@@ -135,9 +137,9 @@
 // - An `fn` that throws before it has read anything has no input: nothing runs it again.
 // - An `fn` that disposes the task's owner: its promise never lands, but its plain value, or what
 //   it throws, is still written (a throw would otherwise be nowhere).
-// - A plain value lands during the run: a burst of synchronous changes runs the readers each time
+// - A plain value lands during the run: a burst of synchronous changes notifies subscribers each time
 //   (a `batch` delivers once).
-// - A reader's throw is never the task's error. During a promise's landing it rejects the promise
+// - A subscriber's throw is never the task's error. During a promise's landing it rejects the promise
 //   the task's `then` returned, so it is reported as an unhandled rejection; during a run (a plain
 //   value, the pending state) it reaches the write that ran the task again.
 // - A thenable's `then` is called in a job: a query builder starts its work there, untracked and
@@ -156,7 +158,7 @@
 //   only at the next run would miss disposal; a record as the token makes a local `set` drop the
 //   load, or, put back, gives a superseded run its right again; a key as the token lets a key's
 //   first load land for its second.
-// - `then(ok, fail)`: with `.catch`, or an `await` in the `try`, what a reader throws becomes the
+// - `then(ok, fail)`: with `.catch`, or an `await` in the `try`, what a subscriber throws becomes the
 //   task's error; with any wrapper (`new Promise`, an async function, one more `then`) a native
 //   promise lands a turn late, after those who await it. The intrinsic `then`: one that was set on
 //   the promise lands in the run, twice, or in the teardown (the old run's value under the next
@@ -171,14 +173,14 @@
 // - No token that waits with the last value: it showed the last key's value, ready, under the next
 //   key, and whoever wants it has a promise that never settles.
 // - Pending is written after `fn`, and only over another state: before it, `fn` would read its own
-//   pending state; always, a load that supersedes one in flight would run every reader.
+//   pending state; always, a load that supersedes one in flight would notify every subscriber.
 // - No reload on the task: it needs a hidden field, a map, or a signal in every task, reloaded or
 //   not. `reloadable` costs those who use it.
 //
 // Development builds check (each check sits behind `process.env.NODE_ENV`, so production builds
 // drop them, and this module's import of ../dev.ts with them):
 // - a task that runs again inside its own landing, or inside a landing its own led to (A's landing
-//   runs B, and B's runs A; up to 11 tasks round): `fn` reads the task with `get`, or a reader
+//   runs B, and B's runs A; up to 11 tasks round): `fn` reads the task with `get`, or a subscriber
 //   writes what `fn` reads. Warns once per task, also for an intended reload (pagination, retry, or
 //   polling that writes `fn`'s input on each landing);
 // - 10 tasks in a row, each made inside the landing of the one before: an effect that makes a task
@@ -310,7 +312,7 @@ const runTask = <T, Fallback>(
     if (process.env.NODE_ENV !== "production") checkOwn(watch as Watch);
     const promise = loadPromise<T | Idle>(out);
     if (promise) {
-      // Already pending (the first run, or a load it supersedes): no write, no reader runs. `.v`,
+      // Already pending (the first run, or a load it supersedes): no write, no subscriber runs. `.v`,
       // not get: a tracked read of its own state would re-run it on every landing. Read after fn:
       // what fn wrote to it stays. Pending is zero; falsy. Cleanup is not registered yet.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- this run is still active
@@ -318,7 +320,7 @@ const runTask = <T, Fallback>(
       if (process.env.NODE_ENV !== "production") (watch as Watch).loading = true;
       // A thenable settles once, in a job, after any teardown cleared its run's slots. An ordinary
       // promise passes through without an extra tick or object (./_internal.ts). Reactions use the
-      // intrinsic then(ok, fail), not .catch: a reader's throw stays reported; an overwritten
+      // intrinsic then(ok, fail), not .catch: a subscriber's throw stays reported; an overwritten
       // `then` on the promise cannot call back at once, twice, in a teardown, or never.
       // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
       void Promise.prototype.then.call(promise, ok, fail);
@@ -423,17 +425,17 @@ const checkRun = (watch: Watch): void => {
 // oxlint-disable id-length
 const checkOwn = (watch: Watch): void => {
   interface Read {
-    readonly D: { readonly v: unknown };
+    readonly S: { readonly v: unknown };
     readonly v: unknown;
     readonly d: Read | undefined;
   }
-  // The core's node: `d` its links, `v` its cursor
+  // The core's node: `d` its links, `v` its cursor; each link's `S` is its source
   const run = owner() as unknown as { readonly d: Read | undefined; readonly v: Read | undefined };
-  const stale = new Set<Read["D"]>();
+  const stale = new Set<Read["S"]>();
   let read = run.v === undefined ? undefined : run.d;
   while (read !== undefined) {
-    if (Object.is(read.v, read.D.v)) stale.delete(read.D);
-    else stale.add(read.D);
+    if (Object.is(read.v, read.S.v)) stale.delete(read.S);
+    else stale.add(read.S);
     read = read === run.v ? undefined : read.d;
   }
   if (stale.size > 0 && !watch.own) {
@@ -469,7 +471,7 @@ const land = <T, Fallback>(
     );
   }
   watch.loading = false;
-  // A reader of this landing may make, or run, a task whose plain value lands inside it
+  // A subscriber may make, or run, a task whose plain value lands inside this landing
   const prev = landing;
   landing = watch;
   try {

@@ -1,6 +1,6 @@
 // task, IDLE, abortable, and reloadable against a model of their documented rules: seeded random
 // programs over two chained tasks (the second follows the first one's value). After each step the
-// records, the runs of each fn, what each reader saw, and which signals are aborted must be the
+// records, the runs of each fn, what each subscriber saw, and which signals are aborted must be the
 // model's. The model is written from the headers, not from the code: a difference is a defect, or a
 // rule that changed, and the headers with it. Not modelled: a batch over both tasks' inputs, and
 // two loads that settle in one turn. Run in both modes: `bun test` and `NODE_ENV=production bun
@@ -118,7 +118,7 @@ class Model {
     run.open = false;
   }
 
-  /** `fn` runs. `quiet`: before there are readers. */
+  /** `fn` runs. `quiet`: before there are subscribers. */
   public run(quiet = false): void {
     this.stop();
     const row = rowOf(this.rows, this.first?.value, this.input);
@@ -142,7 +142,7 @@ class Model {
     if (changed) this.next?.run();
   }
 
-  /** What its readers see: one of the records, and one of the values. */
+  /** What its subscribers see: one of the records, and one of the values. */
   public log(): void {
     this.records.push(show(this.status, this.value, this.error));
     if (this.values.at(-1) !== String(this.value)) this.values.push(String(this.value));

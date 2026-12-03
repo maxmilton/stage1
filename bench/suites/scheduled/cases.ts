@@ -1,13 +1,13 @@
 // The scheduled suite's cases: one exported function per group (groups.ts), run on a column's
 // adapter through suite.ts's entry. Method, as the store suite's:
 // - One op is one window: K writes, then the scheduler's drain (`effect` and `sub` run fn on each
-//   write; their drain finds nothing). life rows are per observer, mem rows bytes per observer.
+//   write; their drain finds nothing). life rows are per runner, mem rows bytes per runner.
 // - Every column gets the same manual scheduler: jobs go into a preallocated array and `drain` runs
 //   them in-process, so the numbers are the reactive core's, not the event loop's.
-// - Each case builds its own signals and observers, once per case, never per sample, and has its
+// - Each case builds its own signals and runners, once per case, never per sample, and has its
 //   own loop code, so no timed call site sees two cases' functions. Values written grow across
 //   samples, so no write is a no-op.
-// - Observers are made after a drain and the case drains once before timing: `composed` runs its
+// - Runners are made after a drain and the case drains once before timing: `composed` runs its
 //   first fn at a drain, the other forms at once.
 // - Sizes aim at ~10 ms per sample on `effect` per engine `[bun, node, chromium]` (dispose_*: their
 //   timed part ~2 ms, as their untimed creation is most of the wall), set from a smoke run's per-op
@@ -26,7 +26,7 @@ const add = (value: number): void => {
   sink = (sink + value) & 0xfffff;
 };
 
-/** At least the most jobs a case queues before a drain (mem's observers, composed's first runs). */
+/** At least the most jobs a case queues before a drain (mem's runners, composed's first runs). */
 const CAPACITY = 1 << 17;
 /** What an empty job slot holds. */
 const idle = add as () => void;
@@ -41,9 +41,9 @@ const drain = (): void => {
   queued = 0;
 };
 
-/** Observers per life pass. */
+/** Runners per life pass. */
 const OBSERVERS = 1000;
-/** Observers of one signal in fan-out cases. */
+/** Runners of one signal in fan-out cases. */
 const FAN = 256;
 
 /** `count` signals of `api`, values 0…count-1. */
@@ -434,8 +434,8 @@ export const subSuite = (api: ScheduledApi, want: Want): Row[] => {
 };
 
 /**
- * OBSERVERS observers of one signal per pass, made then dropped; rows time one side (ops =
- * observers).
+ * OBSERVERS runners of one signal per pass, made then dropped; rows time one side (ops =
+ * runners).
  */
 export const lifeSuite = (api: ScheduledApi, want: Want): Row[] => {
   const { get, drop, observeSub } = api;
@@ -521,7 +521,7 @@ export const lifeSuite = (api: ScheduledApi, want: Want): Row[] => {
   return rows;
 };
 
-/** Bytes per observer of one signal, retained (drained once: each in its resting state). */
+/** Bytes per runner of one signal, retained (drained once: each in its resting state). */
 export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
   const { get, drop, observeSub } = api;
   const heap = (): number => {
@@ -534,7 +534,7 @@ export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
   const fn = (): void => {
     sink = (sink + get(a)) & 0xfffff;
   };
-  /** Bytes per observer: pins `all` (a global reference, so no engine collects it early), reads. */
+  /** Bytes per runner: pins `all` (a global reference, so no engine collects it early), reads. */
   const per = (all: Handle[], before: number): number => {
     bench.benchSink = all;
     const bytes = (heap() - before) / count;
@@ -548,7 +548,7 @@ export const memSuite = (api: ScheduledApi, want: Want): Row[] => {
       () => {
         const observe = api.observe!;
         // A new holder and emptied jobs per run (a composition's first run queues a job), so the
-        // last run's observers are garbage before `before`
+        // last run's runners are garbage before `before`
         const all = holder(count);
         jobs.fill(idle);
         const before = heap();

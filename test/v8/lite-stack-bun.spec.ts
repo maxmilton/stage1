@@ -13,12 +13,13 @@ const thrownBy = (fn: () => void): unknown => {
   return undefined;
 };
 
-/** One callback for subs whose calls do not matter. */
+/** One callback for subscriptions whose calls do not matter. */
 const noop = (): void => {};
 
 /**
- * What a probe sub saw after an unbatched write, after a batch's write, and after a first call's
- * write: each is delivered before it returns only when no pass, batch or first call is left open.
+ * What a probe subscription saw after an unbatched write, after a batch's write, and after a first
+ * call's write: each is delivered before it returns only when no pass, batch or first call is left
+ * open.
  */
 const atRest = ({ batch, set, signal, sub }: typeof Lite): number[][] => {
   const probe = signal(0);
@@ -94,7 +95,7 @@ describe("stack edge", () => {
     deeper();
   };
 
-  /** Signals with a sub each that records its last value, and ops that write them. */
+  /** Signals with a subscription each that records its last value, and ops that write them. */
   const fixture = ({ batch, dispose, set, signal, sub }: typeof Lite) => {
     const many = Array.from({ length: SUBS }, () => signal(0));
     const lastSeen = many.map(() => 0);

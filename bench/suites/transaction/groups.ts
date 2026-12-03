@@ -27,7 +27,10 @@ export interface TxApi {
   transaction: <R>(fn: (tx: Tx) => R) => R;
   /** The tier's `signal`. */
   signal: <T>(value: T) => Signal<T>;
-  /** Calls `fn` with each value of `signal` (stage1: an effect; lite: a sub); returns its disposal. */
+  /**
+   * Calls `fn` with each value of `signal` (stage1: an effect; lite: a subscription); returns its
+   * disposal.
+   */
   watch: <T>(signal: Signal<T>, fn: (value: T) => void) => () => void;
 }
 

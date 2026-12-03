@@ -464,7 +464,7 @@ export const provideSuite = (api: ContextApi, want: Want): Row[] => {
     });
     rows.push(["rows1000", cycles * 1000, samples]);
   }
-  // A provide again on the same owner (a sub's later call): ops = provides
+  // A provide again on the same owner (a subscription's later call): ops = provides
   if (want("replace")) {
     const key = context();
     const host = scope(() => {
@@ -506,7 +506,7 @@ export const provideSuite = (api: ContextApi, want: Want): Row[] => {
     dispose(handle);
     rows.push(["rerun", ops, samples]);
   }
-  // A sub that provides its value on every call (a replace after the first): ops = writes
+  // A subscription that provides its value on every call (a replace after the first): ops = writes
   if (want("subcall")) {
     const key = context();
     const source = signal(0);

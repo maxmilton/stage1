@@ -1,5 +1,5 @@
 // Subprocess fixture for test/unit/examples.test.ts and test/unit/task.test.ts: bun test fails the
-// running test on an unhandled rejection (Bun 1.4.4), so whether a reader's throw while a load's
+// running test on an unhandled rejection (Bun 1.4.4), so whether a subscriber's throw while a load's
 // outcome lands is reported as one is observed here. Run: bun --preload ./test/setup.ts <this file>
 // once|search|task|thenable. At exit it prints each unhandled rejection's reason, one per line.
 // A script, not a test: its top level is the scenario

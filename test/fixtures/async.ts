@@ -1,6 +1,6 @@
 // Shared by the async tests (test/unit: task, abortable, reloadable, async-*, and examples) and
 // their subprocess script (./reader-error.ts): loads settled by hand, scopes that end with a block,
-// what catches a reader's throw, a value whose display throws, and the subprocess run. A module of
+// what catches a subscriber's throw, a value whose display throws, and the subprocess run. A module of
 // its own, not a test file: importing a test file would run its tests again in the importer.
 //
 // Short names, as in the tests that use these (id-length is off for test files), and two-argument
@@ -70,8 +70,8 @@ export const loader = <A, T>(
 };
 
 /**
- * A promise whose `then` catches the promise it returns: a reader's throw while an outcome lands
- * rejects that promise, which would fail the test as an unhandled rejection.
+ * A promise whose `then` catches the promise it returns: a subscriber's throw while an outcome
+ * lands rejects that promise, which would fail the test as an unhandled rejection.
  */
 export class Caught<T> extends Promise<T> {
   /** What the promise the last `then` returned rejected with (undefined: it fulfilled). */
@@ -97,8 +97,8 @@ export class Caught<T> extends Promise<T> {
 }
 
 /**
- * Runs `fn`, and catches the promise that each `then` called in it returns: a reader's throw while
- * an outcome lands rejects that promise, which would fail the test as an unhandled rejection.
+ * Runs `fn`, and catches the promise that each `then` called in it returns: a subscriber's throw
+ * while an outcome lands rejects that promise, which would fail the test as an unhandled rejection.
  * Returns what `fn` returned, and what those promises were rejected with.
  */
 // oxlint-disable promise/spec-only unicorn/no-thenable func-name-matching
@@ -137,8 +137,8 @@ export const poison = {
 };
 
 /**
- * What a process reports where a reader throws while `example`'s outcome lands (./reader-error.ts):
- * stdout, stderr, and the signal that killed it, if any.
+ * What a process reports where a subscriber throws while `example`'s outcome lands
+ * (./reader-error.ts): stdout, stderr, and the signal that killed it, if any.
  */
 export const report = async (example: string): Promise<string> => {
   const proc = Bun.spawn(

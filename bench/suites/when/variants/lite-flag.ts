@@ -1,4 +1,4 @@
-// stage1/lite without the check first: a flag covers a value that holds in the sub's first call,
+// stage1/lite without the check first: a flag covers a value that holds in the subscription's first call,
 // before its handle is assigned (disposed after sub() returns).
 import { dispose, type Effect, type Signal, sub } from "stage1/src/lite/signal.ts";
 

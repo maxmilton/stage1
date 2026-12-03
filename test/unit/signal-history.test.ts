@@ -1,5 +1,5 @@
 // A bounded, independent model of VAL-01, OBS-02, RUN-01, BATCH-01 and LIFE-01. Callbacks only
-// record their arguments, so per-consumer histories are deterministic even when sibling delivery
+// record their arguments, so per-subscriber histories are deterministic even when sibling delivery
 // order is not. Every operation and holding boundary checks histories and immediate signal reads.
 // The model has values, last observations, liveness and hold depth: no marks, queues or links.
 // Excludes writes/errors in callbacks, NaN, trigger, computeds, scheduling and ownership.
@@ -40,7 +40,7 @@ interface Consumer {
   live: boolean;
 }
 
-/** This subset needs only equality against each live consumer's own last delivered value. */
+/** This subset needs only equality against each live subscriber's own last delivered value. */
 const checkHistory = (api: Api, program: Program): void => {
   const values = [...program.initial];
   const sources = program.initial.map((value) => api.signal(value));
@@ -139,7 +139,10 @@ const checkHistory = (api: Api, program: Program): void => {
   }
 };
 
-/** Enumerate each source, each unequal restoration pair, and cancellation of either pending sub. */
+/**
+ * Enumerate each source, each unequal restoration pair, and cancellation of either pending
+ * subscription.
+ */
 const restorations: Program[] = [];
 for (const source of [0, 1] as const) {
   const other = (1 - source) as Index;

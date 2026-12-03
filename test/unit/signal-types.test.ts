@@ -358,7 +358,7 @@ describe("scope", () => {
   });
 });
 
-describe("sub", () => {
+describe("sub()", () => {
   test("types", () => {
     expect.assertions(0);
     expectTypeOf(sub).not.toBeAny();

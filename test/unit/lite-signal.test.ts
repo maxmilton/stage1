@@ -31,7 +31,7 @@ import { noop as utilsNoop } from "../../src/utils.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
 
-/** A sub that records every value it is called with. */
+/** A subscription that records every value it is called with. */
 const watch = <T>(source: Signal<T>): { seen: T[]; handle: Effect } => {
   const seen: T[] = [];
   const handle = sub(source, (value) => {
@@ -50,7 +50,7 @@ const thrownBy = (fn: () => void): unknown => {
   return undefined;
 };
 
-/** One callback for subs whose calls do not matter. */
+/** One callback for subscriptions whose calls do not matter. */
 const noop = (): void => {};
 
 /** How many of 20 objects from `make` survive a full collection. */
@@ -72,8 +72,9 @@ const outcome = (fn: () => void): { error: unknown } | undefined => {
 };
 
 /**
- * What a probe sub saw after an unbatched write, after a batch's write, and after a first call's
- * write: each is delivered before it returns only when no pass, batch or first call is left open.
+ * What a probe subscription saw after an unbatched write, after a batch's write, and after a first
+ * call's write: each is delivered before it returns only when no pass, batch or first call is left
+ * open.
  */
 const atRest = (): number[][] => {
   const probe = signal(0);
@@ -97,13 +98,13 @@ const REST = [
 
 describe("lite signals", () => {
   describe("independent subscription handles", () => {
-    test("Characterization: a first sub's handle is distinct from its signal", () => {
+    test("Characterization: a first subscription's handle is distinct from its signal", () => {
       expect.assertions(1);
       const source = signal(0);
       expect(sub(source, noop)).not.toBe(source as unknown as Effect);
     });
 
-    test("a cancelled scheduled callback cannot reach a replacement sub", () => {
+    test("a cancelled scheduled callback cannot reach a replacement subscription", () => {
       expect.assertions(3);
       const source = signal(0);
       const jobs: (() => void)[] = [];
@@ -134,14 +135,14 @@ describe("lite signals", () => {
       expect(newSeen).toEqual([1, 2]);
     });
 
-    test("Characterization: a later sub's handle is not its signal", () => {
+    test("Characterization: a later subscription's handle is not its signal", () => {
       expect.assertions(1);
       const source = signal(0);
       sub(source, noop);
       expect(sub(source, noop)).not.toBe(source as unknown as Effect);
     });
 
-    test("disposing the first sub's handle again after a later sub was made leaves that sub subscribed", () => {
+    test("disposing the first subscription's handle again after a later subscription was made leaves that subscription subscribed", () => {
       expect.assertions(1);
       const source = signal(0);
       const first = sub(source, noop);
@@ -152,7 +153,7 @@ describe("lite signals", () => {
       expect(later.seen).toEqual([0, 1]);
     });
 
-    test("a disposed first sub is never called again while later subs are", () => {
+    test("a disposed first subscription is never called again while later subscriptions are", () => {
       expect.assertions(1);
       const source = signal(0);
       let calls = 0;
@@ -167,7 +168,7 @@ describe("lite signals", () => {
       expect(calls).toBe(1);
     });
 
-    test("a sub made after the first was disposed is called on every change", () => {
+    test("a subscription made after the first was disposed is called on every change", () => {
       expect.assertions(1);
       const source = signal(0);
       dispose(sub(source, noop));
@@ -177,7 +178,7 @@ describe("lite signals", () => {
       expect(later.seen).toEqual([0, 1, 2]);
     });
 
-    test("after a first sub's first call throws, the next sub is called on every change", () => {
+    test("after a first subscription's first call throws, the next subscription is called on every change", () => {
       expect.assertions(1);
       const source = signal(0);
       thrownBy(() => {
@@ -191,7 +192,7 @@ describe("lite signals", () => {
       expect(later.seen).toEqual([0, 1, 2]);
     });
 
-    test("a first sub whose first call threw is never called again", () => {
+    test("a first subscription whose first call threw is never called again", () => {
       expect.assertions(1);
       const source = signal(0);
       let calls = 0;
@@ -269,7 +270,7 @@ describe("lite signals", () => {
       expect(order).toEqual(["newer", "older", "first"]);
     });
 
-    test("the newest sub disposing itself mid-notification skips no later node", () => {
+    test("the newest subscription disposing itself mid-notification skips no later node", () => {
       expect.assertions(2);
       const source = signal(0);
       const older = watch(source);
@@ -282,7 +283,7 @@ describe("lite signals", () => {
       expect(newer.seen).toEqual([0, 1]);
     });
 
-    test("a sub disposing a later node before the walk reaches it prevents its delivery", () => {
+    test("a subscription disposing a later node before the walk reaches it prevents its delivery", () => {
       expect.assertions(1);
       const source = signal(0);
       const targets: Effect[] = [];
@@ -295,7 +296,7 @@ describe("lite signals", () => {
       expect(node.seen).toEqual([0]);
     });
 
-    test("disposing a previously visited sub prevents its queued redelivery", () => {
+    test("disposing a previously visited subscription prevents its queued redelivery", () => {
       expect.assertions(1);
       const source = signal(0);
       const handles: Effect[] = [];
@@ -384,7 +385,7 @@ describe("lite signals", () => {
       expect(node.seen).toEqual([0, 2]);
     });
 
-    test("a node made while its signal notifies gets a later sub's write", () => {
+    test("a node made while its signal notifies gets a later subscription's write", () => {
       expect.assertions(1);
       const source = signal(0);
       let made: number[] = [];
@@ -409,7 +410,7 @@ describe("lite signals", () => {
       expect(made).toEqual([1]);
     });
 
-    test("after a node's first call throws, the subs around it are each called once per change", () => {
+    test("after a node's first call throws, the subscriptions around it are each called once per change", () => {
       expect.assertions(3);
       const source = signal(0);
       const first = watch(source);
@@ -428,7 +429,7 @@ describe("lite signals", () => {
   });
 
   describe("records", () => {
-    test("the first sub writing its own signal is called again with that value", () => {
+    test("the first subscription writing its own signal is called again with that value", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -453,7 +454,7 @@ describe("lite signals", () => {
       expect(seen).toEqual([0, 1, 2]);
     });
 
-    test("a first sub that wrote its signal while called gets a later write back to the value it was called with", () => {
+    test("a first subscription that wrote its signal while called gets a later write back to the value it was called with", () => {
       expect.assertions(1);
       const source = signal(0);
       let wrote = false;
@@ -492,7 +493,7 @@ describe("lite signals", () => {
     });
 
     // The record is stored before the call, so a call that throws still records its value
-    test("a first sub whose call threw is called with a later write back to its previous value", () => {
+    test("a first subscription whose call threw is called with a later write back to its previous value", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -524,7 +525,7 @@ describe("lite signals", () => {
       expect(seen).toEqual([0, 1, 0]);
     });
 
-    test("a first call of the first sub that writes its own signal is called again with that value", () => {
+    test("a first call of the first subscription that writes its own signal is called again with that value", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -566,7 +567,7 @@ describe("lite signals", () => {
       expect(order).toEqual(["c", "b", "a"]);
     });
 
-    test("a signal changed, restored and changed again in one batch calls its sub once with the final value", () => {
+    test("a signal changed, restored and changed again in one batch calls its subscription once with the final value", () => {
       expect.assertions(1);
       const source = signal(0);
       const watcher = watch(source);
@@ -591,7 +592,7 @@ describe("lite signals", () => {
       expect(late).toEqual([1, 0]);
     });
 
-    test("a first sub made after a write learns of the restore", () => {
+    test("a first subscription made after a write learns of the restore", () => {
       expect.assertions(1);
       const source = signal(0);
       let late: number[] = [];
@@ -618,7 +619,7 @@ describe("lite signals", () => {
       expect(seen).toEqual([2]);
     });
 
-    test("a first sub made in a batch whose first call's write is restored before the end is not called again", () => {
+    test("a first subscription made in a batch whose first call's write is restored before the end is not called again", () => {
       expect.assertions(1);
       const source = signal(2);
       const seen: number[] = [];
@@ -632,7 +633,7 @@ describe("lite signals", () => {
       expect(seen).toEqual([2]);
     });
 
-    test("a callback's batch at a batch end does not call a sub again with the value it is being called with", () => {
+    test("a callback's batch at a batch end does not call a subscription again with the value it is being called with", () => {
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -670,7 +671,7 @@ describe("lite signals", () => {
       expect([seenInside, later.seen]).toEqual([[0], [0, 1]]);
     });
 
-    // Characterization: so the outer end, not that callback's batch, rethrows the pending sub's error
+    // Characterization: so the outer end, not that callback's batch, rethrows the pending subscription's error
     test("an error from a signal pending at a batch end surfaces from the outer end, not a callback's batch", () => {
       expect.assertions(1);
       const pending = signal(0);
@@ -697,7 +698,7 @@ describe("lite signals", () => {
 
     // Regression: a batch a callback ran at a batch end popped every signal still pending, inside
     // that callback, so the end nested once per pending signal and overflowed the stack
-    test("a batch end over 100k signals whose subs each run a batch calls every sub with the final value", () => {
+    test("a batch end over 100k signals whose subscriptions each run a batch calls every subscription with the final value", () => {
       expect.assertions(1);
       const rows = Array.from({ length: 100_000 }, () => signal(0));
       let updated = 0;
@@ -745,7 +746,7 @@ describe("lite signals", () => {
   });
 
   describe("errors", () => {
-    test("a throwing newest sub does not stop a later node", () => {
+    test("a throwing newest subscription does not stop a later node", () => {
       expect.assertions(1);
       const source = signal(0);
       const node = watch(source);
@@ -776,7 +777,7 @@ describe("lite signals", () => {
       ).toBe(error);
     });
 
-    test("an error from the subs a callback's write reaches is rethrown by the outer write, not into that callback", () => {
+    test("an error from the subscriptions a callback's write reaches is rethrown by the outer write, not into that callback", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -797,7 +798,7 @@ describe("lite signals", () => {
       expect([caught, outer]).toEqual([undefined, error]);
     });
 
-    test("an error from the subs a callback's write reaches is rethrown after every sub of the outer signal ran", () => {
+    test("an error from the subscriptions a callback's write reaches is rethrown after every subscription to the outer signal ran", () => {
       expect.assertions(2);
       const source = signal(0);
       const target = signal(0);
@@ -836,7 +837,7 @@ describe("lite signals", () => {
   });
 
   describe("queued writes", () => {
-    test("a callback's write to another signal reaches that signal's subs after the callback returns", () => {
+    test("a callback's write to another signal reaches that signal's subscriptions after the callback returns", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -867,7 +868,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["start 0", "end 0", "start 1", "end 1", "start 2", "end 2"]);
     });
 
-    test("a sub made in a callback whose first call writes its own signal is called again after that call", () => {
+    test("a subscription made in a callback whose first call writes its own signal is called again after that call", () => {
       expect.assertions(1);
       const source = signal(0);
       const own = signal(0);
@@ -886,7 +887,7 @@ describe("lite signals", () => {
     });
 
     // Far past the stack depth a recursion per link reaches (about 4k on V8, 15k on JSC)
-    test("a chain of 100k subs, each writing the next signal, delivers to the last", () => {
+    test("a chain of 100k subscriptions, each writing the next signal, delivers to the last", () => {
       expect.assertions(1);
       const last = signal(0);
       const chain = [...Array.from({ length: 99_999 }, () => signal(0)), last];
@@ -923,7 +924,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["target 0", "batch returned", "target 1"]);
     });
 
-    test("a callback's write at a batch end reaches its signal's subs after the callback returns", () => {
+    test("a callback's write at a batch end reaches its signal's subscriptions after the callback returns", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -943,7 +944,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["target 0", "source returns", "target 1"]);
     });
 
-    test("a sub a callback disposes after writing its signal is not called for that write", () => {
+    test("a subscription a callback disposes after writing its signal is not called for that write", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -962,7 +963,7 @@ describe("lite signals", () => {
       expect(calls).toBe(1);
     });
 
-    test("a callback writing a signal 1000 times calls that signal's sub once, with the last value", () => {
+    test("a callback writing a signal 1000 times calls that signal's subscription once, with the last value", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -974,7 +975,7 @@ describe("lite signals", () => {
       expect(seen).toEqual([0, 1000]);
     });
 
-    test("a sub a callback creates after writing its signal is called once, at creation", () => {
+    test("a subscription a callback creates after writing its signal is called once, at creation", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -1037,7 +1038,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["target 0", "inner end", "outer end", "target 1"]);
     });
 
-    test("a batch inside an at-rest first call delivers after the first call returns, before sub returns", () => {
+    test("a batch inside an at-rest first call delivers after the first call returns, before sub() returns", () => {
       expect.assertions(1);
       const target = signal(0);
       const log: string[] = [];
@@ -1056,7 +1057,7 @@ describe("lite signals", () => {
   });
 
   describe("first call", () => {
-    test("a first call that writes its own signal is called again after it returns, before sub returns", () => {
+    test("a first call that writes its own signal is called again after it returns, before sub() returns", () => {
       expect.assertions(1);
       const source = signal(0);
       const log: string[] = [];
@@ -1069,7 +1070,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["start 0", "end 0", "start 1", "end 1", "sub returned"]);
     });
 
-    test("a first call's write to another signal reaches its subs after the first call returns", () => {
+    test("a first call's write to another signal reaches its subscriptions after the first call returns", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -1084,7 +1085,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["target 0", "first call returns", "target 1"]);
     });
 
-    test("sub rethrows an error from the subs its first call's write reached", () => {
+    test("sub() rethrows an error from the subscriptions its first call's write reached", () => {
       expect.assertions(1);
       const target = signal(0);
       const error = new Error("target");
@@ -1103,7 +1104,7 @@ describe("lite signals", () => {
       ).toBe(error);
     });
 
-    test("a sub whose first call's writes made sub throw is never called again", () => {
+    test("a subscription whose first call's writes made sub() throw is never called again", () => {
       expect.assertions(1);
       const source = signal(0);
       const target = signal(0);
@@ -1122,7 +1123,7 @@ describe("lite signals", () => {
     });
 
     // Characterization: the newest queued signal is delivered first
-    test("a sub made inside an at-rest first call is held too, and both are delivered after the outer first call", () => {
+    test("a subscription made inside an at-rest first call is held too, and both are delivered after the outer first call", () => {
       expect.assertions(1);
       const a = signal(0);
       const b = signal(0);
@@ -1144,7 +1145,7 @@ describe("lite signals", () => {
       expect(log).toEqual(["a 0", "b 0", "a first returns", "a 1", "b 1", "sub returned"]);
     });
 
-    test("a sub made in a callback whose first call throws is disposed, and its writes reach others after the callback", () => {
+    test("a subscription made in a callback whose first call throws is disposed, and its writes reach others after the callback", () => {
       expect.assertions(3);
       const source = signal(0);
       const inner = signal(0);
@@ -1158,7 +1159,7 @@ describe("lite signals", () => {
         if (value === 0) return;
         const error = thrownBy(() => {
           sub(inner, (innerValue) => {
-            // Writes once, so a sub left subscribed is a count, not an endless loop
+            // Writes once, so a subscription left subscribed is a count, not an endless loop
             if (++innerCalls > 1) return;
             set(target, value);
             set(inner, innerValue + 1);
@@ -1175,7 +1176,7 @@ describe("lite signals", () => {
     });
 
     // Characterization: which error reaches the caller is unspecified; this core rethrows the last
-    test("when an at-rest first call and the delivery of its writes both throw, sub rethrows the delivery's error", () => {
+    test("when an at-rest first call and the delivery of its writes both throw, sub() rethrows the delivery's error", () => {
       expect.assertions(2);
       const target = signal(0);
       sub(target, (value) => {
@@ -1211,7 +1212,7 @@ describe("lite signals", () => {
       expect(calls).toBe(1);
     });
 
-    test("a sub disposed during delivery misses queued and later writes", () => {
+    test("a subscription disposed during delivery misses queued and later writes", () => {
       expect.assertions(1);
       const source = signal(0);
       let calls = 0;
@@ -1230,8 +1231,8 @@ describe("lite signals", () => {
 
   describe("failed first call", () => {
     /**
-     * A sub on `source` whose first call writes `write` (default: its own signal) 1 and then
-     * throws; returns how often it was called after that throw.
+     * A subscription on `source` whose first call writes `write` (default: its own signal) 1 and
+     * then throws; returns how often it was called after that throw.
      */
     const failingWriter = (source: Signal<number>, write = source): (() => number) => {
       let threw = false;
@@ -1249,7 +1250,7 @@ describe("lite signals", () => {
       return () => after;
     };
 
-    test("a first sub whose first call writes its signal and then throws is not called after it threw", () => {
+    test("a first subscription whose first call writes its signal and then throws is not called after it threw", () => {
       expect.assertions(1);
       const source = signal(0);
       const after = failingWriter(source);
@@ -1266,7 +1267,7 @@ describe("lite signals", () => {
       expect(after()).toBe(0);
     });
 
-    test("a first call whose write reaches a sub writing its signal, then throws, is not called after it threw", () => {
+    test("a first call whose write reaches a subscription writing its signal, then throws, is not called after it threw", () => {
       expect.assertions(1);
       const source = signal(0);
       const relay = signal(0);
@@ -1287,7 +1288,7 @@ describe("lite signals", () => {
       expect(after()).toBe(0);
     });
 
-    test("a failed first call's write still reaches its signal's other subs", () => {
+    test("a failed first call's write still reaches its signal's other subscriptions", () => {
       expect.assertions(1);
       const source = signal(0);
       const { seen } = watch(source);
@@ -1295,7 +1296,7 @@ describe("lite signals", () => {
       expect(seen).toEqual([0, 1]);
     });
 
-    test("a first call that throws undefined makes sub throw and leaves no sub", () => {
+    test("a first call that throws undefined makes sub() throw and leaves no subscription", () => {
       expect.assertions(1);
       const source = signal(0);
       let calls = 0;
@@ -1328,7 +1329,7 @@ describe("lite signals", () => {
       expect(atRest()).toEqual(REST);
     });
 
-    test("a pass that queued nothing still rethrows the first sub's thrown undefined", () => {
+    test("a pass that queued nothing still rethrows the first subscription's thrown undefined", () => {
       expect.assertions(3);
       const source = signal(0);
       sub(source, (value) => {
@@ -1445,13 +1446,18 @@ describe("lite signals", () => {
       );
     });
 
-    test.each(["first", "later"] as const)("get of a %s sub's handle throws", (position) => {
-      expect.assertions(1);
-      const source = signal(0);
-      if (position === "later") sub(source, noop);
-      const handle = sub(source, noop);
-      expect(() => get(handle as never)).toThrow(/^stage1: get of an object, not a stage1\/lite/u);
-    });
+    test.each(["first", "later"] as const)(
+      "get of a %s subscription's handle throws",
+      (position) => {
+        expect.assertions(1);
+        const source = signal(0);
+        if (position === "later") sub(source, noop);
+        const handle = sub(source, noop);
+        expect(() => get(handle as never)).toThrow(
+          /^stage1: get of an object, not a stage1\/lite/u,
+        );
+      },
+    );
 
     test("set of a stage1 signal throws", () => {
       expect.assertions(1);
@@ -1469,7 +1475,7 @@ describe("lite signals", () => {
       expect(full.get(source)).toBe(0);
     });
 
-    test("sub of a stage1 signal throws", () => {
+    test("calling sub() with a stage1 signal throws", () => {
       expect.assertions(1);
       expect(() => sub(full.signal(0) as never, noop)).toThrow(
         /^stage1: sub of an object, not a stage1\/lite signal/u,
@@ -1572,7 +1578,7 @@ describe("lite signals", () => {
       expect(warn).toHaveBeenCalledTimes(1);
     });
 
-    // The skipped sub keeps its old record, so a pass that inherited the entry would call it
+    // The skipped subscription keeps its old record, so a pass that inherited the entry would call it
     test.if(DEV)(
       "dev: once the bound throws, the pass drains: a write queued before it reaches no later pass",
       () => {
@@ -1619,21 +1625,24 @@ describe("lite signals", () => {
       expect(calls).toBe(1_100_000);
     });
 
-    test.if(DEV)("dev: a first call's write loop throws at the bound and disposes the sub", () => {
-      expect.assertions(2);
-      const source = signal(0);
-      let calls = 0;
-      const error = thrownBy(() => {
-        sub(source, (value) => {
-          calls++;
-          set(source, value + 1);
+    test.if(DEV)(
+      "dev: a first call's write loop throws at the bound and disposes the subscription",
+      () => {
+        expect.assertions(2);
+        const source = signal(0);
+        let calls = 0;
+        const error = thrownBy(() => {
+          sub(source, (value) => {
+            calls++;
+            set(source, value + 1);
+          });
         });
-      });
-      const before = calls;
-      set(source, -5);
-      expect((error as Error).message).toContain("million");
-      expect(calls).toBe(before);
-    });
+        const before = calls;
+        set(source, -5);
+        expect((error as Error).message).toContain("million");
+        expect(calls).toBe(before);
+      },
+    );
   });
 
   describe("equality", () => {
@@ -1662,7 +1671,7 @@ describe("lite signals", () => {
       expect(node.seen.slice(1).every((value) => Number.isNaN(value))).toBe(true);
     });
 
-    test("a batch end calls a sub last called with NaN with the value written in the batch", () => {
+    test("a batch end calls a subscription last called with NaN with the value written in the batch", () => {
       expect.assertions(1);
       const source = signal(Number.NaN);
       const watcher = watch(source);
@@ -1683,7 +1692,7 @@ describe("lite signals", () => {
       expect(watcher.seen).toEqual([0, Number.NaN]);
     });
 
-    test("Characterization: a sub prepended during NaN delivery gets only its initial call", () => {
+    test("Characterization: a subscription prepended during NaN delivery gets only its initial call", () => {
       expect.assertions(2);
       const source = signal(0);
       let made: number[] = [];
@@ -1783,13 +1792,13 @@ describe("lite signals", () => {
       expect(alive).toBeLessThan(10);
     });
 
-    test("a disposed first sub's callback is collectable while its signal lives", async () => {
+    test("a disposed first subscription's callback is collectable while its signal lives", async () => {
       expect.assertions(1);
       const signals: Signal<number>[] = [];
       const alive = await survivors(() => {
         const source = signal(0);
         signals.push(source);
-        // A distinct callback per sub, each held only by it
+        // A distinct callback per subscription, each held only by it
         const callback = (): void => {};
         dispose(sub(source, callback));
         return callback;
@@ -1846,8 +1855,8 @@ describe("lite signals", () => {
       expect(alive).toBeLessThan(10);
     });
 
-    // sub's catch unlinks the node; the callback alone being dropped would not free it
-    test("a signal retains nothing that grows with subs whose first call threw", () => {
+    // `sub()`'s catch unlinks the node; the callback alone being dropped would not free it
+    test("a signal retains nothing that grows with subscriptions whose first call threw", () => {
       expect.assertions(1);
       const source = signal(0);
       sub(source, noop); // Keep one live subscriber while failed initial calls insert and unlink.
@@ -1873,7 +1882,7 @@ describe("lite signals", () => {
       expect(grown).toBeLessThan(2_000_000);
     });
 
-    test("a signal whose first sub was disposed keeps none of the nodes disposed after it", async () => {
+    test("a signal whose first subscription was disposed keeps none of the nodes disposed after it", async () => {
       expect.assertions(1);
       const source = signal(0);
       dispose(sub(source, noop));
@@ -1922,7 +1931,7 @@ describe("lite signals", () => {
     });
   });
 
-  // A trigger is a set of a value no sub was called with: tests run per write, `trigger` after an
+  // A trigger is a set of a value no subscription was called with: tests run per write, `trigger` after an
   // in-place push and the oracle, a set of a copy, against one expected outcome
   describe("trigger", () => {
     test("of a signal holding NaN warns nothing", () => {
@@ -1949,13 +1958,16 @@ describe("lite signals", () => {
     ];
 
     describe("at rest", () => {
-      test.each(WRITES)("calls the first sub and every node once more (%s)", (_name, write) => {
-        expect.assertions(1);
-        const source = signal([1]);
-        const subs = [watch(source), watch(source), watch(source)];
-        write(source, 2);
-        expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
-      });
+      test.each(WRITES)(
+        "calls the first subscription and every node once more (%s)",
+        (_name, write) => {
+          expect.assertions(1);
+          const source = signal([1]);
+          const subs = [watch(source), watch(source), watch(source)];
+          write(source, 2);
+          expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
+        },
+      );
 
       test("passes the signal's own value", () => {
         expect.assertions(1);
@@ -1975,7 +1987,7 @@ describe("lite signals", () => {
         expect(source.v).toBe(value);
       });
 
-      test("calls each sub again on each trigger", () => {
+      test("calls each subscription again on each trigger", () => {
         expect.assertions(1);
         const source = signal([0]);
         const { seen } = watch(source);
@@ -1984,7 +1996,7 @@ describe("lite signals", () => {
         expect(seen).toHaveLength(3);
       });
 
-      test("a set of the same value after a trigger calls no sub", () => {
+      test("a set of the same value after a trigger calls no subscription", () => {
         expect.assertions(1);
         const source = signal([0]);
         const { seen } = watch(source);
@@ -1993,7 +2005,7 @@ describe("lite signals", () => {
         expect(seen).toHaveLength(2);
       });
 
-      test("a set of a new value after a trigger calls each sub with it", () => {
+      test("a set of a new value after a trigger calls each subscription with it", () => {
         expect.assertions(1);
         const source = signal([0]);
         const { seen } = watch(source);
@@ -2002,7 +2014,7 @@ describe("lite signals", () => {
         expect(seen).toEqual([[0], [0], [1]]);
       });
 
-      test("calls the first sub and every node of a signal holding undefined", () => {
+      test("calls the first subscription and every node of a signal holding undefined", () => {
         expect.assertions(1);
         // oxlint-disable-next-line unicorn/no-useless-undefined -- the value under test
         const source = signal(undefined);
@@ -2012,7 +2024,7 @@ describe("lite signals", () => {
         expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
       });
 
-      test("calls the first sub and every node of a signal holding stage1's noop as a value", () => {
+      test("calls the first subscription and every node of a signal holding stage1's noop as a value", () => {
         expect.assertions(1);
         const source = signal(utilsNoop);
         const subs = [watch(source), watch(source), watch(source)];
@@ -2020,7 +2032,7 @@ describe("lite signals", () => {
         expect(subs.map(({ seen }) => seen.length)).toEqual([2, 2, 2]);
       });
 
-      test("on a signal with no subs throws nothing", () => {
+      test("on a signal with no subscriptions throws nothing", () => {
         expect.assertions(1);
         const source = signal([0]);
         expect(() => {
@@ -2028,7 +2040,7 @@ describe("lite signals", () => {
         }).not.toThrow();
       });
 
-      test("on a signal with no subs, a sub made after it is called once, at creation", () => {
+      test("on a signal with no subscriptions, a subscription made after it is called once, at creation", () => {
         expect.assertions(1);
         const source = signal([0]);
         trigger(source);
@@ -2037,8 +2049,8 @@ describe("lite signals", () => {
       });
     });
 
-    describe("disposed subs", () => {
-      test("a disposed first sub is not called", () => {
+    describe("disposed subscriptions", () => {
+      test("a disposed first subscription is not called", () => {
         expect.assertions(1);
         const source = signal([0]);
         let calls = 0;
@@ -2051,7 +2063,7 @@ describe("lite signals", () => {
         expect(calls).toBe(1);
       });
 
-      test("the nodes of a signal whose first sub was disposed are called", () => {
+      test("the nodes of a signal whose first subscription was disposed are called", () => {
         expect.assertions(1);
         const source = signal([0]);
         dispose(sub(source, noop));
@@ -2073,7 +2085,7 @@ describe("lite signals", () => {
 
     describe("in callbacks (delivered after the callback returns)", () => {
       test.each(WRITES)(
-        "a sub that writes its own signal while called is called again (%s)",
+        "a subscription that writes its own signal while called is called again (%s)",
         (_name, write) => {
           expect.assertions(1);
           const source = signal([0]);
@@ -2087,7 +2099,7 @@ describe("lite signals", () => {
       );
 
       test.each(WRITES)(
-        "a sub's first call that writes its signal is called again before sub returns (%s)",
+        "a subscription's first call that writes its signal is called again before sub() returns (%s)",
         (_name, write) => {
           expect.assertions(1);
           const source = signal([0]);
@@ -2145,7 +2157,7 @@ describe("lite signals", () => {
       });
 
       test.each(WRITES)(
-        "a write by a sub of another signal calls that signal's subs after the sub returns (%s)",
+        "a write by a subscription to another signal notifies that signal's subscribers after sub() returns (%s)",
         (_name, write) => {
           expect.assertions(1);
           const a = signal(0);
@@ -2165,7 +2177,7 @@ describe("lite signals", () => {
       );
 
       test.each(WRITES)(
-        "a write in a callback's own batch calls the subs after that callback returns (%s)",
+        "a write in a callback's own batch calls the subscriptions after that callback returns (%s)",
         (_name, write) => {
           expect.assertions(1);
           const a = signal(0);
@@ -2205,7 +2217,7 @@ describe("lite signals", () => {
       });
 
       test.each(WRITES)(
-        "several writes in a batch call each sub once at its end (%s)",
+        "several writes in a batch call each subscription once at its end (%s)",
         (_name, write) => {
           expect.assertions(2);
           const source = signal([0]);
@@ -2233,7 +2245,7 @@ describe("lite signals", () => {
         expect(seen).toHaveLength(2);
       });
 
-      test("a trigger, then a write of another value and back, calls each sub with the value", () => {
+      test("a trigger, then a write of another value and back, calls each subscription with the value", () => {
         expect.assertions(1);
         const value = [0];
         const source = signal(value);
@@ -2247,7 +2259,7 @@ describe("lite signals", () => {
         expect(seen).toEqual([value, value]);
       });
 
-      test("a trigger, then a set, calls each sub once with the set value", () => {
+      test("a trigger, then a set, calls each subscription once with the set value", () => {
         expect.assertions(1);
         const source = signal([0]);
         const { seen } = watch(source);
@@ -2258,7 +2270,7 @@ describe("lite signals", () => {
         expect(seen).toEqual([[0], [1]]);
       });
 
-      test("a set, then a trigger, calls each sub once with the set value", () => {
+      test("a set, then a trigger, calls each subscription once with the set value", () => {
         expect.assertions(1);
         const source = signal([0]);
         const { seen } = watch(source);
@@ -2269,7 +2281,7 @@ describe("lite signals", () => {
         expect(seen).toEqual([[0], [1]]);
       });
 
-      test("a write and its restore, then a trigger, call each sub with the restored value", () => {
+      test("a write and its restore, then a trigger, call each subscription with the restored value", () => {
         expect.assertions(1);
         const value = [0];
         const source = signal(value);
@@ -2282,7 +2294,7 @@ describe("lite signals", () => {
         expect(seen).toEqual([value, value]);
       });
 
-      test("Accepted tradeoff: a trigger, then a restore of the value a sub was called with, calls it again", () => {
+      test("Accepted tradeoff: a trigger, then a restore of the value a subscription was called with, calls it again", () => {
         expect.assertions(1);
         const value = [0];
         const source = signal(value);
@@ -2311,7 +2323,7 @@ describe("lite signals", () => {
         expect(node?.seen).toHaveLength(1);
       });
 
-      test("a first sub made after a trigger is called once, at creation", () => {
+      test("a first subscription made after a trigger is called once, at creation", () => {
         expect.assertions(1);
         const source = signal([0]);
         let first: { seen: number[][] } | undefined;
@@ -2322,7 +2334,7 @@ describe("lite signals", () => {
         expect(first?.seen).toHaveLength(1);
       });
 
-      test("a sub made before a trigger is called again at its end", () => {
+      test("a subscription made before a trigger is called again at its end", () => {
         expect.assertions(1);
         const source = signal([0]);
         watch(source);
@@ -2334,7 +2346,7 @@ describe("lite signals", () => {
         expect(node?.seen).toHaveLength(2);
       });
 
-      test("on a signal with no subs, the batch end throws nothing", () => {
+      test("on a signal with no subscriptions, the batch end throws nothing", () => {
         expect.assertions(1);
         const source = signal([0]);
         expect(() => {
@@ -2346,7 +2358,7 @@ describe("lite signals", () => {
     });
 
     describe("errors", () => {
-      test("a throwing sub stops no other sub", () => {
+      test("a throwing subscription stops no other subscription", () => {
         expect.assertions(2);
         const source = signal([0]);
         const first = watch(source);
@@ -2362,7 +2374,7 @@ describe("lite signals", () => {
         expect(older.seen).toHaveLength(2);
       });
 
-      test("rethrows a sub's error", () => {
+      test("rethrows a subscription's error", () => {
         expect.assertions(1);
         const source = signal([0]);
         const error = new Error("second call");
@@ -2377,7 +2389,7 @@ describe("lite signals", () => {
         ).toBe(error);
       });
 
-      test("a batch end rethrows the error of a sub a trigger in it reached", () => {
+      test("a batch end rethrows the error of a subscription a trigger in it reached", () => {
         expect.assertions(1);
         const source = signal([0]);
         const error = new Error("second call");

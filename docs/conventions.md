@@ -7,12 +7,17 @@ Use [the glossary](GLOSSARY.md) for domain terminology.
 - Use `source` for read and subscription parameters (including the lite tiers), `signal` for
   writes and forced invalidation, and `handle` for `dispose`, `ownerOf` and `within`.
 - Name graph endpoints `source` and `target`, and use dependency and subscriber when describing
-  their relationship. Prefer domain names for internal types (e.g. `Source` rather than `Head`);
-  use representation names such as `Node` and `Link` where they describe the role more accurately.
-- Use runner for effects and subs collectively. The public `Effect` type is the handle of either.
+  their relationship. Use subscriber for notification; a reader may be untracked. Spell out
+  dependency and dependencies in prose. Prefer domain names for internal types (e.g. `Source`
+  and `Target` in lite); use representation names such as `Node` and `Link` where they describe
+  the role more accurately.
+- Use subscription for a runner created by `sub()` or `scheduledSub()`, and subscriber for a
+  target in relation to its source. Use runner for effects and subscriptions collectively. The
+  public `Effect` type is the handle of either.
 - Prefer descriptive locals, including in graph mechanisms. Keep supporting locals compact when
-  their roles are clear (e.g. `l` for a link, `i` and `j` for indices). Preserve compact runtime
-  fields, field order and measured implementation shapes.
+  their roles are clear (e.g. `l` for a link, `i` and `j` for indices, `pt` and `po` for the
+  previous tracker and owner). Preserve compact runtime fields, field order and measured
+  implementation shapes.
 - Use `fn` for generic callbacks and role names for specific ones, such as `cleanup` and
   `schedule`.
 

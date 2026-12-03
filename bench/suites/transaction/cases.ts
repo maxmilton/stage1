@@ -1,12 +1,12 @@
 // The transaction suite's cases: one exported function per group (groups.ts), run on a column's
 // adapter through suite.ts's entry. Method (as the store suite's):
-// - Each case builds its own signals and readers, and makes its transaction callbacks once per
+// - Each case builds its own signals and subscribers, and makes its transaction callbacks once per
 //   case, never per op or sample: what is timed is the transaction and what it publishes.
 // - Each case has its own loop code, so no timed call site sees two cases' functions.
 // - Every op writes values no earlier op wrote (a counter), so each staged write is a change.
 // - Sizes aim at ~12 ms per sample on `transaction` (the base), per engine `[bun, node, chromium]`;
 //   rows carry the ops each sample times. `batch`, `lite-batch` and `eager` run repeat_1024_fan32
-//   9–21× slower (each write marks 32 readers), and `eager` abort_8 makes a second round of writes:
+//   9–21× slower (each write marks 32 subscribers), and `eager` abort_8 makes a second round of writes:
 //   their samples run long by design.
 
 // A bench, not library code: loops and short names as the cases read best
@@ -28,7 +28,7 @@ const signals = (make: TxApi["signal"], count: number): Signal<number>[] =>
 
 const BOOM = new Error("abort");
 
-/** Staging alone (no readers): writes, reads, and aborts. */
+/** Staging alone (no subscribers): writes, reads, and aborts. */
 export const stageSuite = ({ transaction, signal: make }: TxApi, want: Want): Row[] => {
   const rows: Row[] = [];
   if (want("write_1")) {
@@ -147,7 +147,7 @@ export const stageSuite = ({ transaction, signal: make }: TxApi, want: Want): Ro
   return rows;
 };
 
-/** Savepoints (no readers). */
+/** Savepoints (no subscribers). */
 export const nestSuite = ({ transaction, signal: make }: TxApi, want: Want): Row[] => {
   const rows: Row[] = [];
   // 4 staged writes, then a savepoint that reads and writes 6, 2 of them the parent's
@@ -243,7 +243,7 @@ export const nestSuite = ({ transaction, signal: make }: TxApi, want: Want): Row
   return rows;
 };
 
-/** Publishing into readers: the column's (`watch`), and stage1's effects and computeds. */
+/** Publishing into subscribers: the column's (`watch`), and stage1's effects and computeds. */
 export const publishSuite = ({ transaction, signal: make, watch }: TxApi, want: Want): Row[] => {
   const rows: Row[] = [];
   // One write, one effect
@@ -376,7 +376,7 @@ export const publishSuite = ({ transaction, signal: make, watch }: TxApi, want: 
   return rows;
 };
 
-/** Many distinct staged signals (no readers): the lookups' scaling. */
+/** Many distinct staged signals (no subscribers): the lookups' scaling. */
 export const scaleSuite = ({ transaction, signal: make }: TxApi, want: Want): Row[] => {
   const rows: Row[] = [];
   if (want("write_128")) {

@@ -67,17 +67,16 @@ A differing write updates storage immediately. `NaN` differs from itself: invali
 be lost, but exact NaN notification counts and deduplication are unspecified.
 
 **Full and lite:** `trigger(signal)` leaves the value intact and invalidates existing direct
-readers despite equality. This force belongs to those readers' existing observations, not to
-the source value: a newly created subscriber does not inherit an earlier trigger. Replacing or
+subscribers despite equality. This force belongs to those subscribers' existing observations, not
+to the source value: a newly created subscriber does not inherit an earlier trigger. Replacing or
 restoring the value does not erase a still-outstanding force. A live execution replaces its
 previous observations with fresh reads, or drops dependencies no longer read. A trigger during
 that execution can invalidate reads already made; reading again does not erase those earlier
 observations. RUN-02 still suppresses an effect's immediate self-redelivery.
 
-Force is shallow: a direct computed reader may need evaluation, but its equal result can stop
-propagation to consumers of that computed. It does not force every transitive callback. A
-trigger of a temporary value followed by restoration may therefore cause redundant direct
-delivery.
+Force is shallow: a computed that directly subscribes to the signal may need evaluation, but an
+equal result can stop propagation to its subscribers. It does not force every transitive callback.
+A trigger of a temporary value followed by restoration may therefore cause redundant direct delivery.
 
 ## OBS-01
 
@@ -89,17 +88,17 @@ replaces dependencies no longer read; repeated reads must not lose a dependency.
 
 `.v` and `untracked(fn)` do not subscribe the surrounding execution. `untracked` preserves the
 owner, restores tracking even on a throw, and returns `fn`'s result. A nested effect still tracks
-its own reads. A `sub` tracks its source only; its user callback runs untracked.
+its own reads. A subscription tracks its source only; its user callback runs untracked.
 
 ## OBS-02
 
 **Historical observations — full and lite.**
 
-Eligibility depends on each consumer's retained observations, not merely whether a source was
+Eligibility depends on each target's retained observations, not merely whether a source was
 written. An observation records a tracked read's outcome in full, including a thrown computed
 outcome, or a subscription's source value. A live execution replaces the previous execution's
 observations with the reads it actually made, including an executed portion that throws
-(ERR-01). A sub observes its source before invoking its callback.
+(ERR-01). A subscription observes its source before invoking its callback.
 
 For values other than `NaN`, without `trigger` or further callback writes, restoring a source to
 a subscriber's last delivered value before delivery suppresses that delivery. Subscribers
@@ -132,17 +131,17 @@ not create a new notification; RUN-02 can suppress the original self-invalidatio
 **Computed caching, consistency and outcomes — full.**
 
 Creation does not evaluate the getter. Demand starts with an explicit read or validation of an
-actually invalidated live effect/sub, including scheduled checks and RUN-02's run completion.
+actually invalidated live runner, including scheduled checks and RUN-02's run completion.
 It can extend through the still-recorded computed dependencies on that path. Such dependencies
 may be validated in any order, including refreshing an invalid computed before discovering
-that its consumer's next run will drop that dependency.
+that its subscriber's next run will drop that dependency.
 Validation need not use the source code's read order or stop at the first changed dependency.
 
 This permission is bounded. A clean cache must be reused. A candidate whose observations are
 all satisfied must also reuse its cache. An evaluated outcome is cached until further
 invalidation; one demand does not permit arbitrary repeated evaluation. A source write alone
-does not evaluate an unobserved computed without a read or consumer-validation demand. Losing
-the last subscriber does not discard a clean cache. RUN-02 may suppress a consumer's callback
+does not evaluate an unobserved computed without a read or demand from a subscriber's validation.
+Losing the last subscriber does not discard a clean cache. RUN-02 may suppress a runner's callback
 while still permitting validation of the dependencies its own write invalidated.
 
 **Clean** means that no new invalidation requires checking the cached outcome, not that every
@@ -180,10 +179,10 @@ does not permit resampling a clean cache or evaluating without the demand descri
 on creation. Explicit creation can therefore nest callbacks. Writes made during a callback do
 not start write-driven notification inside that callback; delivery waits for its return and any
 enclosing batch. A write at rest drains eligible synchronous work before returning or throwing.
-Effect/sub initial execution and full disposal also hold write-driven delivery until their
+Initial runner execution and full disposal also hold write-driven delivery until their
 boundary ends.
 
-A differing write or trigger makes its existing readers and affected downstream consumers
+A differing write or trigger makes its existing subscribers and affected downstream targets
 candidates for validation; that is not itself permission to invoke every callback. At a delivery
 boundary, a live runner candidate with an unsatisfied observation requires delivery, subject to
 ownership ordering, RUN-02 suppression and SCHED-01's scheduling boundary. Satisfied candidates
@@ -210,7 +209,7 @@ execution, its preceding teardown or synchronously created children's initial ex
 Suppression must not replace its actual dependency observations with values it never read:
 later external invalidation can still require a rerun.
 
-A `sub` that changes its source can receive another call after its current callback returns,
+A subscription that changes its source can receive another call after its current callback returns,
 until its source stabilises. Delivery records describe values passed to callbacks, including
 callbacks that throw; failure is not a negative acknowledgement requesting automatic retry.
 Exact interleaving of subsequent writes and competing callbacks is unspecified.
@@ -232,8 +231,8 @@ is unspecified. An `async` body does not hold a batch across `await`.
 
 **Ownership and explicit context — full.**
 
-Effects, subs and scopes own the computeds, runners, scopes and deferred cleanups created under
-them. Signals are not owned. Effects replace their owned resources before rerunning; subs retain
+Effects, subscriptions and scopes own the computeds, runners, scopes and deferred cleanups created under
+them. Signals are not owned. Effects replace their owned resources before rerunning; subscriptions retain
 theirs across calls. Scope bodies execute once, untracked, and retain resources until disposal.
 Their reads do not subscribe an enclosing effect; nested effects and computeds still track their
 own reads.
@@ -273,9 +272,9 @@ writes cause other runners to execute at its boundary.
 
 Disposal during an active run prevents later delivery, but that invocation may finish. Deferred
 cleanups registered afterward and its returned cleanup are disposed at run completion. Full
-also drains resources created by a still-running sub callback after self-disposal, as required
-by reconciliation. This does not generally permit new children under dead owners, including a
-`within` target that dies during its callback. No immediate garbage-collection or zero-retention
+also drains resources created by a still-running subscription callback after self-disposal, as required
+by reconciliation. This does not generally permit new children under dead owners, including an
+owner disposed during `within`. No immediate garbage-collection or zero-retention
 guarantee is implied.
 
 **Ultralite:** its handle refers to the signal's current subscription. Disposal is idempotent
@@ -318,7 +317,7 @@ Full retains the last live run's children and cleanup while pending. Disposal ma
 callback inert.
 
 During the delivery pass initiated by its callback, a scheduled runner behaves as its ordinary
-effect/sub counterpart. Further writes can therefore produce additional live executions in
+effect or subscription counterpart. Further writes can therefore produce additional live executions in
 that pass; this is not an exactly-once-per-frame guarantee.
 
 Submission must not throw, even before retaining its callback. Development builds diagnose a
@@ -347,7 +346,7 @@ current owner outward and returns the nearest registration, or `undefined` if ab
 explicit `undefined` registration shadows an ancestor.
 
 Lookup does not subscribe and later registration does not update earlier results. Registrations
-are owned cleanup resources: an effect's registrations end before its next run, a scope's/sub's
+are owned cleanup resources: an effect's registrations end before its next run, a scope's or subscription's
 on disposal.
 Their relative teardown position follows LIFE-01; values needed throughout child cleanup
 should be provided before creating those children.

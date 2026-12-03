@@ -1,4 +1,4 @@
-// Option A: the observer disposes itself through owner() and calls fn untracked, under itself (a
+// Option A: the effect disposes itself through owner() and calls fn untracked, under itself (a
 // disposed owner): what fn makes is disposed at the run's end.
 import {
   dispose,

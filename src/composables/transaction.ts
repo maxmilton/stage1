@@ -1,5 +1,5 @@
 // transaction: a synchronous, staged signal-write transaction. Writes staged through its handle
-// reach ordinary readers only once its callback returns, all together; if the callback throws,
+// reach subscribers only once its callback returns, all together; if the callback throws,
 // none do.
 //
 //   const result = transaction((tx) => {
@@ -17,7 +17,7 @@
 //   (`const total = (r: { get: Transaction["get"] }) => r.get(price) * r.get(qty)`), called with
 //   `tx` inside a transaction and with a `{ get }` made once (`const committed = { get }`) outside.
 // - Publishing: when the callback returns, the handle closes and each staged signal is `set` once,
-//   in one `batch` when there are several, so readers run after all of them are written (inside a
+//   in one `batch` when there are several, so delivery follows all the writes (inside a
 //   batch, effect or callback: when that ends, as for any write there). `set`'s own compare skips a
 //   value equal to the committed one. Then `transaction` returns what the callback returned.
 // - Aborting: if the callback throws, the handle closes, nothing is published, and the error
@@ -29,11 +29,11 @@
 //   independent, not a savepoint: it publishes when it returns.
 //
 // What it does not cover:
-// - Writes made any other way: a plain `set` inside the callback is written (and may run readers)
+// - Writes made any other way: a plain `set` inside the callback is written (and may run subscribers)
 //   at once, and stays when the callback throws. So do changes made in place to a value (stage a
 //   new array instead of pushing to the one `tx.get` returned), DOM changes, requests, and effects,
-//   subs, scopes or computeds the callback creates (they belong to the current owner as usual).
-// - Errors after publishing: a reader that throws when the writes are delivered throws out of
+//   subscriptions, scopes or computeds the callback creates (they belong to the current owner as usual).
+// - Errors after publishing: a subscriber that throws when the writes are delivered throws out of
 //   `transaction`, but the writes are committed. A failure during publishing itself (a stack
 //   overflow) can leave some signals written.
 // - Isolation from other writers: an unstaged `tx.get` reads the signal's current value, which other
@@ -89,7 +89,7 @@ export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
   const t = new Stage(k, []);
   let v: unknown[];
   let r: R;
-  // Closed before publishing, so the readers a write runs cannot stage through it
+  // Closed before publishing, so subscribers a write runs cannot stage through it
   try {
     r = fn(t as unknown as Transaction);
     if (process.env.NODE_ENV !== "production") checkResult(r);
@@ -98,7 +98,7 @@ export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
     v = t.v as unknown[];
     t.k = t.v = undefined;
   }
-  // One signal needs no batch: its write alone runs its readers once. The stage1/lite copy of this
+  // One signal needs no batch: its write alone notifies its subscribers. The stage1/lite copy of this
   // function (../lite/composables/transaction.ts) is the same with that tier's batch and set:
   // passing them in costs bytes in every bundle
   // Only tx.set adds keys, paired with values of their own type; erase that type for publication.
