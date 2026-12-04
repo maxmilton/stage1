@@ -1,0 +1,100 @@
+// The previous transaction handle (src/composables/transaction-stage.ts before e6a2653), kept as a
+// reference for prev-transaction and prev-lite-transaction. Its `savepoint` method is renamed
+// `transaction`, the name the cases call; nothing else changed.
+//
+// A handle's staged writes are two parallel arrays: `k`, the signals, in the order of each one's
+// first staged write, and `v`, their values at the same indexes. `k` is undefined once the handle's
+// transaction or savepoint has ended, and while one of its savepoints runs: a stale handle then
+// throws (development builds say why; production ones throw the TypeError of the missing array,
+// which costs nothing). A savepoint shares its parent's `k` and stages into a copy of its `v`: when
+// it returns, its parent takes the copy; when it throws, `k` is cut back to its parent's length and
+// the parent keeps its own `v`.
+//
+// Arrays searched with indexOf, keys apart from values (a dense scan over signals only, and no
+// special case for a staged value that is itself a signal): per transaction one handle and two
+// small arrays, and the fastest lookups for the 1 to 32 signals a transaction usually stages (a
+// Map is 1.3 to 3.3 times slower at 8). Lookups are linear, so staging n distinct signals costs
+// O(n²): a Map is faster from about 128 staged signals on V8, and from between 128 and 1024 on JSC
+// (bench/suites/transaction).
+
+// Short names, `as` casts and a class without modifiers are deliberate (bytes), as in ../signal.ts;
+// slice() copies faster than a spread on old engines; `< 0` is shorter than `=== -1`; dev checks
+// read process.env and sit at the end:
+// oxlint-disable id-length node/no-process-env no-use-before-define unicorn/prefer-spread no-multi-assign
+// oxlint-disable typescript/explicit-member-accessibility typescript/non-nullable-type-assertion-style
+// oxlint-disable unicorn/consistent-existence-index-check
+
+import { report } from "stage1/src/dev.ts";
+
+/** Excludes statically known thenables; transaction callbacks must return synchronously. */
+export type Sync<R> = R extends { then: (...args: never[]) => unknown } ? never : R;
+
+/** A signal of either tier, as a handle reads it. */
+interface Readable {
+  readonly v: unknown;
+}
+
+/** A transaction's handle; a class, so its methods are shared and a handle is one small object. */
+export class Stage {
+  /** Staged signals; undefined once closed and while a savepoint runs. */
+  declare k: Readable[] | undefined;
+  /** Their staged values, at the same indexes; undefined once closed. */
+  declare v: unknown[] | undefined;
+  constructor(k: Readable[], v: unknown[]) {
+    this.k = k;
+    this.v = v;
+  }
+  get(s: Readable): unknown {
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
+    const i = (this.k as Readable[]).indexOf(s);
+    return i < 0 ? s.v : (this.v as unknown[])[i];
+  }
+  set(s: Readable, value: unknown): void {
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
+    const k = this.k as Readable[];
+    const i = k.indexOf(s);
+    // A new signal's value goes at the end: `k` and `v` are always the same length
+    (this.v as unknown[])[i < 0 ? k.push(s) - 1 : i] = value;
+  }
+  transaction(fn: (tx: Stage) => unknown): unknown {
+    if (process.env.NODE_ENV !== "production" && this.k === undefined) checkClosed();
+    const k = this.k as Readable[];
+    const t = new Stage(k, (this.v as unknown[]).slice());
+    this.k = undefined;
+    try {
+      const r = fn(t);
+      if (process.env.NODE_ENV !== "production") checkResult(r);
+      this.v = t.v;
+      return r;
+    } finally {
+      // `v` is the savepoint's when it returned and this handle's own when it threw, so this drops
+      // only the signals a thrown savepoint added
+      k.length = (this.v as unknown[]).length;
+      this.k = k;
+      t.k = t.v = undefined;
+    }
+  }
+}
+
+// ── Dev Builds ───────────────────────────────────────────────────────────────
+
+/** Dev builds only: a handle used after it closed, or while one of its savepoints runs. */
+const checkClosed = (): never =>
+  report(
+    "critical",
+    "a transaction handle used after its transaction or savepoint ended, or while one of its savepoints runs (use the savepoint's handle)",
+  );
+
+/** Dev builds only: throws for a callback's thenable result, before anything is published. */
+export const checkResult = (r: unknown): void => {
+  if (
+    r !== null
+    && (typeof r === "object" || typeof r === "function")
+    && typeof (r as { then?: unknown }).then === "function"
+  ) {
+    report(
+      "critical",
+      "a transaction or savepoint callback returned a thenable (such as a promise); transactions are synchronous, so its staged writes were discarded",
+    );
+  }
+};

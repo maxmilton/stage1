@@ -4,15 +4,17 @@ One file per variant, `variants/<name>.ts`; every file not starting with `_` or 
 (`_stage1.ts` and `_lite.ts` hold the subscribers the variants of each tier share). Each imports the
 library as `stage1/src/…` (the root tree's, or `--root`'s: tool/bundle.ts `rootPlugin`):
 
-| variant            | tier   | design                                                                                                 |
-| ------------------ | ------ | ------------------------------------------------------------------------------------------------------ |
-| `transaction`      | stage1 | stage1's `transaction`: two parallel arrays per handle, published once the callback returns (the base) |
-| `flat`             | stage1 | one interleaved `[signal, value, …]` array per handle                                                  |
-| `map`              | stage1 | one Map per handle, copied on savepoint entry                                                          |
-| `eager`            | stage1 | writes made at once in a batch, undone newest first on a throw (an undo journal)                       |
-| `batch`            | stage1 | writes made at once in a batch and kept on a throw: no staging, no rollback                            |
-| `lite-transaction` | lite   | stage1/lite's `transaction` (the lite base)                                                            |
-| `lite-batch`       | lite   | lite's `set` inside one lite batch, kept on a throw                                                    |
+| variant                 | tier   | design                                                                                                 |
+| ----------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `transaction`           | stage1 | stage1's `transaction`: two parallel arrays per handle, published once the callback returns (the base) |
+| `flat`                  | stage1 | one interleaved `[signal, value, …]` array per handle                                                  |
+| `map`                   | stage1 | one Map per handle, copied on savepoint entry                                                          |
+| `eager`                 | stage1 | writes made at once in a batch, undone newest first on a throw (an undo journal)                       |
+| `batch`                 | stage1 | writes made at once in a batch and kept on a throw: no staging, no rollback                            |
+| `lite-transaction`      | lite   | stage1/lite's `transaction` (the lite base)                                                            |
+| `lite-batch`            | lite   | lite's `set` inside one lite batch, kept on a throw                                                    |
+| `prev-transaction`      | stage1 | the previous `transaction` and its shared `_transaction-stage.ts` handle (reference)                   |
+| `prev-lite-transaction` | lite   | the previous lite `transaction` (reference)                                                            |
 
 Adapter exports (all required):
 
