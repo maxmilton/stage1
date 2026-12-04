@@ -132,7 +132,7 @@ The ordered DOM traversal steps that collect refs in template order.
 A synchronous operation whose staged signal writes are published together on successful completion.
 
 **Savepoint**:
-A nested staging boundary whose successful writes join its containing **Transaction** or savepoint.
+A nested staging boundary created by `tx.transaction(fn)` on the same **Transaction** handle. On a throw, it restores the write set from before the call.
 
 ## Benchmarks
 

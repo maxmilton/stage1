@@ -1008,7 +1008,7 @@ describe("transactions", () => {
       });
       transaction((tx) => {
         try {
-          tx.savepoint((inner) => {
+          tx.transaction((inner) => {
             inner.set(total, 1);
           });
         } catch (error) {

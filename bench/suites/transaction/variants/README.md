@@ -19,7 +19,7 @@ Adapter exports (all required):
 | export            | does                                                                                                         |
 | ----------------- | ------------------------------------------------------------------------------------------------------------ |
 | `meta`            | `{ tier, staged, rollback }`: the core it publishes through; writes wait for the return; a throw undoes them |
-| `transaction(fn)` | runs `fn` with a handle (`get`, `set`, `savepoint`) and returns what it returns                              |
+| `transaction(fn)` | runs `fn` with a handle (`get`, `set`, `transaction`) and returns what it returns                            |
 | `signal(value)`   | the tier's `signal`                                                                                          |
 | `watch(s, fn)`    | calls `fn` with each value of `s` (stage1: `effect`; lite: `sub`); returns its disposal                      |
 

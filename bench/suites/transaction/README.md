@@ -1,22 +1,22 @@
 # The transaction suite
 
 What stage1's `transaction` (`src/composables/transaction.ts` and
-`src/lite/composables/transaction.ts`, over the handle in `src/composables/transaction-stage.ts`) costs
+`src/lite/composables/transaction.ts`) costs
 against the designs weighed with it and against a plain `batch`. Columns are `variants/*.ts`
 (variants/README.md has the adapter contract):
 
-| variant            | tier   | design                                                                                                                |
-| ------------------ | ------ | --------------------------------------------------------------------------------------------------------------------- |
-| `transaction`      | stage1 | stage1's: two parallel arrays per handle (signals, values) searched with `indexOf`, one `batch` at the end (the base) |
-| `flat`             | stage1 | one interleaved `[signal, value, …]` array per handle                                                                 |
-| `map`              | stage1 | one Map per handle, copied on savepoint entry                                                                         |
-| `eager`            | stage1 | writes made at once inside a batch, undone newest first on a throw (an undo journal)                                  |
-| `batch`            | stage1 | writes made at once inside a batch and kept on a throw: what an app writes without `transaction`                      |
-| `lite-transaction` | lite   | stage1/lite's: the same handle, published through lite's `batch` and `set` (the lite base)                            |
-| `lite-batch`       | lite   | lite's `set` inside one lite batch                                                                                    |
+| variant            | tier   | design                                                                                                                     |
+| ------------------ | ------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `transaction`      | stage1 | stage1's: two parallel arrays per transaction (signals, values) searched with `indexOf`, one `batch` at the end (the base) |
+| `flat`             | stage1 | one interleaved `[signal, value, …]` array per handle                                                                      |
+| `map`              | stage1 | one Map per handle, copied on savepoint entry                                                                              |
+| `eager`            | stage1 | writes made at once inside a batch, undone newest first on a throw (an undo journal)                                       |
+| `batch`            | stage1 | writes made at once inside a batch and kept on a throw: what an app writes without `transaction`                           |
+| `lite-transaction` | lite   | stage1/lite's: the same handle, published through lite's `batch` and `set` (the lite base)                                 |
+| `lite-batch`       | lite   | lite's `set` inside one lite batch                                                                                         |
 
-`flat`, `map` and `eager` keep the base's semantics (read-your-writes, nothing published on a
-throw, savepoints), except that `eager`'s writes reach `get`, `.v` and computeds before the callback
+`flat`, `map` and `eager` keep the base's staging and rollback semantics for the benchmark workloads (read-your-writes,
+nothing published on a throw, savepoints), except that `eager`'s writes reach `get`, `.v` and computeds before the callback
 returns. The lite columns run on their own, with `lite-transaction` first; `pub_shared_8` and
 `pub_diamond` use stage1's effects and computeds, so they are n/a there.
 
@@ -72,6 +72,8 @@ optional discount runs in a savepoint, a subscriber renders the total). Each var
 text above its `// ── adapter ──` line.
 
 ## First runs (2026-11-29)
+
+These measurements predate the shared-handle closure implementation and unconditional batching.
 
 A 2-vCPU cloud VM through the cloud kit's setup: bun 1.4.5, node 26.13.1, Chromium 159.0.8154.6 at
 Playwright's pin, tree accounting. `confirm`, 9 rounds in each of three runs (records

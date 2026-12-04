@@ -18,7 +18,7 @@ export interface Meta {
 export interface Tx {
   get: <T>(source: Signal<T>) => T;
   set: <T>(signal: Signal<T>, value: T) => void;
-  savepoint: <R>(fn: (tx: Tx) => R) => R;
+  transaction: <R>(fn: (tx: Tx) => R) => R;
 }
 
 /** The variant's adapter (variants/README.md), bound by suite.ts's entry. */

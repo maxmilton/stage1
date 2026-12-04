@@ -37,7 +37,7 @@ const app = (libPath: string, lite: boolean): string =>
     "  if (sum > 1000) throw new RangeError('over the limit');",
     "  tx.set(total, sum);",
     "  if (discount) {",
-    "    try { tx.savepoint((inner) => { inner.set(total, discount(inner.get(total))); }); }",
+    "    try { tx.transaction((inner) => { inner.set(total, discount(inner.get(total))); }); }",
     "    catch {}",
     "  }",
     "  return tx.get(total);",

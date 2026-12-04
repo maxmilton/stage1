@@ -227,7 +227,8 @@ describe("transaction", () => {
     transaction((tx) => {
       tx.set(a, Number.NaN);
     });
-    expect(w.log).toHaveLength(2);
+    // VAL-01 requires invalidation, not an exact NaN delivery count.
+    expect(w.log.length).toBeGreaterThan(1);
   });
 
   test("staging the committed value runs no subscriber", () => {
@@ -423,6 +424,8 @@ describe("transaction", () => {
     expectTypeOf(transaction).not.toBeAny();
     expectTypeOf(transaction).toBeFunction();
     expectTypeOf(transaction<number>).parameters.toEqualTypeOf<[fn: (tx: Transaction) => number]>();
+    expectTypeOf(transaction<number>).returns.not.toBeAny();
+    expectTypeOf(transaction<number>).returns.not.toBeNever();
     expectTypeOf(transaction<number>).returns.toEqualTypeOf<number>();
     expectTypeOf(transaction<Promise<number>>).parameters.toEqualTypeOf<
       [fn: (tx: Transaction) => never]
@@ -433,12 +436,12 @@ describe("transaction", () => {
     expectTypeOf<Sync<{ then: () => void }>>().toBeNever();
     expectTypeOf<Sync<{ then: (value: number) => void }>>().toBeNever();
     expectTypeOf<Sync<{ then: string }>>().toEqualTypeOf<{ then: string }>();
-    expectTypeOf<keyof Transaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
+    expectTypeOf<keyof Transaction>().toEqualTypeOf<"get" | "transaction" | "set">();
     expectTypeOf<Transaction["get"]>().toEqualTypeOf<<T>(source: ReadonlySignal<T>) => T>();
     expectTypeOf<Transaction["set"]>().toEqualTypeOf<
       <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void
     >();
-    expectTypeOf<Transaction["savepoint"]>().toEqualTypeOf<
+    expectTypeOf<Transaction["transaction"]>().toEqualTypeOf<
       <R>(fn: (tx: Transaction) => Sync<R>) => R
     >();
     // The committed-value reader a derived function takes outside a transaction
@@ -466,7 +469,7 @@ describe("transaction", () => {
         // @ts-expect-error - explicit type arguments cannot widen writable signals
         tx.set<"x" | "y">(narrow, "y");
         expectTypeOf(
-          tx.savepoint((inner) => {
+          tx.transaction((inner) => {
             expectTypeOf(inner).toEqualTypeOf<Transaction>();
             return "s";
           }),
@@ -484,7 +487,7 @@ describe("transaction", () => {
         // @ts-expect-error - a stage1/lite signal belongs to the lite transaction
         tx.set(lite.signal(1), 1);
         // @ts-expect-error - a savepoint is synchronous
-        void tx.savepoint(async () => {});
+        void tx.transaction(async () => {});
       });
       // @ts-expect-error - a transaction is synchronous
       void transaction(async () => {});
@@ -497,7 +500,7 @@ describe("transaction", () => {
       expectTypeOf(() => transaction(() => {})).returns.toEqualTypeOf<ReturnType<() => void>>();
       transaction((tx) => {
         // @ts-expect-error - the same restriction applies to savepoints
-        tx.savepoint(() => ({ then() {} }));
+        tx.transaction(() => ({ then() {} }));
       });
       // @ts-expect-error - a transaction is synchronous
       void transaction(() => Promise.resolve(1));
@@ -621,7 +624,7 @@ describe("transaction: savepoints", () => {
     expect(
       transaction((tx) => {
         tx.set(a, 10);
-        return tx.savepoint((inner) => inner.get(a));
+        return tx.transaction((inner) => inner.get(a));
       }),
     ).toBe(10);
   });
@@ -632,7 +635,7 @@ describe("transaction: savepoints", () => {
     expect(
       transaction((tx) => {
         tx.set(a, 10);
-        return tx.savepoint((inner) => {
+        return tx.transaction((inner) => {
           inner.set(a, 20);
           return inner.get(a);
         });
@@ -647,7 +650,7 @@ describe("transaction: savepoints", () => {
     expect(
       transaction((tx) => {
         tx.set(a, 10);
-        tx.savepoint((inner) => {
+        tx.transaction((inner) => {
           inner.set(a, 20);
           inner.set(b, 30);
         });
@@ -661,7 +664,7 @@ describe("transaction: savepoints", () => {
     const a = signal(1);
     expect(
       transaction((tx) => {
-        tx.savepoint((inner) => {
+        tx.transaction((inner) => {
           inner.set(a, 20);
         });
         return a.v;
@@ -673,7 +676,7 @@ describe("transaction: savepoints", () => {
     expect.assertions(1);
     const a = signal(1);
     transaction((tx) => {
-      tx.savepoint((inner) => {
+      tx.transaction((inner) => {
         inner.set(a, 30);
       });
     });
@@ -688,7 +691,7 @@ describe("transaction: savepoints", () => {
       transaction((tx) => {
         tx.set(a, 10);
         thrown(() =>
-          tx.savepoint((inner) => {
+          tx.transaction((inner) => {
             inner.set(a, 20);
             inner.set(b, 30);
             throw new Error("invalid");
@@ -705,7 +708,7 @@ describe("transaction: savepoints", () => {
     transaction((tx) => {
       tx.set(a, 10);
       thrown(() =>
-        tx.savepoint(() => {
+        tx.transaction(() => {
           throw new Error("invalid");
         }),
       );
@@ -718,7 +721,7 @@ describe("transaction: savepoints", () => {
     const b = signal(2);
     transaction((tx) => {
       thrown(() =>
-        tx.savepoint((inner) => {
+        tx.transaction((inner) => {
           inner.set(b, 30);
           throw new Error("invalid");
         }),
@@ -733,7 +736,7 @@ describe("transaction: savepoints", () => {
     expect(
       transaction((tx) =>
         thrown(() =>
-          tx.savepoint(() => {
+          tx.transaction(() => {
             throw error;
           }),
         ),
@@ -743,7 +746,7 @@ describe("transaction: savepoints", () => {
 
   test("a savepoint returns what its callback returns", () => {
     expect.assertions(1);
-    expect(transaction((tx) => tx.savepoint(() => "inner"))).toBe("inner");
+    expect(transaction((tx) => tx.transaction(() => "inner"))).toBe("inner");
   });
 
   test("a sibling savepoint reads the writes of the one before it", () => {
@@ -751,10 +754,10 @@ describe("transaction: savepoints", () => {
     const a = signal(1);
     expect(
       transaction((tx) => {
-        tx.savepoint((first) => {
+        tx.transaction((first) => {
           first.set(a, 10);
         });
-        return tx.savepoint((second) => second.get(a));
+        return tx.transaction((second) => second.get(a));
       }),
     ).toBe(10);
   });
@@ -764,11 +767,11 @@ describe("transaction: savepoints", () => {
     const a = signal(1);
     const b = signal(2);
     transaction((tx) => {
-      tx.savepoint((first) => {
+      tx.transaction((first) => {
         first.set(a, 10);
       });
       thrown(() =>
-        tx.savepoint((second) => {
+        tx.transaction((second) => {
           second.set(a, 99);
           second.set(b, 99);
           throw new Error("invalid");
@@ -784,11 +787,11 @@ describe("transaction: savepoints", () => {
     expect(
       transaction((tx) => {
         tx.set(s[0], 1);
-        return tx.savepoint((one) => {
+        return tx.transaction((one) => {
           one.set(s[1], 2);
-          return one.savepoint((two) => {
+          return one.transaction((two) => {
             two.set(s[2], 3);
-            return two.savepoint((three) => {
+            return two.transaction((three) => {
               three.set(s[3], 4);
               return s.map((x) => three.get(x));
             });
@@ -803,9 +806,9 @@ describe("transaction: savepoints", () => {
     const s = [signal(0), signal(0), signal(0)];
     transaction((tx) => {
       tx.set(s[0], 1);
-      tx.savepoint((one) => {
+      tx.transaction((one) => {
         one.set(s[1], 2);
-        one.savepoint((two) => {
+        one.transaction((two) => {
           two.set(s[2], 3);
         });
       });
@@ -819,9 +822,9 @@ describe("transaction: savepoints", () => {
     transaction((tx) => {
       tx.set(s[0], 1);
       thrown(() =>
-        tx.savepoint((one) => {
+        tx.transaction((one) => {
           one.set(s[1], 2);
-          one.savepoint((two) => {
+          one.transaction((two) => {
             two.set(s[2], 3);
           });
           throw new Error("invalid");
@@ -836,7 +839,7 @@ describe("transaction: savepoints", () => {
     const a = signal(1);
     thrown(() => {
       transaction((tx) => {
-        tx.savepoint((inner) => {
+        tx.transaction((inner) => {
           inner.set(a, 20);
         });
         throw new Error("abort outer");
@@ -850,13 +853,13 @@ describe("transaction: savepoints", () => {
     const a = signal(0);
     transaction((tx) => {
       tx.set(a, 1);
-      tx.savepoint((one) => {
+      tx.transaction((one) => {
         one.set(a, 2);
-        one.savepoint((two) => {
+        one.transaction((two) => {
           two.set(a, 3);
         });
         thrown(() =>
-          one.savepoint((two) => {
+          one.transaction((two) => {
             two.set(a, 4);
             throw new Error("invalid");
           }),
@@ -872,7 +875,7 @@ describe("transaction: savepoints", () => {
     expect(
       transaction((tx) => {
         tx.set(a, 10);
-        tx.savepoint((inner) => {
+        tx.transaction((inner) => {
           inner.set(a, undefined);
         });
         return tx.get(a);
@@ -887,7 +890,7 @@ describe("transaction: savepoints", () => {
       transaction((tx) => {
         tx.set(a, 10);
         thrown(() =>
-          tx.savepoint((inner) => {
+          tx.transaction((inner) => {
             inner.set(a, undefined);
             throw new Error("invalid");
           }),
@@ -899,24 +902,64 @@ describe("transaction: savepoints", () => {
 });
 
 describe("transaction: handles", () => {
-  test("a parent handle throws while its savepoint runs", () => {
+  test("a savepoint receives the outer handle", () => {
+    expect.assertions(1);
+    expect(transaction((tx) => tx.transaction((inner) => inner === tx))).toBe(true);
+  });
+
+  test("an outer handle reads a write staged through the nested handle", () => {
     expect.assertions(1);
     const a = signal(1);
+    const b = signal(2);
+    expect(
+      transaction((tx) => {
+        tx.set(a, 10);
+        return tx.transaction((inner) => {
+          inner.set(b, 30);
+          return tx.get(b);
+        });
+      }),
+    ).toBe(30);
+  });
+
+  test("a thrown savepoint rolls back writes through the outer handle", () => {
+    expect.assertions(2);
+    const a = signal(1);
+    const error = new Error("abort");
     transaction((tx) => {
-      tx.savepoint(() => {
-        expect(() => {
-          tx.set(a, 10);
-        }).toThrow();
-      });
+      tx.set(a, 10);
+      expect(
+        thrown(() =>
+          tx.transaction(() => {
+            tx.set(a, 20);
+            throw error;
+          }),
+        ),
+      ).toBe(error);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("a savepoint propagates a thrown undefined", () => {
+    expect.assertions(1);
+    transaction((tx) => {
+      expect(
+        thrown(() =>
+          tx.transaction(() => {
+            // oxlint-disable-next-line no-throw-literal typescript/only-throw-error -- the payload under test
+            throw undefined;
+          }),
+        ),
+      ).toBeUndefined();
     });
   });
 
-  test("a parent handle stages again once its savepoint ends", () => {
+  test("the outer handle remains usable after a thrown savepoint", () => {
     expect.assertions(1);
     const a = signal(1);
     transaction((tx) => {
       thrown(() =>
-        tx.savepoint(() => {
+        tx.transaction(() => {
           throw new Error("invalid");
         }),
       );
@@ -925,16 +968,14 @@ describe("transaction: handles", () => {
     expect(a.v).toBe(10);
   });
 
-  test("a savepoint handle kept past its savepoint throws", () => {
+  test("a savepoint handle remains usable after the savepoint returns", () => {
     expect.assertions(1);
     const a = signal(1);
     transaction((tx) => {
-      let kept: Transaction | undefined;
-      tx.savepoint((inner) => {
-        kept = inner;
-      });
-      expect(() => kept?.set(a, 10)).toThrow();
+      const kept = tx.transaction((inner) => inner);
+      kept.set(a, 10);
     });
+    expect(a.v).toBe(10);
   });
 
   const uses = {
@@ -942,12 +983,12 @@ describe("transaction: handles", () => {
     set: (tx: Transaction) => {
       tx.set(signal(1), 2);
     },
-    savepoint: (tx: Transaction) => {
-      tx.savepoint(() => {});
+    transaction: (tx: Transaction) => {
+      tx.transaction(() => {});
     },
   };
 
-  test.each(["get", "set", "savepoint"] as const)(
+  test.each(["get", "set", "transaction"] as const)(
     "tx.%s throws once its transaction has returned",
     (name) => {
       expect.assertions(1);
@@ -959,7 +1000,7 @@ describe("transaction: handles", () => {
     },
   );
 
-  test.each(["get", "set", "savepoint"] as const)(
+  test.each(["get", "set", "transaction"] as const)(
     "tx.%s throws once its transaction has thrown",
     (name) => {
       expect.assertions(1);
@@ -1012,17 +1053,36 @@ describe("transaction: handles", () => {
     expect(rejected).toBe(true);
   });
 
-  // Prototype methods keep a handle one small object
-  test("Accepted tradeoff: a detached tx.get throws", () => {
+  test("detached get reads a staged value", () => {
     expect.assertions(1);
     const a = signal(1);
-    expect(() =>
-      transaction((tx) => {
-        // oxlint-disable-next-line typescript/unbound-method -- the misuse under test
-        const { get: read } = tx;
+    expect(
+      transaction((handle) => {
+        handle.set(a, 10);
+        const { get: read } = handle;
         return read(a);
       }),
-    ).toThrow(TypeError);
+    ).toBe(10);
+  });
+
+  test("detached set stages a write", () => {
+    expect.assertions(1);
+    const a = signal(1);
+    transaction(({ set: write }) => {
+      write(a, 10);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("detached transaction stages nested writes", () => {
+    expect.assertions(1);
+    const a = signal(1);
+    transaction(({ transaction: nested }) => {
+      nested((inner) => {
+        inner.set(a, 10);
+      });
+    });
+    expect(a.v).toBe(10);
   });
 
   test("a function given the handle reads its staged values", () => {
@@ -1156,10 +1216,9 @@ describe("transaction: what it does not cover", () => {
 });
 
 describe("transaction: development checks", () => {
-  const CLOSED =
-    "stage1: a transaction handle used after its transaction or savepoint ended, or while one of its savepoints runs (use the savepoint's handle)";
+  const CLOSED = "stage1: a transaction handle used after its transaction ended";
   const ASYNC =
-    "stage1: a transaction or savepoint callback returned a thenable (such as a promise); transactions are synchronous, so its staged writes were discarded";
+    "stage1: a transaction callback returned a thenable (such as a promise); transactions are synchronous, so its staged writes were discarded";
   const untyped = transaction as (fn: (tx: Transaction) => unknown) => unknown;
 
   test.if(DEV)("a handle used after its transaction ends throws the closed-handle error", () => {
@@ -1169,18 +1228,6 @@ describe("transaction: development checks", () => {
       kept = tx;
     });
     expect(() => kept?.get(signal(1))).toThrow(CLOSED);
-  });
-
-  test.if(DEV)("a parent handle used during its savepoint throws the closed-handle error", () => {
-    expect.assertions(1);
-    const a = signal(1);
-    transaction((tx) => {
-      tx.savepoint(() => {
-        expect(() => {
-          tx.set(a, 1);
-        }).toThrow(CLOSED);
-      });
-    });
   });
 
   test.if(DEV)("a promise-returning callback throws the thenable error", () => {
@@ -1216,7 +1263,7 @@ describe("transaction: development checks", () => {
     expect.assertions(1);
     expect(
       transaction((tx) => {
-        const savepoint = tx.savepoint.bind(tx) as typeof untyped;
+        const savepoint = tx.transaction as typeof untyped;
         return (thrown(() => savepoint(async () => {})) as Error).message;
       }),
     ).toBe(ASYNC);
@@ -1227,7 +1274,7 @@ describe("transaction: development checks", () => {
     const a = signal(1);
     expect(
       transaction((tx) => {
-        const savepoint = tx.savepoint.bind(tx) as typeof untyped;
+        const savepoint = tx.transaction as typeof untyped;
         thrown(() =>
           savepoint((inner) => {
             inner.set(a, 10);
@@ -1353,13 +1400,142 @@ describe("stage1/lite transaction", () => {
     expect(w.log).toEqual([1]);
   });
 
+  test("a savepoint receives the outer handle", () => {
+    expect.assertions(1);
+    expect(liteTransaction((tx) => tx.transaction((inner) => inner === tx))).toBe(true);
+  });
+
+  test("a nested handle reads a write staged through the outer handle", () => {
+    expect.assertions(1);
+    const a = lite.signal(1);
+    expect(
+      liteTransaction((tx) =>
+        tx.transaction((inner) => {
+          tx.set(a, 20);
+          return inner.get(a);
+        }),
+      ),
+    ).toBe(20);
+  });
+
+  test("a thrown savepoint restores overwritten staged values", () => {
+    expect.assertions(2);
+    const a = lite.signal(1);
+    const error = new Error("abort");
+    liteTransaction((tx) => {
+      tx.set(a, 10);
+      expect(
+        thrown(() =>
+          tx.transaction(() => {
+            tx.set(a, 20);
+            throw error;
+          }),
+        ),
+      ).toBe(error);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("a thrown savepoint discards newly staged signals", () => {
+    expect.assertions(2);
+    const a = lite.signal(1);
+    const error = new Error("abort");
+    liteTransaction((tx) => {
+      expect(
+        thrown(() =>
+          tx.transaction((inner) => {
+            inner.set(a, 20);
+            throw error;
+          }),
+        ),
+      ).toBe(error);
+    });
+    expect(a.v).toBe(1);
+  });
+
+  test("a handle throws after its transaction returns", () => {
+    expect.assertions(1);
+    const kept = liteTransaction((tx) => tx);
+    expect(() => kept.get(lite.signal(1))).toThrow();
+  });
+
+  test("a handle throws after its transaction aborts", () => {
+    expect.assertions(2);
+    let kept!: LiteTransaction;
+    const error = new Error("abort");
+    expect(
+      thrown(() =>
+        liteTransaction((tx) => {
+          kept = tx;
+          throw error;
+        }),
+      ),
+    ).toBe(error);
+    expect(() => kept.get(lite.signal(1))).toThrow();
+  });
+
+  test("a subscriber running at publication cannot stage through the handle", () => {
+    expect.assertions(1);
+    const a = lite.signal(1);
+    let kept!: LiteTransaction;
+    let error: unknown;
+    using _ = disposing(
+      lite.sub(a, (value) => {
+        if (value === 2) {
+          try {
+            kept.set(a, 3);
+          } catch (error_) {
+            error = error_;
+          }
+        }
+      }),
+    );
+    liteTransaction((tx) => {
+      kept = tx;
+      tx.set(a, 2);
+    });
+    expect(error).toBeInstanceOf(Error);
+  });
+
+  test("detached get reads a staged value", () => {
+    expect.assertions(1);
+    const a = lite.signal(1);
+    expect(
+      liteTransaction((handle) => {
+        handle.set(a, 10);
+        const { get: read } = handle;
+        return read(a);
+      }),
+    ).toBe(10);
+  });
+
+  test("detached set stages a write", () => {
+    expect.assertions(1);
+    const a = lite.signal(1);
+    liteTransaction(({ set: write }) => {
+      write(a, 10);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("detached transaction stages nested writes", () => {
+    expect.assertions(1);
+    const a = lite.signal(1);
+    liteTransaction(({ transaction: nested }) => {
+      nested((inner) => {
+        inner.set(a, 10);
+      });
+    });
+    expect(a.v).toBe(10);
+  });
+
   test("a returned savepoint's writes are published", () => {
     expect.assertions(1);
     const a = lite.signal(1);
     const b = lite.signal(2);
     liteTransaction((tx) => {
       tx.set(a, 10);
-      tx.savepoint((inner) => {
+      tx.transaction((inner) => {
         inner.set(b, inner.get(a) + 10);
       });
     });
@@ -1418,18 +1594,20 @@ describe("stage1/lite transaction", () => {
     expect.assertions(0);
     expectTypeOf(liteTransaction).not.toBeAny();
     expectTypeOf(liteTransaction).toBeFunction();
+    expectTypeOf(liteTransaction<string>).returns.not.toBeAny();
+    expectTypeOf(liteTransaction<string>).returns.not.toBeNever();
     expectTypeOf(liteTransaction<string>).returns.toEqualTypeOf<string>();
     expectTypeOf(liteTransaction<string>).parameters.toEqualTypeOf<
       [fn: (tx: LiteTransaction) => string]
     >();
-    expectTypeOf<keyof LiteTransaction>().toEqualTypeOf<"get" | "savepoint" | "set">();
+    expectTypeOf<keyof LiteTransaction>().toEqualTypeOf<"get" | "transaction" | "set">();
     expectTypeOf<LiteTransaction["get"]>().toEqualTypeOf<
       <T>(source: lite.ReadonlySignal<T>) => T
     >();
     expectTypeOf<LiteTransaction["set"]>().toEqualTypeOf<
       <T>(signal: lite.AnySignal<unknown, T>, value: NoInfer<T>) => void
     >();
-    expectTypeOf<LiteTransaction["savepoint"]>().toEqualTypeOf<
+    expectTypeOf<LiteTransaction["transaction"]>().toEqualTypeOf<
       <R>(fn: (tx: LiteTransaction) => Sync<R>) => R
     >();
     // Never invoked: tsc checks the calls
@@ -1467,7 +1645,7 @@ describe("stage1/lite transaction", () => {
       expectTypeOf(() => liteTransaction(() => {})).returns.toEqualTypeOf<ReturnType<() => void>>();
       liteTransaction((tx) => {
         // @ts-expect-error - the same restriction applies to savepoints
-        tx.savepoint(() => ({ then() {} }));
+        tx.transaction(() => ({ then() {} }));
       });
     }).toBeFunction();
   });

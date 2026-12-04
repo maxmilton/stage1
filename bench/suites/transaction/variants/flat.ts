@@ -30,7 +30,7 @@ class Stage {
     if (i === 0) k.push(s, value);
     else k[i] = value;
   }
-  savepoint(fn: (tx: Stage) => unknown): unknown {
+  transaction(fn: (tx: Stage) => unknown): unknown {
     let k = this.k as unknown[];
     const t = new Stage(k.slice());
     this.k = undefined;

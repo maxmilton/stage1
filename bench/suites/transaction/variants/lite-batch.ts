@@ -5,13 +5,13 @@ import { batch, set, type Signal } from "stage1/src/lite/signal.ts";
 interface Handle {
   get: <T>(source: Signal<T>) => T;
   set: <T>(signal: Signal<T>, value: T) => void;
-  savepoint: <R>(fn: (tx: Handle) => R) => R;
+  transaction: <R>(fn: (tx: Handle) => R) => R;
 }
 
 const handle: Handle = {
   get: (sig) => sig.v,
   set,
-  savepoint: (fn) => fn(handle),
+  transaction: (fn) => fn(handle),
 };
 
 export const transaction = <R>(fn: (tx: Handle) => R): R => batch(() => fn(handle));

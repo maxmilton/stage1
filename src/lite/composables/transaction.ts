@@ -1,58 +1,74 @@
 // transaction for stage1/lite: the same staged signal-write transaction as stage1's
-// (../../composables/transaction.ts, whose header documents it), publishing through this tier's
-// `batch` and `set`. Its subscribers are subscriptions: once the callback returns they are called after all
-// the staged values are written (inside a callback or batch, when that ends).
+// (../../composables/transaction.ts), publishing through this tier's batch and set.
 
-// Short names and `as` casts are deliberate (bytes), as in the core; dev checks read process.env.
-// The handle's members are method signatures: they are prototype methods, so linters flag a
-// detached `tx.get` (typescript/unbound-method).
+// Short names and casts are deliberate (bytes), as in the core.
 // oxlint-disable id-length no-multi-assign node/no-process-env typescript/non-nullable-type-assertion-style
-// oxlint-disable typescript/method-signature-style
+// oxlint-disable unicorn/prefer-spread unicorn/consistent-existence-index-check
 
 import { type AnySignal, batch, type ReadonlySignal, set, type Signal } from "../signal.ts";
-// After the core, so a bundle orders the two as the tier's index does (test/unit/dist.test.ts)
 // oxfmt-ignore
-import { checkResult, Stage, type Sync } from "../../composables/transaction-stage.ts";
+import { checkTransactionClosed, checkTransactionResult } from "../../dev.ts";
 
-export type { Sync } from "../../composables/transaction-stage.ts";
+import type { Sync } from "../../composables/transaction.ts";
 
-/** A transaction's handle: stages writes and reads them back. */
+export type { Sync } from "../../composables/transaction.ts";
+
+/** A transaction's handle: stages writes and reads them back, untracked. Methods may be detached. */
 export interface Transaction {
-  /** The value staged for `source` here or in an enclosing savepoint's transaction, else `.v`. */
-  get<T>(source: ReadonlySignal<T>): T;
+  /** The staged value of `source`, or its current committed value. */
+  get: <T>(source: ReadonlySignal<T>) => T;
   /** Stages `value` for `signal`, replacing a value staged for it before. */
-  set<T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void;
-  /**
-   * Runs `fn` with a nested handle: what it stages joins this transaction's writes when it
-   * returns, and is discarded when it throws. This handle is suspended until it ends.
-   */
-  savepoint<R>(fn: (tx: Transaction) => Sync<R>): R;
+  set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void;
+  /** Runs a nested transaction on the same handle, restoring its staged writes on a throw. */
+  transaction: <R>(fn: (tx: Transaction) => Sync<R>) => R;
 }
 
-/**
- * Runs `fn` with a handle whose staged writes are published together once `fn` returns, and
- * discarded if it throws; returns what `fn` returns.
- */
+/** Publishes the staged writes in one batch if `fn` returns; discards them if it throws. */
 export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
-  const k: AnySignal[] = [];
-  const t = new Stage(k, []);
-  let v: unknown[];
-  let r: R;
+  let k: ReadonlySignal<unknown>[] | undefined = [];
+  let v: unknown[] | undefined = [];
+
+  const tx: Transaction = {
+    get<T>(source: ReadonlySignal<T>): T {
+      if (process.env.NODE_ENV !== "production" && k === undefined) checkTransactionClosed();
+      const i = (k as ReadonlySignal<unknown>[]).indexOf(source);
+      return i < 0 ? source.v : ((v as unknown[])[i] as T);
+    },
+    set(signal, value) {
+      if (process.env.NODE_ENV !== "production" && k === undefined) checkTransactionClosed();
+      const keys = k as ReadonlySignal<unknown>[];
+      const i = keys.indexOf(signal);
+      (v as unknown[])[i < 0 ? keys.push(signal) - 1 : i] = value;
+    },
+    transaction(nestedFn) {
+      if (process.env.NODE_ENV !== "production" && k === undefined) checkTransactionClosed();
+      const prev = (v as unknown[]).slice();
+      try {
+        const r = nestedFn(tx);
+        if (process.env.NODE_ENV !== "production") checkTransactionResult(r);
+        return r;
+      } catch (error) {
+        // Keys are only appended; the saved values determine the previous write set.
+        (k as ReadonlySignal<unknown>[]).length = prev.length;
+        v = prev;
+        throw error;
+      }
+    },
+  };
+
   try {
-    r = fn(t as unknown as Transaction);
-    if (process.env.NODE_ENV !== "production") checkResult(r);
-  } finally {
-    // A returned savepoint may have replaced the values array: read it from the handle
-    v = t.v as unknown[];
-    t.k = t.v = undefined;
-  }
-  // Only tx.set adds keys, paired with values of their own type; erase that type for publication.
-  if (k.length === 1) set(k[0] as Signal<unknown>, v[0]);
-  // oxlint-disable-next-line unicorn/explicit-length-check
-  else if (k.length) {
+    const r = fn(tx);
+    if (process.env.NODE_ENV !== "production") checkTransactionResult(r);
+    const keys = k;
+    const stagedValues = v;
+    // Close before publishing, including while subscribers run.
+    k = v = undefined;
     batch(() => {
-      for (let i = 0; i < k.length; i++) set(k[i] as Signal<unknown>, v[i]);
+      // Only tx.set adds keys, paired with values of their own type.
+      for (let i = 0; i < keys.length; i++) set(keys[i] as Signal<unknown>, stagedValues[i]);
     });
+    return r;
+  } finally {
+    k = v = undefined;
   }
-  return r;
 };

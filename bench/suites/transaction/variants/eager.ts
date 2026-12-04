@@ -34,7 +34,7 @@ class Stage {
     this.v.push(s.v);
     set(s, value);
   }
-  savepoint(fn: (tx: Stage) => unknown): unknown {
+  transaction(fn: (tx: Stage) => unknown): unknown {
     const k = this.k as Any[];
     const { v } = this;
     const n = k.length;

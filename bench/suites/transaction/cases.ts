@@ -160,7 +160,7 @@ export const nestGroup = ({ transaction, signal: make }: TxApi, want: CaseFilter
     };
     const body = (tx: Tx): number => {
       for (let j = 0; j < 4; j++) tx.set(s[j], x);
-      tx.savepoint(inner);
+      tx.transaction(inner);
       return tx.get(s[5]);
     };
     const ops = n([30_000, 35_000, 35_000]);
@@ -184,7 +184,7 @@ export const nestGroup = ({ transaction, signal: make }: TxApi, want: CaseFilter
     const body = (tx: Tx): number => {
       for (let j = 0; j < 4; j++) tx.set(s[j], x);
       try {
-        tx.savepoint(inner);
+        tx.transaction(inner);
       } catch {
         add(1);
       }
@@ -209,7 +209,7 @@ export const nestGroup = ({ transaction, signal: make }: TxApi, want: CaseFilter
     });
     const body = (tx: Tx): void => {
       for (let j = 0; j < 16; j++) tx.set(s[j], x);
-      for (let j = 0; j < 16; j++) tx.savepoint(inners[j]);
+      for (let j = 0; j < 16; j++) tx.transaction(inners[j]);
     };
     const ops = n([4000, 5000, 5000]);
     const samples = measure(() => {
@@ -226,7 +226,7 @@ export const nestGroup = ({ transaction, signal: make }: TxApi, want: CaseFilter
     let x = 0;
     const levels: ((tx: Tx) => number)[] = Array.from({ length: 8 }, (_, d) => (tx: Tx): number => {
       tx.set(s[d], (x + d) & 0xfffff);
-      if (d < 7) return tx.savepoint(levels[d + 1]);
+      if (d < 7) return tx.transaction(levels[d + 1]);
       let total = 0;
       for (let j = 0; j < 8; j++) total = (total + tx.get(s[j])) & 0xfffff;
       return total;

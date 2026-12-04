@@ -18,7 +18,7 @@ class Stage {
   set(s: Any, value: unknown): void {
     (this.m as Map<Any, unknown>).set(s, value);
   }
-  savepoint(fn: (tx: Stage) => unknown): unknown {
+  transaction(fn: (tx: Stage) => unknown): unknown {
     let m = this.m as Map<Any, unknown>;
     const t = new Stage(new Map(m));
     this.m = undefined;

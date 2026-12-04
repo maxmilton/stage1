@@ -63,6 +63,24 @@ export const checkCycle = (count: number, message: string): void => {
   if (count > 1_000_000) report("critical", message);
 };
 
+/** Dev builds only: a transaction handle used after it closed. */
+export const checkTransactionClosed = (): never =>
+  report("critical", "a transaction handle used after its transaction ended");
+
+/** Dev builds only: throws for a callback's thenable result, before anything is published. */
+export const checkTransactionResult = (r: unknown): void => {
+  if (
+    r !== null
+    && (typeof r === "object" || typeof r === "function")
+    && typeof (r as { then?: unknown }).then === "function"
+  ) {
+    report(
+      "critical",
+      "a transaction callback returned a thenable (such as a promise); transactions are synchronous, so its staged writes were discarded",
+    );
+  }
+};
+
 /** Task runners (effects): `abortable` may give these a promise. */
 export const taskRunners = /* @__PURE__ */ new WeakSet<object>();
 
