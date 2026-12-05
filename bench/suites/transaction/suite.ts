@@ -25,7 +25,11 @@ export const suite: Suite = {
   variants: allVariants,
   load: async (variant) => {
     const meta = await variantMeta(variant);
-    return { meta, na: new Set(meta.tier === "lite" ? STAGE1_ONLY : []) };
+    const na = [
+      ...(meta.tier === "lite" ? STAGE1_ONLY : []),
+      ...(meta.errdefer ? [] : GROUPS.errdefer.cases),
+    ];
+    return { meta, na: new Set(na) };
   },
   entry: adapterEntry(ADAPTER, variantFile, `${import.meta.dir}/cases.ts`),
   prelude: `${import.meta.dir}/prelude.ts`,

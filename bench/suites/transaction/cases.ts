@@ -16,7 +16,7 @@ import { computed, dispose, effect, get, scope, type Signal } from "stage1/src/s
 import { measure, n } from "../../tool/hosts/common.ts";
 import { bench, type Row } from "../../tool/hosts/globals.ts";
 import type { CaseFilter } from "../../tool/suite.ts";
-import type { Tx, TxApi } from "./groups.ts";
+import type { ErrdeferTx, Tx, TxApi } from "./groups.ts";
 
 let sink = 0;
 const add = (value: number): void => {
@@ -412,6 +412,115 @@ export const scaleGroup = ({ transaction, signal: make }: TxApi, want: CaseFilte
       }
     });
     rows.push(["write_1024", ops, samples]);
+  }
+  return rows;
+};
+
+/** An errdefer fn: counts its runs. */
+const done = (): void => {
+  add(1);
+};
+
+/**
+ * Compensation (n/a unless the column's meta has `errdefer`): registering fns with `tx.errdefer`,
+ * dropping them on return, and running them on a throw.
+ */
+export const errdeferGroup = ({ transaction, signal: make }: TxApi, want: CaseFilter): Row[] => {
+  const rows: Row[] = [];
+  const run = transaction as <R>(fn: (tx: ErrdeferTx) => R) => R;
+  // One fn and one write; the transaction returns, so the fn is dropped
+  if (want("ed_ok_1")) {
+    const [a] = signals(make, 1);
+    let x = 0;
+    const body = (tx: ErrdeferTx): void => {
+      tx.errdefer(done);
+      tx.set(a, x);
+    };
+    const ops = n([200_000, 150_000, 250_000]);
+    const samples = measure(() => {
+      for (let i = 0; i < ops; i++) {
+        x = (x + 1) & 0xfffff;
+        run(body);
+      }
+    });
+    rows.push(["ed_ok_1", ops, samples]);
+  }
+  // 8 fns and 8 writes; the transaction returns
+  if (want("ed_ok_8")) {
+    const s = signals(make, 8);
+    let x = 0;
+    const body = (tx: ErrdeferTx): void => {
+      for (let j = 0; j < 8; j++) {
+        tx.errdefer(done);
+        tx.set(s[j], x);
+      }
+    };
+    const ops = n([75_000, 75_000, 90_000]);
+    const samples = measure(() => {
+      for (let i = 0; i < ops; i++) {
+        x = (x + 1) & 0xfffff;
+        run(body);
+      }
+    });
+    rows.push(["ed_ok_8", ops, samples]);
+  }
+  // 8 fns and 8 writes, then a throw: the writes discarded, the 8 fns run
+  if (want("ed_abort_8")) {
+    const s = signals(make, 8);
+    let x = 0;
+    const body = (tx: ErrdeferTx): void => {
+      for (let j = 0; j < 8; j++) {
+        tx.errdefer(done);
+        tx.set(s[j], x);
+      }
+      throw BOOM;
+    };
+    const ops = n([25_000, 25_000, 45_000]);
+    const samples = measure(() => {
+      for (let i = 0; i < ops; i++) {
+        x = (x + 1) & 0xfffff;
+        try {
+          run(body);
+        } catch {
+          add(1);
+        }
+      }
+    });
+    bench.benchSink = sink;
+    rows.push(["ed_abort_8", ops, samples]);
+  }
+  // 4 writes and 2 fns, then a savepoint of 4 writes and 4 fns that throws: its fns run, and its
+  // parent catches it and returns
+  if (want("ed_nest_abort_8")) {
+    const s = signals(make, 8);
+    let x = 0;
+    const inner = (tx: ErrdeferTx): void => {
+      for (let j = 4; j < 8; j++) {
+        tx.errdefer(done);
+        tx.set(s[j], x);
+      }
+      throw BOOM;
+    };
+    const body = (tx: ErrdeferTx): number => {
+      for (let j = 0; j < 4; j++) tx.set(s[j], x);
+      tx.errdefer(done);
+      tx.errdefer(done);
+      try {
+        tx.transaction(inner);
+      } catch {
+        add(1);
+      }
+      return tx.get(s[3]);
+    };
+    const ops = n([20_000, 14_000, 35_000]);
+    const samples = measure(() => {
+      for (let i = 0; i < ops; i++) {
+        x = (x + 1) & 0xfffff;
+        add(run(body));
+      }
+    });
+    bench.benchSink = sink;
+    rows.push(["ed_nest_abort_8", ops, samples]);
   }
   return rows;
 };

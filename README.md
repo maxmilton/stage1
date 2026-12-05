@@ -21,7 +21,7 @@ An app imports its signals from one of four tiers, each with its own core:
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
-| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task`, `abortable`, `reloadable`, `leaseScope` | apps with computeds, effects and owners |
+| `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `transact`, `task`, `abortable`, `reloadable`, `leaseScope` | apps with computeds, effects and owners |
 | `stage1/semilite` | `signal`, `computed`, `get`, `set`, `effect`, `sub`, `dispose`, `batch`, `untracked`, `trigger`, `scheduledEffect`, `scheduledSub`, `transaction` | apps with computeds and effects, no owners (as in preact or alien-signals) |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub`, `transaction` | small apps: subscriptions, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one subscription per signal, no owners, no batch |
@@ -592,6 +592,65 @@ const total = transaction((tx) => {
 - **When not to use it**: values that can be computed and checked before any write need only `batch(() => { set(a, nextA); set(b, nextB); })`, which is faster. A transaction earns its place with a dynamic set of writes, staging code split across functions, read-your-writes, or savepoints. It also turns repeated writes to one signal into one `set`: with many subscribers this avoids repeated notification work during publication.
 
 The cost: nothing outside a transaction (it uses `.v`, `set` and `batch` only, and an app that does not import it bundles none of it). Per transaction, one handle with three closures, two small arrays and a publication callback on success. Each savepoint copies the staged values array; staged lookups are linear, so staging many distinct signals grows quadratically. For large write sets, prefer computing the values first and publishing them in one batch. See [`src/composables/transaction.ts`](src/composables/transaction.ts) and [`bench/suites/transaction`](bench/suites/transaction).
+
+### Compensation (`stage1`)
+
+`transact(fn)` is a `transaction` whose handle also takes `tx.errdefer(fn)`: work to undo if the transaction fails. Staged writes need no undoing, but a resource the callback acquired, a scope it made, or a map it changed in place does. Registered fns run newest first, with the error, when the callback throws; a callback that returns drops them before its writes are published.
+
+```ts
+import { transact } from "stage1";
+
+transact((tx) => {
+  const connection = connect();
+  tx.errdefer(() => connection.close()); // closed if anything below throws
+  authenticate(connection);
+  tx.set(active, connection);
+});
+```
+
+- **`defer` and `errdefer`**: an owner's `defer` fn runs when the owner is disposed, however it ended. An `errdefer` fn runs only when its transaction, or the savepoint it was registered in, throws: a throw the callback catches runs nothing.
+- **Savepoints**: `tx.transaction(fn)` is a savepoint for the fns too. If it throws, its staged writes are restored, then the fns registered in it run; the parent may catch that and go on. If it returns, its fns stay registered and run if an enclosing level throws later, since a savepoint is not a commit.
+
+  ```ts
+  transact((tx) => {
+    const shared = acquireShared();
+    tx.errdefer(() => shared.close());
+    try {
+      tx.transaction((inner) => {
+        const primary = acquirePrimary();
+        inner.errdefer(() => primary.close()); // closed if validate throws
+        validate(primary);
+        inner.set(active, primary);
+      });
+    } catch {
+      const fallback = acquireFallback();
+      tx.errdefer(() => fallback.close());
+      tx.set(active, fallback);
+    }
+  });
+  ```
+
+- **Commit**: the callback's return. A subscriber that throws once the writes are published runs no fn; the writes stay, as with `transaction`. To release what the transaction replaces, do it after the call, in a `batch` so the release comes before the subscribers run:
+
+  ```ts
+  batch(() => {
+    const previous = get(activeResource);
+    transact((tx) => {
+      const next = acquireResource();
+      tx.errdefer(() => next.close());
+      validate(next);
+      tx.set(activeResource, next);
+    });
+    previous.close(); // only if the transaction returned
+  });
+  ```
+
+- **How fns run**: untracked, under the owner of the code that called `transact` (as cleanups do), and unbatched, so each write is delivered as one in a `catch` block would be (call `transact` inside a `batch` to deliver them together). A fn that throws stops neither the others nor the error, which propagates as thrown: development builds log it, production drops it.
+- **Ownership**: compensation undoes only what you register. To discard work made in the callback, make it in a scope and register its disposal: `const provisional = scope(init); tx.errdefer(() => dispose(provisional));`. A scope whose body throws has disposed itself before that line runs.
+- **The handle**: a fn must not use it. Development builds throw for any use there; once the transaction ends, `errdefer` and `transaction` throw like `get` and `set`. `fn` and savepoints are synchronous, as `transaction`'s; a fn's returned promise is not awaited.
+- **When not to use it**: one resource and no savepoints need only `try { … } catch (error) { resource.close(); throw error; }`. `transact` earns its place when several resources, or savepoints a parent may catch, need their undo kept in order. It is not transactional ownership: effects and subscriptions made in the callback live on unless a fn disposes them.
+
+The cost: an app that does not import it bundles none of it, and `transaction` is unchanged. It is a transaction of its own (the same staging, with compensation in its savepoint and abort paths), so it runs within a few percent of `transaction`, and an app that uses both bundles both. Per call, a transaction's handle with a fourth closure, and an array on the first `errdefer`. See [`src/composables/transact.ts`](src/composables/transact.ts) and [`bench/suites/transaction`](bench/suites/transaction).
 
 ### One-shot conditions (`stage1`)
 

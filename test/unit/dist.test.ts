@@ -77,8 +77,8 @@ describe("dist files", () => {
 // decides whether the dev checks stay. Note: this is with all exports, but real apps would likely
 // only use a subset.
 describe.each([
-  // Measured 8435 B (Bun 1.4.5)
-  ["src/index.ts", 7000, 9000],
+  // Measured 9310 B with transact, 8770 B without it (Bun 1.4.5)
+  ["src/index.ts", 7500, 10_000],
   // Lite keyed list + one graph without owners + closure transaction: measured 5047 B (Bun 1.4.5)
   ["src/semilite/index.ts", 4500, 5600],
   // Lite keyed list + uniform signal nodes + closure transaction: measured 2939 B (Bun 1.4.5)
@@ -171,6 +171,7 @@ describe.each([
   ["src/index.ts", "src/signal.ts", "computed, effect, get, set, signal"],
   ["src/index.ts", "src/composables/lease.ts", "lease"],
   ["src/index.ts", "src/composables/transaction.ts", "transaction"],
+  ["src/index.ts", "src/composables/transact.ts", "transact"],
   ["src/semilite/index.ts", "src/semilite/signal.ts", "computed, effect, get, set, signal"],
   ["src/semilite/index.ts", "src/composables/lease.ts", "lease"],
   ["src/semilite/index.ts", "src/semilite/composables/transaction.ts", "transaction"],

@@ -4,6 +4,7 @@ import type * as publishedMacro from "stage1/macro";
 import type * as publishedStandalone from "stage1/standalone";
 import type { Reloadable } from "../../src/composables/reloadable.ts";
 import type { Idle, Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
+import type { Transactable } from "../../src/composables/transact.ts";
 import type { Sync, Transaction } from "../../src/composables/transaction.ts";
 import * as indexExports from "../../src/index.ts";
 import * as legacyExports from "../../src/legacy/index.ts";
@@ -76,6 +77,7 @@ describe("index", () => {
     expectTypeOf<indexExports.Idle>().toEqualTypeOf<Idle>();
     expectTypeOf<indexExports.Reloadable<number>>().toEqualTypeOf<Reloadable<number>>();
     expectTypeOf<indexExports.Transaction>().toEqualTypeOf<Transaction>();
+    expectTypeOf<indexExports.Transactable>().toEqualTypeOf<Transactable>();
     expectTypeOf<indexExports.Sync<number>>().toEqualTypeOf<Sync<number>>();
   });
 
@@ -114,6 +116,7 @@ describe("index", () => {
     ["reloadable", "Function"],
     ["lease", "Function"],
     ["leaseScope", "Function"],
+    ["transact", "Function"],
     ["transaction", "Function"],
     ["when", "Function"],
     ["noop", "Function"],

@@ -1,7 +1,7 @@
 # The transaction suite
 
 What stage1's `transaction` (`src/composables/transaction.ts` and
-`src/lite/composables/transaction.ts`) costs
+`src/lite/composables/transaction.ts`) and `transact` (`src/composables/transact.ts`) cost
 against the designs weighed with it and against a plain `batch`. Columns are `variants/*.ts`
 (variants/README.md has the adapter contract):
 
@@ -12,6 +12,7 @@ against the designs weighed with it and against a plain `batch`. Columns are `va
 | `map`              | stage1 | one Map per handle, copied on savepoint entry                                                                              |
 | `eager`            | stage1 | writes made at once inside a batch, undone newest first on a throw (an undo journal)                                       |
 | `batch`            | stage1 | writes made at once inside a batch and kept on a throw: what an app writes without `transaction`                           |
+| `transact`         | stage1 | stage1's `transact`: the base's staging with `errdefer` compensation in its savepoint and abort paths                      |
 | `lite-transaction` | lite   | stage1/lite's: the same handle, published through lite's `batch` and `set` (the lite base)                                 |
 | `lite-batch`       | lite   | lite's `set` inside one lite batch                                                                                         |
 
@@ -24,26 +25,33 @@ returns. The lite columns run on their own, with `lite-transaction` first; `pub_
 
 One op is one `transaction` call (with its catch, for the throwing cases) and what it publishes:
 
-| group     | case                           | what one op is                                                                       |
-| --------- | ------------------------------ | ------------------------------------------------------------------------------------ |
-| `stage`   | `write_1`                      | one staged write, no subscribers                                                     |
-|           | `write_8` (pick `write`)       | 8 writes to 8 signals                                                                |
-|           | `write_32`                     | 32 writes to 32 signals                                                              |
-|           | `rmw_8`                        | 8 read-modify-writes of unstaged signals                                             |
-|           | `read_8`                       | 8 reads of unstaged signals, nothing staged                                          |
-|           | `abort_8` (pick `abort`)       | 8 writes, then a throw                                                               |
-|           | `abort_early`                  | a throw before any write                                                             |
-| `nest`    | `nest_ok_8` (pick `savepoint`) | 4 writes, then a savepoint that reads and writes 6, 2 of them the parent's           |
-|           | `nest_abort_8`                 | the same savepoint throws, and its parent catches it                                 |
-|           | `siblings_16`                  | 16 writes, then 16 sibling savepoints of one write each                              |
-|           | `deep_8`                       | 8 nested savepoints, one write each; the innermost reads all 8                       |
-| `publish` | `pub_one`                      | one write, one subscriber (the adapter's `watch`: `effect` on stage1, `sub` on lite) |
-|           | `pub_each_8` (pick `publish`)  | 8 writes, a subscriber on each                                                       |
-|           | `pub_shared_8`                 | 8 writes, one effect reading all 8 (stage1 only)                                     |
-|           | `pub_diamond`                  | one write through a → b, c → d → an effect (stage1 only)                             |
-|           | `repeat_128`                   | 128 writes to one signal one subscriber reads                                        |
-|           | `repeat_1024_fan32`            | 1024 writes to one signal 32 subscribers read                                        |
-| `scale`   | `write_128`, `write_1024`      | writes to that many signals, no subscribers                                          |
+| group      | case                           | what one op is                                                                       |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------ |
+| `stage`    | `write_1`                      | one staged write, no subscribers                                                     |
+|            | `write_8` (pick `write`)       | 8 writes to 8 signals                                                                |
+|            | `write_32`                     | 32 writes to 32 signals                                                              |
+|            | `rmw_8`                        | 8 read-modify-writes of unstaged signals                                             |
+|            | `read_8`                       | 8 reads of unstaged signals, nothing staged                                          |
+|            | `abort_8` (pick `abort`)       | 8 writes, then a throw                                                               |
+|            | `abort_early`                  | a throw before any write                                                             |
+| `nest`     | `nest_ok_8` (pick `savepoint`) | 4 writes, then a savepoint that reads and writes 6, 2 of them the parent's           |
+|            | `nest_abort_8`                 | the same savepoint throws, and its parent catches it                                 |
+|            | `siblings_16`                  | 16 writes, then 16 sibling savepoints of one write each                              |
+|            | `deep_8`                       | 8 nested savepoints, one write each; the innermost reads all 8                       |
+| `publish`  | `pub_one`                      | one write, one subscriber (the adapter's `watch`: `effect` on stage1, `sub` on lite) |
+|            | `pub_each_8` (pick `publish`)  | 8 writes, a subscriber on each                                                       |
+|            | `pub_shared_8`                 | 8 writes, one effect reading all 8 (stage1 only)                                     |
+|            | `pub_diamond`                  | one write through a → b, c → d → an effect (stage1 only)                             |
+|            | `repeat_128`                   | 128 writes to one signal one subscriber reads                                        |
+|            | `repeat_1024_fan32`            | 1024 writes to one signal 32 subscribers read                                        |
+| `scale`    | `write_128`, `write_1024`      | writes to that many signals, no subscribers                                          |
+| `errdefer` | `ed_ok_1`                      | one `tx.errdefer` and one write; returns, so the fn is dropped                       |
+|            | `ed_ok_8`                      | 8 fns and 8 writes; returns                                                          |
+|            | `ed_abort_8`                   | 8 fns and 8 writes, then a throw: the 8 fns run                                      |
+|            | `ed_nest_abort_8`              | 4 writes and 2 fns, then a savepoint of 4 writes and 4 fns that throws (caught)      |
+
+The `errdefer` group is n/a on columns whose meta lacks `errdefer: true` (every column but
+`transact`); run it with `--base=transact` among designs that have it.
 
 Every op writes values no earlier op wrote (a counter), so every write is a change. Cases size at
 ~12 ms per sample on the base; `batch`, `lite-batch` and `eager` run `repeat_1024_fan32` 9–21×
@@ -70,6 +78,39 @@ pairs. `size` entries (size.ts) are built on the core the variant's library impo
 `app` (a three-field form: an input stages a field and the total, a check throws on a bad total, an
 optional discount runs in a savepoint, a subscriber renders the total). Each variant's library is the
 text above its `// ── adapter ──` line.
+
+## transact (2026-12-05)
+
+Four designs of `transact` were timed against `transaction` (confirm, 12 rounds per engine
+pair, A/A within ±1% on every geomean; bun 1.4.5, node 26.13.1, Chrome for Testing 159 TurboFan and
+Maglev; 16-thread desktop): the shipped one, a copy of the base's staging with compensation in its
+own savepoint and abort paths; a wrapping handle that forwards `get` and `set` to a `transaction`
+handle; the base handle with `errdefer` added and its `transaction` replaced, its root run as a
+savepoint; and the same with a root `try` of its own. Geomeans over the 19 shared cases, ratios to
+`transaction`:
+
+| design                         | bun  | node | chrome    | chrome-maglev |
+| ------------------------------ | ---- | ---- | --------- | ------------- |
+| shipped (own staging)          | 1.06 | 1.02 | 1.03      | 1.04          |
+| wrapping handle                | 1.39 | 1.30 | 1.28      | 1.41          |
+| augmented base, root savepoint | 1.43 | 1.87 | 1.61      | 1.33          |
+| augmented base, root `try`     | 1.27 | 1.61 | (not run) | (not run)     |
+
+- The layers lose on V8's abort paths: a function that always exits by a throw never reaches the
+  `return` that spends its tier-up budget, so it stays interpreted, and a layer adds such frames
+  (`abort_early` 9.0× node, 13× chrome TurboFan for the augmented base; 1.3–1.5× for the wrapping
+  handle). The augmented base also deoptimized `transaction` repeatedly on node
+  (allocation-site tenuring, embedded objects), and the wrapping handle pays for forwarding
+  (`read_8` 1.4–2.1×).
+- The shipped design is within 4% of `transaction` on V8's geomeans. Per case it is within 17%
+  (worst: aborts and `write_1`, where one more closure is most of the difference), except bun
+  `write_8` at 1.41× (`write_1` 1.09×, `write_32` 1.00×). V8 is at 1.00–1.04× on `write_8`.
+- Per op on the shipped design (bun / node / chrome / chrome-maglev): `ed_ok_1` 53 / 77 / 48 /
+  70 ns, `ed_ok_8` 157 / 161 / 119 / 158 ns, `ed_abort_8` 512 / 441 / 238 / 807 ns,
+  `ed_nest_abort_8` 574 / 850 / 311 / 388 ns.
+- Sizes (brotli, Bun + terser / Bun + swc) over an app on the full core with `transaction`: the
+  shipped design adds 76 / 80 B in place of `transaction` and 156 / 150 B beside it; the augmented
+  base 72 / 79 B (89 / 97 B beside it); the wrapping handle 133 / 150 B.
 
 ## First runs (2026-11-29)
 

@@ -134,6 +134,14 @@ A synchronous operation whose staged signal writes are published together on suc
 **Savepoint**:
 A nested staging boundary created by `tx.transaction(fn)` on the same **Transaction** handle. On a throw, it restores the write set from before the call.
 
+**Transactable**:
+A **Transaction**, started by `transact()`, whose handle also accepts **Compensation** (full only).
+_Avoid_: Resource transaction
+
+**Compensation**:
+A callback, registered with `tx.errdefer()`, that undoes work done outside a **Transactable**'s staged writes if the **Transactable**, or a **Savepoint** enclosing the registration, fails.
+_Avoid_: Rollback, Cleanup, errdefer as a noun
+
 ## Benchmarks
 
 **Suite**:

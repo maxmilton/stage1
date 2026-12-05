@@ -12,6 +12,8 @@ export interface Meta {
   staged: boolean;
   /** A throw leaves the signals as they were (false: the writes stay). */
   rollback: boolean;
+  /** The handle takes `errdefer` (a `transact` handle): the errdefer group runs (else it is n/a). */
+  errdefer?: boolean;
 }
 
 /** A transaction's handle, as the cases use it. */
@@ -19,6 +21,12 @@ export interface Tx {
   get: <T>(source: Signal<T>) => T;
   set: <T>(signal: Signal<T>, value: T) => void;
   transaction: <R>(fn: (tx: Tx) => R) => R;
+}
+
+/** A `transact` handle, as the errdefer group uses it. */
+export interface ErrdeferTx extends Tx {
+  errdefer: (fn: (error: unknown) => void) => void;
+  transaction: <R>(fn: (tx: ErrdeferTx) => R) => R;
 }
 
 /** The variant's adapter (variants/README.md), bound by suite.ts's entry. */
@@ -51,4 +59,5 @@ export const GROUPS = {
     ],
   },
   scale: { cases: ["write_128", "write_1024"] },
+  errdefer: { cases: ["ed_ok_1", "ed_ok_8", "ed_abort_8", "ed_nest_abort_8"] },
 } as const satisfies Record<string, { cases: readonly string[] }>;
