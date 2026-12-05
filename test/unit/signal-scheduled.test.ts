@@ -1,36 +1,20 @@
-// The scheduled runners' contract (src/signal.ts I10, src/lite/signal.ts I7): `scheduledEffect()` and
-// `scheduledSub()` run like `effect()` and `sub()` at creation and in the flush (lite: the pass) their
-// scheduler's callback starts; a change between those asks the scheduler once, and the callback
-// runs them only if an observation differs or was forced. `scheduledSub()`'s subscription contract runs on
-// stage1 and stage1/lite; what needs a graph or owners (computed sources, tracking, ownership)
-// runs on stage1 alone. Most tests drive a manual scheduler; some run the default
-// (queueMicrotask). Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun
-// test` (the dev checks groups skip).
+// The scheduled runners' contract (src/signal.ts I10, src/lite/signal.ts I7, src/semilite/signal.ts):
+// `scheduledEffect()` and `scheduledSub()` run like `effect()` and `sub()` at creation and in the
+// flush (lite: the pass) their scheduler's callback starts; a change between those asks the
+// scheduler once, and the callback runs them only if an observation differs or was forced.
+// `scheduledSub()`'s subscription contract runs on stage1, stage1/lite, and stage1/semilite; what
+// needs a graph (computed sources, tracking) runs on stage1 and stage1/semilite, and ownership on
+// stage1 alone; each tier's own group pins where it differs. Most tests drive a manual scheduler;
+// some run the default (queueMicrotask). Run in both modes: `bun test` (dev checks on) and
+// `NODE_ENV=production bun test` (the dev checks groups skip).
 // SCHED-01 in docs/signal-semantics.md states the supported scheduler contract. Link identity is
 // an implementation check and collectability is a runtime-specific quality check.
 
 import { describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
-import {
-  batch,
-  computed,
-  defer,
-  dispose,
-  type Effect,
-  effect,
-  get,
-  owner,
-  scheduledEffect,
-  scheduledSub,
-  type Scheduler,
-  scope,
-  set,
-  signal,
-  sub,
-  trigger,
-  within,
-} from "../../src/signal.ts";
+import * as semilite from "../../src/semilite/signal.ts";
+import * as stage1 from "../../src/signal.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -41,7 +25,7 @@ const manual = () => {
   return {
     schedule: ((run) => {
       jobs.push(run);
-    }) as Scheduler,
+    }) as stage1.Scheduler,
     flush(): void {
       const current = jobs;
       jobs = [];
@@ -71,7 +55,14 @@ const survivors = async (make: () => object): Promise<number> => {
   return refs.filter((ref) => ref.deref() !== undefined).length;
 };
 
-describe("scheduledEffect scheduling", () => {
+/** Tiers with a reactive graph; each module brands its own types, so semilite is driven as stage1. */
+const GRAPHS = [
+  ["stage1", stage1],
+  ["stage1/semilite", semilite as unknown as typeof stage1],
+] as const;
+
+describe.each(GRAPHS)("scheduledEffect scheduling on %s", (_name, api) => {
+  const { batch, get, scheduledEffect, set, signal } = api;
   test("runs fn at once", () => {
     expect.assertions(1);
     const m = manual();
@@ -253,27 +244,10 @@ describe("scheduledEffect scheduling", () => {
     held[0]();
     expect(runs).toBe(2);
   });
-
-  test("the callback gives back the owner it found", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = signal(0);
-    scheduledEffect(() => {
-      get(a);
-    }, m.schedule);
-    set(a, 1);
-    let same = false;
-    const root = scope(() => {
-      const before = owner();
-      m.flush();
-      same = owner() === before;
-    });
-    dispose(root);
-    expect(same).toBeTrue();
-  });
 });
 
-describe("scheduledEffect dependencies", () => {
+describe.each(GRAPHS)("scheduledEffect dependencies on %s", (_name, api) => {
+  const { batch, computed, get, scheduledEffect, set, signal } = api;
   test("a change undone before the callback runs nothing", () => {
     expect.assertions(1);
     const m = manual();
@@ -409,17 +383,15 @@ describe("scheduledEffect dependencies", () => {
   });
 });
 
-describe("scheduledEffect ownership and cleanup", () => {
-  test("its children and cleanup stay until the scheduled run", () => {
+describe.each(GRAPHS)("scheduledEffect cleanup and disposal on %s", (_name, api) => {
+  const { dispose, get, scheduledEffect, set, signal } = api;
+  test("its cleanup stays until the scheduled run", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
     const log: string[] = [];
     scheduledEffect(() => {
       get(a);
-      defer(() => {
-        log.push("defer");
-      });
       return () => {
         log.push("cleanup");
       };
@@ -427,49 +399,7 @@ describe("scheduledEffect ownership and cleanup", () => {
     set(a, 1);
     const before = [...log];
     m.flush();
-    expect([before, log]).toEqual([[], ["defer", "cleanup"]]);
-  });
-
-  test("the scheduled run disposes its children newest first, then calls its cleanup", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = signal(0);
-    const log: string[] = [];
-    scheduledEffect(() => {
-      get(a);
-      defer(() => {
-        log.push("defer");
-      });
-      effect(() => () => {
-        log.push("child");
-      });
-      return () => {
-        log.push("cleanup");
-      };
-    }, m.schedule);
-    set(a, 1);
-    log.length = 0;
-    m.flush();
-    expect(log).toEqual(["child", "defer", "cleanup"]);
-  });
-
-  test("its children keep running until the scheduled run disposes them", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = signal(0);
-    const b = signal(0);
-    const seen: string[] = [];
-    scheduledEffect(() => {
-      const round = get(a);
-      effect(() => {
-        seen.push(`${round}:${get(b)}`);
-      });
-    }, m.schedule);
-    set(a, 1);
-    set(b, 1);
-    m.flush();
-    set(b, 2);
-    expect(seen).toEqual(["0:0", "0:1", "1:1", "1:2"]);
+    expect([before, log]).toEqual([[], ["cleanup"]]);
   });
 
   test("disposed while a callback is pending: its cleanup runs, and the callback runs nothing", () => {
@@ -489,49 +419,14 @@ describe("scheduledEffect ownership and cleanup", () => {
     expect(log).toEqual(["run 0", "cleanup"]);
   });
 
-  test("its owner disposed while a callback is pending: the callback runs nothing", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = signal(0);
-    let runs = 0;
-    const root = scope(() => {
-      scheduledEffect(() => {
-        get(a);
-        runs++;
-      }, m.schedule);
-    });
-    set(a, 1);
-    dispose(root);
-    m.flush();
-    expect(runs).toBe(1);
-  });
-
-  test("made in an effect's run, it is disposed when that effect re-runs", () => {
-    expect.assertions(1);
-    const m = manual();
-    const t = signal(0);
-    const log: string[] = [];
-    effect(() => {
-      const round = get(t);
-      scheduledEffect(
-        () => () => {
-          log.push(`cleanup ${round}`);
-        },
-        m.schedule,
-      );
-    });
-    set(t, 1);
-    expect(log).toEqual(["cleanup 0"]);
-  });
-
   test("disposed during a scheduled run: the cleanup fn returns runs at once", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);
     const log: string[] = [];
-    scheduledEffect(() => {
+    const handle = scheduledEffect(() => {
       const value = get(a);
-      if (value === 1) dispose(owner() as Effect);
+      if (value === 1) dispose(handle);
       return () => {
         log.push(`cleanup ${value}`);
       };
@@ -591,38 +486,10 @@ describe("scheduledEffect ownership and cleanup", () => {
     m.flush();
     expect([seen, m.pending]).toEqual([["00", "11"], 0]);
   });
-
-  test("owner() in fn is its handle", () => {
-    expect.assertions(1);
-    const m = manual();
-    let inside: unknown;
-    const handle = scheduledEffect(() => {
-      inside = owner();
-    }, m.schedule);
-    expect(inside).toBe(handle);
-  });
-
-  test("what a within on it makes is disposed at its next scheduled run", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = signal(0);
-    const log: string[] = [];
-    const handle = scheduledEffect(() => {
-      get(a);
-    }, m.schedule);
-    within(handle, () => {
-      defer(() => {
-        log.push("cleanup");
-      });
-    });
-    set(a, 1);
-    const before = [...log];
-    m.flush();
-    expect([before, log]).toEqual([[], ["cleanup"]]);
-  });
 });
 
-describe("scheduledEffect writes and errors", () => {
+describe.each(GRAPHS)("scheduledEffect writes and errors on %s", (_name, api) => {
+  const { computed, dispose, effect, get, scheduledEffect, set, signal } = api;
   test("its own write to a dependency after reading it does not run it again", () => {
     expect.assertions(1);
     const m = manual();
@@ -730,19 +597,18 @@ describe("scheduledEffect writes and errors", () => {
     ).toThrow("first");
   });
 
-  test("an error in its first run disposes it: its children's cleanups run", () => {
+  test("an error in its first run disposes it: a change to what it read asks nothing", () => {
     expect.assertions(1);
     const m = manual();
-    const log: string[] = [];
+    const a = signal(0);
     thrownBy(() => {
       scheduledEffect(() => {
-        defer(() => {
-          log.push("cleanup");
-        });
+        get(a);
         throw new Error("first");
       }, m.schedule);
     });
-    expect(log).toEqual(["cleanup"]);
+    set(a, 1);
+    expect(m.pending).toBe(0);
   });
 
   test("an error in a scheduled run reaches the callback's caller", () => {
@@ -800,24 +666,6 @@ describe("scheduledEffect writes and errors", () => {
     set(b, 1);
     m.flush();
     expect(seen).toEqual([0, 1, 1]);
-  });
-
-  test("a cleanup that throws does not stop the scheduled run", () => {
-    expect.assertions(1);
-    using spy = spyOn(console, "error");
-    spy.mockImplementation(() => {});
-    const m = manual();
-    const a = signal(0);
-    const seen: number[] = [];
-    scheduledEffect(() => {
-      seen.push(get(a));
-      return () => {
-        throw new Error("cleanup");
-      };
-    }, m.schedule);
-    set(a, 1);
-    m.flush();
-    expect(seen).toEqual([0, 1]);
   });
 
   test.each([new Error("scheduler"), undefined, 42])(
@@ -881,8 +729,234 @@ describe("scheduledEffect writes and errors", () => {
   });
 });
 
-describe("Implementation: scheduledEffect mechanisms", () => {
-  // White-box: a signal's `s` is its newest subscriber link
+describe("scheduledEffect on stage1 only", () => {
+  const { defer, dispose, effect, get, owner, scheduledEffect, scope, set, signal, within } =
+    stage1;
+  test("the callback gives back the owner it found", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    set(a, 1);
+    let same = false;
+    const root = scope(() => {
+      const before = owner();
+      m.flush();
+      same = owner() === before;
+    });
+    dispose(root);
+    expect(same).toBeTrue();
+  });
+
+  test("its children stay until the scheduled run", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    scheduledEffect(() => {
+      get(a);
+      defer(() => {
+        log.push("defer");
+      });
+    }, m.schedule);
+    set(a, 1);
+    const before = [...log];
+    m.flush();
+    expect([before, log]).toEqual([[], ["defer"]]);
+  });
+
+  test("the scheduled run disposes its children newest first, then calls its cleanup", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    scheduledEffect(() => {
+      get(a);
+      defer(() => {
+        log.push("defer");
+      });
+      effect(() => () => {
+        log.push("child");
+      });
+      return () => {
+        log.push("cleanup");
+      };
+    }, m.schedule);
+    set(a, 1);
+    log.length = 0;
+    m.flush();
+    expect(log).toEqual(["child", "defer", "cleanup"]);
+  });
+
+  test("its children keep running until the scheduled run disposes them", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const b = signal(0);
+    const seen: string[] = [];
+    scheduledEffect(() => {
+      const round = get(a);
+      effect(() => {
+        seen.push(`${round}:${get(b)}`);
+      });
+    }, m.schedule);
+    set(a, 1);
+    set(b, 1);
+    m.flush();
+    set(b, 2);
+    expect(seen).toEqual(["0:0", "0:1", "1:1", "1:2"]);
+  });
+
+  test("its owner disposed while a callback is pending: the callback runs nothing", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    let runs = 0;
+    const root = scope(() => {
+      scheduledEffect(() => {
+        get(a);
+        runs++;
+      }, m.schedule);
+    });
+    set(a, 1);
+    dispose(root);
+    m.flush();
+    expect(runs).toBe(1);
+  });
+
+  test("made in an effect's run, it is disposed when that effect re-runs", () => {
+    expect.assertions(1);
+    const m = manual();
+    const t = signal(0);
+    const log: string[] = [];
+    effect(() => {
+      const round = get(t);
+      scheduledEffect(
+        () => () => {
+          log.push(`cleanup ${round}`);
+        },
+        m.schedule,
+      );
+    });
+    set(t, 1);
+    expect(log).toEqual(["cleanup 0"]);
+  });
+
+  test("owner() in fn is its handle", () => {
+    expect.assertions(1);
+    const m = manual();
+    let inside: unknown;
+    const handle = scheduledEffect(() => {
+      inside = owner();
+    }, m.schedule);
+    expect(inside).toBe(handle);
+  });
+
+  test("what a within on it makes is disposed at its next scheduled run", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const log: string[] = [];
+    const handle = scheduledEffect(() => {
+      get(a);
+    }, m.schedule);
+    within(handle, () => {
+      defer(() => {
+        log.push("cleanup");
+      });
+    });
+    set(a, 1);
+    const before = [...log];
+    m.flush();
+    expect([before, log]).toEqual([[], ["cleanup"]]);
+  });
+
+  test("an error in its first run disposes it: its children's cleanups run", () => {
+    expect.assertions(1);
+    const m = manual();
+    const log: string[] = [];
+    thrownBy(() => {
+      scheduledEffect(() => {
+        defer(() => {
+          log.push("cleanup");
+        });
+        throw new Error("first");
+      }, m.schedule);
+    });
+    expect(log).toEqual(["cleanup"]);
+  });
+
+  test("a cleanup that throws does not stop the scheduled run", () => {
+    expect.assertions(1);
+    using spy = spyOn(console, "error");
+    spy.mockImplementation(() => {});
+    const m = manual();
+    const a = signal(0);
+    const seen: number[] = [];
+    scheduledEffect(() => {
+      seen.push(get(a));
+      return () => {
+        throw new Error("cleanup");
+      };
+    }, m.schedule);
+    set(a, 1);
+    m.flush();
+    expect(seen).toEqual([0, 1]);
+  });
+});
+
+describe("scheduledEffect on stage1/semilite only", () => {
+  test("Accepted tradeoff: a cleanup that throws stops the scheduled run, and its error reaches the callback's caller", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = semilite.signal(0);
+    const seen: number[] = [];
+    semilite.scheduledEffect(() => {
+      seen.push(semilite.get(a));
+      return () => {
+        throw new Error("cleanup");
+      };
+    }, m.schedule);
+    semilite.set(a, 1);
+    const error = thrownBy(() => {
+      m.flush();
+    });
+    expect([(error as Error).message, seen]).toEqual(["cleanup", [0]]);
+  });
+
+  test("after a cleanup threw, the next change runs it", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = semilite.signal(0);
+    const seen: number[] = [];
+    let throws = true;
+    semilite.scheduledEffect(() => {
+      seen.push(semilite.get(a));
+      return () => {
+        if (throws) {
+          throws = false;
+          throw new Error("cleanup");
+        }
+      };
+    }, m.schedule);
+    semilite.set(a, 1);
+    thrownBy(() => {
+      m.flush();
+    });
+    semilite.set(a, 2);
+    m.flush();
+    expect(seen).toEqual([0, 2]);
+  });
+});
+
+describe.each([
+  ["stage1", stage1, "s"],
+  ["stage1/semilite", semilite as unknown as typeof stage1, "n"],
+] as const)("Implementation: scheduledEffect mechanisms on %s", (_name, api, field) => {
+  const { get, scheduledEffect, set, signal } = api;
+  // White-box: a signal's `s` (semilite: `n`) is its newest subscriber link
   test("checks and static scheduled runs keep its link objects", () => {
     expect.assertions(1);
     const m = manual();
@@ -892,7 +966,10 @@ describe("Implementation: scheduledEffect mechanisms", () => {
       get(a);
       get(b);
     }, m.schedule);
-    const links = () => [(a as unknown as { s: object }).s, (b as unknown as { s: object }).s];
+    const links = () => [
+      (a as unknown as Record<string, object>)[field],
+      (b as unknown as Record<string, object>)[field],
+    ];
     const before = links();
     set(a, 1);
     set(b, 1);
@@ -902,7 +979,8 @@ describe("Implementation: scheduledEffect mechanisms", () => {
   });
 });
 
-describe("Quality: scheduledEffect memory", () => {
+describe.each(GRAPHS)("Quality: scheduledEffect memory on %s", (_name, api) => {
+  const { dispose, get, scheduledEffect, set, signal } = api;
   test("a disposed scheduled effect whose callback is pending is collectable once its scheduler lets it go", async () => {
     expect.assertions(1);
     const a = signal(0);
@@ -934,16 +1012,17 @@ interface Tier {
   readonly scheduledSub: <T>(
     source: Source<T>,
     fn: (value: T) => void,
-    schedule?: Scheduler,
+    schedule?: stage1.Scheduler,
   ) => unknown;
 }
 
-const STAGE1 = { batch, dispose, scheduledSub, set, signal, sub, trigger } as unknown as Tier;
+const STAGE1 = stage1 as unknown as Tier;
 const LITE = lite as unknown as Tier;
-/** Each tier, and the other tier (whose signals it must reject in dev builds). */
+/** Each tier, and another tier (whose signals it must reject in dev builds). */
 const TIERS: readonly (readonly [name: string, tier: Tier, foreign: Tier])[] = [
   ["stage1", STAGE1, LITE],
   ["stage1/lite", LITE, STAGE1],
+  ["stage1/semilite", semilite as unknown as Tier, LITE],
 ];
 
 describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
@@ -1115,6 +1194,36 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
         pending: 1,
         afterFlush: [0, 1],
       });
+    } finally {
+      t.dispose(handle);
+    }
+  });
+
+  test("[SCHED-01] mixed writes after a callback preserve force", () => {
+    expect.assertions(1);
+    const m = manual();
+    const original = { value: 0 };
+    const s = t.signal(original);
+    const seen: number[] = [];
+    const handle = t.scheduledSub(
+      s,
+      (value) => {
+        seen.push(value.value);
+      },
+      m.schedule,
+    );
+    try {
+      original.value = 1;
+      t.trigger(s);
+      m.flush();
+      t.batch(() => {
+        original.value = 2;
+        t.trigger(s);
+        t.set(s, { value: 3 });
+      });
+      t.set(s, original);
+      m.flush();
+      expect(seen).toEqual([0, 1, 2]);
     } finally {
       t.dispose(handle);
     }
@@ -1543,7 +1652,8 @@ describe("scheduledSub on stage1/lite only", () => {
   });
 });
 
-describe("scheduledSub on stage1 only", () => {
+describe.each(GRAPHS)("scheduledSub with a graph on %s", (_name, api) => {
+  const { computed, get, scheduledSub, set, signal } = api;
   test("a computed source whose value did not change asks nothing", () => {
     expect.assertions(1);
     const m = manual();
@@ -1575,6 +1685,47 @@ describe("scheduledSub on stage1 only", () => {
     expect(calls).toBe(1);
   });
 
+  test("a computed source's error reaches the callback's caller", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const c = computed(() => {
+      if (get(a) === 1) throw new Error("source");
+      return get(a);
+    });
+    scheduledSub(c, () => {}, m.schedule);
+    set(a, 1);
+    expect(() => {
+      m.flush();
+    }).toThrow("source");
+  });
+
+  test("after its computed source threw, a change that recovers it calls fn at the callback", () => {
+    expect.assertions(1);
+    const m = manual();
+    const a = signal(0);
+    const c = computed(() => {
+      if (get(a) === 1) throw new Error("source");
+      return get(a);
+    });
+    const seen: number[] = [];
+    scheduledSub(
+      c,
+      (value) => {
+        seen.push(value);
+      },
+      m.schedule,
+    );
+    set(a, 1);
+    thrownBy(() => {
+      m.flush();
+    });
+    set(a, 2);
+    const before = [...seen];
+    m.flush();
+    expect([before, seen]).toEqual([[0], [0, 2]]);
+  });
+
   test("fn's reads subscribe nothing", () => {
     expect.assertions(1);
     const m = manual();
@@ -1589,7 +1740,10 @@ describe("scheduledSub on stage1 only", () => {
     set(t, 1);
     expect(m.pending).toBe(0);
   });
+});
 
+describe("scheduledSub on stage1 only", () => {
+  const { defer, dispose, effect, get, scheduledSub, set, signal } = stage1;
   test("what fn creates lives on through later calls", () => {
     expect.assertions(1);
     const m = manual();
@@ -1658,7 +1812,7 @@ describe("scheduledSub on stage1 only", () => {
     expect.assertions(1);
     const m = manual();
     const s = signal(0);
-    const handle: Effect = scheduledSub(
+    const handle: stage1.Effect = scheduledSub(
       s,
       (value) => {
         if (value === 1) {
@@ -1675,8 +1829,9 @@ describe("scheduledSub on stage1 only", () => {
   });
 });
 
-describe.if(DEV)("scheduledEffect dev checks", () => {
-  test("a scheduler that calls back before returning throws", () => {
+describe.each(GRAPHS)("scheduledEffect dev checks on %s", (_name, api) => {
+  const { batch, get, scheduledEffect, set, signal } = api;
+  test.if(DEV)("a scheduler that calls back before returning throws", () => {
     expect.assertions(1);
     const a = signal(0);
     scheduledEffect(
@@ -1696,7 +1851,7 @@ describe.if(DEV)("scheduledEffect dev checks", () => {
     });
   });
 
-  test("a callback inside a batch throws", () => {
+  test.if(DEV)("a callback inside a batch throws", () => {
     expect.assertions(1);
     const m = manual();
     const a = signal(0);

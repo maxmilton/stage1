@@ -16,6 +16,7 @@ function bundle(entry: string): string {
 
 const jsPath = path.resolve(import.meta.dirname, "../../dist/standalone.js");
 const rootCode = bundle("src/index.ts");
+const semiliteCode = bundle("src/semilite/index.ts");
 const liteCode = bundle("src/lite/index.ts");
 const ultraliteCode = bundle("src/ultralite/index.ts");
 const [esmCode, precompiledCode] = await Promise.all([
@@ -89,7 +90,6 @@ const ROOT_EXPORTS = [
   "when",
   "within",
 ];
-/** stage1/ultralite's; stage1/lite also has `batch`, `scheduledSub`, `transaction`, and `trigger`. */
 const ULTRALITE_EXPORTS = [
   ...DOM_EXPORTS,
   "dispose",
@@ -101,6 +101,7 @@ const ULTRALITE_EXPORTS = [
   "sub",
 ];
 const LITE_EXPORTS = [...ULTRALITE_EXPORTS, "batch", "scheduledSub", "transaction", "trigger"];
+const SEMILITE_EXPORTS = [...LITE_EXPORTS, "computed", "effect", "scheduledEffect", "untracked"];
 const PRECOMPILED_EXPORTS = [
   "ONCLICK",
   "append",
@@ -204,6 +205,46 @@ test.describe("a production build of stage1", () => {
       ]);
       return parent.textContent;
     }, rootCode);
+
+    expect(result).toBe("bc");
+  });
+});
+
+test.describe("a production build of stage1/semilite", () => {
+  test("exposes exactly the documented exports", async ({ page }) => {
+    const result = await page.evaluate(async (src) => {
+      const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      return Object.keys((await import(url)) as object);
+    }, semiliteCode);
+
+    expect(result.toSorted(byCodeUnit)).toEqual(SEMILITE_EXPORTS.toSorted(byCodeUnit));
+  });
+
+  test("keeps a list's rows in step with its items", async ({ page }) => {
+    const result = await page.evaluate(async (src) => {
+      const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      // oxlint-disable-next-line typescript/consistent-type-imports
+      const semilite = (await import(url)) as typeof import("../../src/semilite/index.ts");
+      const { h, list, set, signal, sub } = semilite;
+      const parent = h(/* html */ "<ul></ul>");
+      const items = signal([
+        { id: 1, label: "a" },
+        { id: 2, label: "b" },
+      ]);
+      sub(
+        items,
+        list(parent, "id", (item: { id: number; label: string }) => {
+          const row = h(/* html */ "<li></li>");
+          row.textContent = item.label;
+          return row;
+        }),
+      );
+      set(items, [
+        { id: 2, label: "b" },
+        { id: 3, label: "c" },
+      ]);
+      return parent.textContent;
+    }, semiliteCode);
 
     expect(result).toBe("bc");
   });

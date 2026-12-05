@@ -5,19 +5,21 @@ within the stated scope; **unspecified** leaves implementations free to choose. 
 describe implementation invariants, not additional public guarantees. Known limitations and
 proposed changes are recorded in [Signal design](signal-design.md#known-limitations-and-proposed-changes).
 
-| Capability                                     | Full | Lite | Ultralite                            |
-| ---------------------------------------------- | ---- | ---- | ------------------------------------ |
-| Signals, immediate initial subscription        | Yes  | Yes  | Yes                                  |
-| Multiple independent subscriptions             | Yes  | Yes  | No: one live subscription per signal |
-| Batched, non-reentrant write delivery          | Yes  | Yes  | No: delivery recurses synchronously  |
-| Computeds, tracked effects, ownership, context | Yes  | No   | No                                   |
-| `trigger`, scheduled subscriptions             | Yes  | Yes  | No                                   |
-| Scheduled effects                              | Yes  | No   | No                                   |
+| Capability                              | Full | Semilite | Lite | Ultralite                            |
+| --------------------------------------- | ---- | -------- | ---- | ------------------------------------ |
+| Signals, immediate initial subscription | Yes  | Yes      | Yes  | Yes                                  |
+| Multiple independent subscriptions      | Yes  | Yes      | Yes  | No: one live subscription per signal |
+| Batched, non-reentrant write delivery   | Yes  | Yes      | Yes  | No: delivery recurses synchronously  |
+| Computeds, tracked effects              | Yes  | Yes      | No   | No                                   |
+| Ownership, context                      | Yes  | No       | No   | No                                   |
+| `trigger`, scheduled subscriptions      | Yes  | Yes      | Yes  | No                                   |
+| Scheduled effects                       | Yes  | Yes      | No   | No                                   |
 
 Compatibility means satisfying the applicable rules, not producing identical callback traces.
-Ultralite is a deliberately different delivery model. A compiler implementation must establish
-which rules and observable operations its supported programs preserve; this document does not
-assert blanket Stage2 conformance.
+Semilite applies the rules for computeds, effects and subscriptions without ownership; its
+differences are stated in the clauses. Ultralite is a deliberately different delivery model. A
+compiler implementation must establish which rules and observable operations its supported programs
+preserve; this document does not assert blanket Stage2 conformance.
 
 ## DOMAIN-01
 
@@ -41,9 +43,10 @@ function; an async callback returning a promise is unsupported. Return values fr
 themselves be promises, but the runtime does not await them or track reads made by their
 asynchronous continuations.
 
-Full `computed` getters must not call `set`, `trigger`, `dispose`, `effect`, `sub`, `computed`,
-`scope`, `defer`, `owner`, `within`, `provide` or `inject`, including the scheduled variants of
-`effect` and `sub`. `untracked` does not make those operations valid.
+Full and semilite `computed` getters must not call `set`, `trigger`, `dispose`, `effect`, `sub`,
+`computed`, `scope`, `defer`, `owner`, `within`, `provide` or `inject` (those their tier exports),
+including the scheduled variants of `effect` and `sub`. `untracked` does not make those operations
+valid.
 This restriction is not a claim of general JavaScript purity: getters may allocate objects or
 sample untracked values.
 
@@ -68,12 +71,12 @@ as updater functions. Objects are compared by identity; their contents are not o
 A differing write updates storage immediately. `NaN` differs from itself: invalidation must not
 be lost, but exact NaN notification counts and deduplication are unspecified.
 
-**Full and lite:** `trigger(signal)` leaves the value intact and invalidates existing direct
-subscribers despite equality. This force belongs to those subscribers' existing observations, not
-to the source value: a newly created subscriber does not inherit an earlier trigger. Replacing or
-restoring the value does not erase a still-outstanding force. A live execution replaces its
-previous observations with fresh reads, or drops dependencies no longer read. A trigger during
-that execution can invalidate reads already made; reading again does not erase those earlier
+**Full, semilite, and lite:** `trigger(signal)` leaves the value intact and invalidates existing
+direct subscribers despite equality. This force belongs to those subscribers' existing observations,
+not to the source value: a newly created subscriber does not inherit an earlier trigger. Replacing
+or restoring the value does not erase a still-outstanding force. A live execution replaces its
+previous observations with fresh reads, or drops dependencies no longer read. A trigger during that
+execution can invalidate reads already made; reading again does not erase those earlier
 observations. RUN-02 still suppresses an effect's immediate self-redelivery.
 
 Force is shallow: a computed that directly subscribes to the signal may need evaluation, but an
@@ -82,19 +85,19 @@ A trigger of a temporary value followed by restoration may therefore cause redun
 
 ## OBS-01
 
-**Synchronous dynamic tracking — full.**
+**Synchronous dynamic tracking — full and semilite.**
 
 An effect or computed tracks the `get` calls made by its synchronous execution. Nested tracked
 executions collect their own dependencies and restore the enclosing tracking context. A new run
 replaces dependencies no longer read; repeated reads must not lose a dependency.
 
-`.v` and `untracked(fn)` do not subscribe the surrounding execution. `untracked` preserves the
-owner, restores tracking even on a throw, and returns `fn`'s result. A nested effect still tracks
+`.v` and `untracked(fn)` do not subscribe the surrounding execution. `untracked` preserves the owner
+(full), restores tracking even on a throw, and returns `fn`'s result. A nested effect still tracks
 its own reads. A subscription tracks its source only; its user callback runs untracked.
 
 ## OBS-02
 
-**Historical observations — full and lite.**
+**Historical observations — full, semilite, and lite.**
 
 Eligibility depends on each target's retained observations, not merely whether a source was
 written. An observation records a tracked read's outcome in full, including a thrown computed
@@ -130,7 +133,7 @@ not create a new notification; RUN-02 can suppress the original self-invalidatio
 
 ## COMP-01
 
-**Computed caching, consistency and outcomes — full.**
+**Computed caching, consistency and outcomes — full and semilite.**
 
 `computed(fn)` does not evaluate the getter on creation. Demand starts with an explicit read or
 validation of an actually invalidated live runner, including scheduled checks and RUN-02's run
@@ -174,16 +177,20 @@ when total getter counts match. Both sampling times in the
 [hide/change/show example](signal-design.md#validation-demand-decisions) are permitted. This
 does not permit resampling a clean cache or evaluating without the demand described above.
 
+**Semilite:** a failed evaluation that read no dependency is not cached: nothing could invalidate
+it, so each read evaluates the getter again and gets that evaluation's failure.
+
 ## RUN-01
 
-**Initial execution and delivery boundaries — full and lite.**
+**Initial execution and delivery boundaries — full, semilite and lite.**
 
 `effect` and `sub`, including their scheduled variants, execute their user callback immediately
 on creation. Explicit creation can therefore nest callbacks. Writes made during a callback do
 not start write-driven notification inside that callback; delivery waits for its return and any
 enclosing batch. A write at rest drains eligible synchronous work before returning or throwing.
 Initial runner execution and full disposal also hold write-driven delivery until their
-boundary ends.
+boundary ends. Semilite disposal does not: a write made by a cleanup that `dispose` runs outside
+every batch and callback is delivered before that cleanup returns.
 
 A differing write or trigger makes its existing subscribers and affected downstream targets
 candidates for validation; that is not itself permission to invoke every callback. At a delivery
@@ -205,9 +212,9 @@ queue or batching guarantee.
 
 ## RUN-02
 
-**Self-writes — full effects; full and lite subscriptions.**
+**Self-writes — full and semilite effects; full, semilite, and lite subscriptions.**
 
-A full effect does not execute again solely for writes reaching it during its own
+A full or semilite effect does not execute again solely for writes reaching it during its own
 execution, its preceding teardown or synchronously created children's initial execution.
 Suppression must not replace its actual dependency observations with values it never read:
 later external invalidation can still require a rerun.
@@ -219,13 +226,13 @@ Exact interleaving of subsequent writes and competing callbacks is unspecified.
 
 ## BATCH-01
 
-**Batching — full and lite.**
+**Batching — full, semilite, and lite.**
 
 `batch(fn)` returns `fn`'s result. Writes are immediately readable inside the batch; ordinary
 notifications wait until the outermost holding boundary ends. Nested batches do not release an
 enclosing callback or batch. Calls to `sub` and `effect`, including their scheduled variants,
 still execute their initial callbacks immediately.
-Full computed reads inside a batch still refresh on demand.
+Full and semilite computed reads inside a batch still refresh on demand.
 
 A thrown body does not roll back writes. The batch releases its hold and delivers eligible
 work on exit, including exceptional exit. If the body and delivery both throw, error selection
@@ -256,7 +263,7 @@ existing children or constitute a live rerun.
 
 ## LIFE-01
 
-**Disposal and teardown — full and lite, with full ownership rules.**
+**Disposal and teardown — full, semilite, and lite, with full ownership rules.**
 
 Disposing a subscription prevents further delivery to it, including queued delivery. Repeated
 disposal is harmless and must not dispose a different subscription. It does not abort a
@@ -283,13 +290,23 @@ by reconciliation. This does not generally permit new children under dead owners
 owner disposed during `within`. No immediate garbage-collection or zero-retention
 guarantee is implied.
 
+**Semilite:** nothing is owned: a runner or computed lives until it is disposed, wherever it was
+created, and disposing a runner ends only that runner. Its cleanup is the function its last run
+returned, invoked once, untracked, before the next run or on disposal (at run completion when the
+run disposed it). A cleanup failure is not caught: it propagates to the write, batch end,
+scheduler callback or `dispose` that ran the cleanup, as an ordinary callback error (ERR-01).
+Disposal still completes, but a rerun that the cleanup preceded does not execute: the runner keeps
+the observations of its last executed run, and a later invalidation that leaves one of them
+unsatisfied runs it. `dispose(computed)` drops the computed's dependencies; reading it afterwards
+is outside DOMAIN-01.
+
 **Ultralite:** `sub` returns the signal itself as a handle to its current subscription. Disposal
 is idempotent only until a new subscription is installed. Do not reuse an old handle to dispose an earlier
 subscription after resubscription; independent subscription lifetimes are not provided.
 
 ## ERR-01
 
-**Ordinary exceptions — full and lite.**
+**Ordinary exceptions — full, semilite, and lite.**
 
 An ordinary callback exception does not stop other eligible synchronous work from being drained;
 an encountered error is then rethrown. With only one failure its payload is preserved, including
@@ -299,15 +316,15 @@ If a call to `effect`, `sub`, their scheduled variants or `scope` throws after c
 it disposes that node and, in full, its owned resources.
 Later live execution failures do not automatically dispose the runner, roll back writes or restore
 the previous execution's resources. Full retains dependencies and resources from the executed
-portion subject to ordinary lifecycle rules. Cleanup failures follow LIFE-01; computed failures
-follow COMP-01; scheduler submission must not throw (SCHED-01).
+portion subject to ordinary lifecycle rules; semilite retains the dependencies. Cleanup failures
+follow LIFE-01; computed failures follow COMP-01; scheduler submission must not throw (SCHED-01).
 
 **Ultralite:** a callback error propagates directly to its caller. A failing initial callback
 removes the subscription. There is no remaining queue to drain.
 
 ## SCHED-01
 
-**Scheduler protocol and live execution — full and lite.**
+**Scheduler protocol and live execution — full, semilite and lite.**
 
 A scheduler must arrange at most one invocation per accepted request, later and outside every
 batch, reactive callback and computed evaluation. Repeated or stale invocation is unsupported.
@@ -320,8 +337,8 @@ is `queueMicrotask`.
 After the initial synchronous execution, successful requests coalesce pending changes. At the
 callback, eligibility is checked against the last live execution, not intermediate scheduling
 checks. Restoring values other than `NaN`, without forced invalidation, suppresses live execution.
-Full retains the last live run's children and cleanup while pending. Disposal makes an outstanding
-callback inert.
+Full retains the last live run's children and cleanup while pending; semilite retains its
+cleanup. Disposal makes an outstanding callback inert.
 
 During the delivery pass initiated by its callback, a scheduled runner behaves as its ordinary
 effect or subscription counterpart. Further writes can therefore produce additional live executions in

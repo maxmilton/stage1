@@ -25,6 +25,7 @@ import {
   trigger,
 } from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
+import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
 import * as ultralite from "../../src/ultralite/signal.ts";
 import { noop as utilsNoop } from "../../src/utils.ts";
@@ -1434,6 +1435,14 @@ describe("lite signals", () => {
       );
     });
 
+    // Regression: a stage1/semilite signal has a q field too
+    test("get of a stage1/semilite signal throws", () => {
+      expect.assertions(1);
+      expect(() => get(semilite.signal(0) as never)).toThrow(
+        /^stage1: get of an object, not a stage1\/lite signal/u,
+      );
+    });
+
     test("get of a plain value throws", () => {
       expect.assertions(1);
       expect(() => get(5 as never)).toThrow(/^stage1: get of a number, not a stage1\/lite signal/u);
@@ -1516,6 +1525,16 @@ describe("lite signals", () => {
         /^stage1: dispose of an object, not a stage1\/lite sub's handle \(a stage1 effect, sub, or scope is not one\)$/u,
       );
       full.dispose(fx);
+    });
+
+    // Regression: it was reported as a signal (a stage1/semilite node has a q field too)
+    test("dispose of a stage1/semilite effect throws", () => {
+      expect.assertions(1);
+      const fx = semilite.effect(noop);
+      expect(() => {
+        dispose(fx as never);
+      }).toThrow(/^stage1: dispose of an object, not a stage1\/lite sub's handle/u);
+      semilite.dispose(fx);
     });
 
     test("dispose of undefined throws", () => {

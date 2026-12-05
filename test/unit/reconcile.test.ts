@@ -1,16 +1,18 @@
 // Keyed list behavior through each tier. `list` returns the rows function; the "on <tier>"
 // groups wire it with that tier's `sub()`, which decides what becomes of a write to the items made
-// inside a callback: stage1's and stage1/lite's subscriptions deliver it after the callback returns,
-// stage1/ultralite's subscription calls back at once (nested). It holds one subscription per
-// signal and has no batch, so tests that call `sub` twice on a signal or use `batch` skip it. Then the full tier's own behaviour (rows that own effects through drop,
+// inside a callback: stage1's, stage1/semilite's and stage1/lite's subscriptions deliver it after
+// the callback returns, stage1/ultralite's subscription calls back at once (nested). It holds one
+// subscription per signal and has no batch, so tests that call `sub` twice on a signal or use
+// `batch` skip it. Then the full tier's own behaviour (rows that own effects through drop,
 // parent-first, re-entrancy, components, dev row warnings), and the diff's paths, called directly.
-// The lite tiers' own checks are in lite-reconcile.test.ts.
+// The size-oriented list's own checks are in lite-reconcile.test.ts.
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
 // oxlint-disable node/no-process-env
 
 import { afterEach, describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/index.ts";
 import { list } from "../../src/reconcile.ts";
+import * as semilite from "../../src/semilite/index.ts";
 import {
   batch,
   computed,
@@ -234,6 +236,7 @@ describe("list", () => {
       expectTypeOf(rows).toEqualTypeOf<(items: readonly Item[]) => void>();
       // Any tier's `sub()` wires it
       sub(signal<readonly Item[]>([]), rows);
+      semilite.sub(semilite.signal<readonly Item[]>([]), rows);
       lite.sub(lite.signal<readonly Item[]>([]), rows);
       ultralite.sub(ultralite.signal<readonly Item[]>([]), rows);
       // @ts-expect-error - the source must hold the list's items
@@ -275,6 +278,19 @@ const TIERS: readonly (readonly [name: string, wiring: Wiring])[] = [
       batch,
       sub: sub as Wiring["sub"],
       dispose: dispose as Wiring["dispose"],
+    },
+  ],
+  [
+    "stage1/semilite",
+    {
+      reentry: "after",
+      subscriptions: "many",
+      list: semilite.list,
+      signal: semilite.signal,
+      set: semilite.set as Wiring["set"],
+      batch: semilite.batch,
+      sub: semilite.sub as Wiring["sub"],
+      dispose: semilite.dispose as Wiring["dispose"],
     },
   ],
   [

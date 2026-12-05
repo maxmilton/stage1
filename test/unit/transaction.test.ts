@@ -1,5 +1,5 @@
-// What transaction promises: src/composables/transaction.ts (header and JSDoc), its stage1/lite copy,
-// and README "Transactions". Run in both modes: `bun test` and `NODE_ENV=production bun test`.
+// What transaction promises: src/composables/transaction.ts (header and JSDoc), its stage1/lite and
+// stage1/semilite copies, and README "Transactions". Run in both modes: `bun test` and `NODE_ENV=production bun test`.
 
 // Exercise callable and noncallable then properties.
 // oxlint-disable unicorn/no-thenable
@@ -11,6 +11,11 @@ import {
   transaction as liteTransaction,
 } from "../../src/lite/composables/transaction.ts";
 import * as lite from "../../src/lite/signal.ts";
+import {
+  type Transaction as SemiliteTransaction,
+  transaction as semiliteTransaction,
+} from "../../src/semilite/composables/transaction.ts";
+import * as semilite from "../../src/semilite/signal.ts";
 import {
   type AnySignal,
   batch,
@@ -1015,6 +1020,31 @@ describe("transaction: handles", () => {
     },
   );
 
+  test.each(["get", "set", "transaction"] as const)(
+    "tx.%s throws inside a later transaction once its own has returned",
+    (name) => {
+      expect.assertions(1);
+      let kept!: Transaction;
+      transaction((tx) => {
+        kept = tx;
+      });
+      transaction(() => {
+        expect(() => uses[name](kept)).toThrow();
+      });
+    },
+  );
+
+  test("an independent transaction's handle throws in the outer callback once it has returned", () => {
+    expect.assertions(1);
+    const a = signal(1);
+    transaction(() => {
+      const kept = transaction((inner) => inner);
+      expect(() => {
+        kept.set(a, 5);
+      }).toThrow();
+    });
+  });
+
   test("a subscriber running at publication cannot stage through the handle", () => {
     expect.assertions(1);
     const a = signal(1);
@@ -1028,6 +1058,31 @@ describe("transaction: handles", () => {
     transaction((tx) => {
       kept = tx;
       tx.set(a, 2);
+    });
+    expect(error).toBeInstanceOf(Error);
+  });
+
+  test("a subscriber running at an independent transaction's publication cannot stage through its handle", () => {
+    expect.assertions(1);
+    const a = signal(1);
+    let kept: Transaction | undefined;
+    let error: unknown;
+    using _ = own(() => {
+      effect(() => {
+        if (get(a) === 2) {
+          try {
+            kept?.set(a, 3);
+          } catch (error_) {
+            error = error_;
+          }
+        }
+      });
+    });
+    transaction(() => {
+      transaction((inner) => {
+        kept = inner;
+        inner.set(a, 2);
+      });
     });
     expect(error).toBeInstanceOf(Error);
   });
@@ -1202,6 +1257,33 @@ describe("transaction: what it does not cover", () => {
     expect(a.v).toBe(10);
   });
 
+  test("a write through the outer handle inside an independent transaction waits for the outer one", () => {
+    expect.assertions(1);
+    const a = signal(1);
+    expect(
+      transaction((outer) => {
+        transaction(() => {
+          outer.set(a, 10);
+        });
+        return a.v;
+      }),
+    ).toBe(1);
+  });
+
+  test("a write through the outer handle inside an independent transaction is discarded when the outer one throws", () => {
+    expect.assertions(1);
+    const a = signal(1);
+    thrown(() => {
+      transaction((outer) => {
+        transaction(() => {
+          outer.set(a, 10);
+        });
+        throw new Error("abort outer");
+      });
+    });
+    expect(a.v).toBe(1);
+  });
+
   test("an unstaged tx.get reads a write made between two reads", () => {
     expect.assertions(1);
     const a = signal(1);
@@ -1311,6 +1393,370 @@ describe("transaction: development checks", () => {
   );
 });
 
+describe("stage1/semilite transaction", () => {
+  test.if(DEV)("a non-Promise thenable result is rejected before publishing", () => {
+    expect.assertions(2);
+    const a = semilite.signal(1);
+    expect(() =>
+      semiliteTransaction<unknown>((tx) => {
+        tx.set(a, 10);
+        return { then() {} };
+      }),
+    ).toThrow("returned a thenable (such as a promise); transactions are synchronous");
+    expect(a.v).toBe(1);
+  });
+
+  /** Disposes semilite effects and subscriptions when `using` ends. */
+  const disposing = (...handles: semilite.Effect[]): Disposable => ({
+    [Symbol.dispose]: () => {
+      for (const handle of handles) semilite.dispose(handle);
+    },
+  });
+
+  /** A subscription logging each value of `s`, disposed by `using`. */
+  const watchSemilite = <T>(s: semilite.Signal<T>): { log: T[] } & Disposable => {
+    const log: T[] = [];
+    const handle = semilite.sub(s, (v) => {
+      log.push(v);
+    });
+    return { log, ...disposing(handle) };
+  };
+
+  test("returns what its callback returns", () => {
+    expect.assertions(1);
+    expect(semiliteTransaction(() => 42)).toBe(42);
+  });
+
+  test("publishes a single staged write", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    semiliteTransaction((tx) => {
+      tx.set(a, 10);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("each subscription is called once more, after every staged signal is written", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    const b = semilite.signal(2);
+    const calls: string[] = [];
+    using _ = disposing(
+      semilite.sub(a, (v) => {
+        calls.push(`a ${v}, b ${b.v}`);
+      }),
+      semilite.sub(b, (v) => {
+        calls.push(`b ${v}, a ${a.v}`);
+      }),
+    );
+    semiliteTransaction((tx) => {
+      tx.set(a, 10);
+      tx.set(b, 20);
+      tx.set(a, 30);
+    });
+    expect(calls.toSorted()).toEqual(["a 1, b 2", "a 30, b 20", "b 2, a 1", "b 20, a 30"]);
+  });
+
+  test("an effect reading two staged signals runs once more, seeing both writes", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    const b = semilite.signal(2);
+    const seen: number[][] = [];
+    using _ = disposing(
+      semilite.effect(() => {
+        seen.push([semilite.get(a), semilite.get(b)]);
+      }),
+    );
+    semiliteTransaction((tx) => {
+      tx.set(a, 10);
+      tx.set(b, 20);
+    });
+    expect(seen).toEqual([
+      [1, 2],
+      [10, 20],
+    ]);
+  });
+
+  test("a throw publishes nothing", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    thrown(() => {
+      semiliteTransaction((tx) => {
+        tx.set(a, 10);
+        throw new Error("abort");
+      });
+    });
+    expect(a.v).toBe(1);
+  });
+
+  test("no subscription is called for an aborted write", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    using w = watchSemilite(a);
+    thrown(() => {
+      semiliteTransaction((tx) => {
+        tx.set(a, 10);
+        throw new Error("abort");
+      });
+    });
+    expect(w.log).toEqual([1]);
+  });
+
+  test("a savepoint receives the outer handle", () => {
+    expect.assertions(1);
+    expect(semiliteTransaction((tx) => tx.transaction((inner) => inner === tx))).toBe(true);
+  });
+
+  test("a nested handle reads a write staged through the outer handle", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    expect(
+      semiliteTransaction((tx) =>
+        tx.transaction((inner) => {
+          tx.set(a, 20);
+          return inner.get(a);
+        }),
+      ),
+    ).toBe(20);
+  });
+
+  test("a thrown savepoint restores overwritten staged values", () => {
+    expect.assertions(2);
+    const a = semilite.signal(1);
+    const error = new Error("abort");
+    semiliteTransaction((tx) => {
+      tx.set(a, 10);
+      expect(
+        thrown(() =>
+          tx.transaction(() => {
+            tx.set(a, 20);
+            throw error;
+          }),
+        ),
+      ).toBe(error);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("a thrown savepoint discards newly staged signals", () => {
+    expect.assertions(2);
+    const a = semilite.signal(1);
+    const error = new Error("abort");
+    semiliteTransaction((tx) => {
+      expect(
+        thrown(() =>
+          tx.transaction((inner) => {
+            inner.set(a, 20);
+            throw error;
+          }),
+        ),
+      ).toBe(error);
+    });
+    expect(a.v).toBe(1);
+  });
+
+  test("a handle throws after its transaction returns", () => {
+    expect.assertions(1);
+    const kept = semiliteTransaction((tx) => tx);
+    expect(() => kept.get(semilite.signal(1))).toThrow();
+  });
+
+  test("a handle throws after its transaction aborts", () => {
+    expect.assertions(2);
+    let kept!: SemiliteTransaction;
+    const error = new Error("abort");
+    expect(
+      thrown(() =>
+        semiliteTransaction((tx) => {
+          kept = tx;
+          throw error;
+        }),
+      ),
+    ).toBe(error);
+    expect(() => kept.get(semilite.signal(1))).toThrow();
+  });
+
+  test("a subscriber running at publication cannot stage through the handle", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    let kept!: SemiliteTransaction;
+    let error: unknown;
+    using _ = disposing(
+      semilite.sub(a, (value) => {
+        if (value === 2) {
+          try {
+            kept.set(a, 3);
+          } catch (error_) {
+            error = error_;
+          }
+        }
+      }),
+    );
+    semiliteTransaction((tx) => {
+      kept = tx;
+      tx.set(a, 2);
+    });
+    expect(error).toBeInstanceOf(Error);
+  });
+
+  test("detached get reads a staged value", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    expect(
+      semiliteTransaction((handle) => {
+        handle.set(a, 10);
+        const { get: read } = handle;
+        return read(a);
+      }),
+    ).toBe(10);
+  });
+
+  test("detached set stages a write", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    semiliteTransaction(({ set: write }) => {
+      write(a, 10);
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("detached transaction stages nested writes", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    semiliteTransaction(({ transaction: nested }) => {
+      nested((inner) => {
+        inner.set(a, 10);
+      });
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("a returned savepoint's writes are published", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    const b = semilite.signal(2);
+    semiliteTransaction((tx) => {
+      tx.set(a, 10);
+      tx.transaction((inner) => {
+        inner.set(b, inner.get(a) + 10);
+      });
+    });
+    expect([a.v, b.v]).toEqual([10, 20]);
+  });
+
+  // The first assertion guards the second: the subscription must not have been called before the batch ended
+  test("inside a semilite batch, subscriptions are called when the batch ends", () => {
+    expect.assertions(2);
+    const a = semilite.signal(1);
+    using w = watchSemilite(a);
+    semilite.batch(() => {
+      semiliteTransaction((tx) => {
+        tx.set(a, 10);
+      });
+      expect(w.log).toEqual([1]);
+    });
+    expect(w.log).toEqual([1, 10]);
+  });
+
+  test("a subscription's error after publishing propagates from transaction", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    const error = new Error("sub");
+    using _ = disposing(
+      semilite.sub(a, (v) => {
+        if (v === 10) throw error;
+      }),
+    );
+    expect(
+      thrown(() => {
+        semiliteTransaction((tx) => {
+          tx.set(a, 10);
+        });
+      }),
+    ).toBe(error);
+  });
+
+  test("a subscription's error after publishing leaves the write committed", () => {
+    expect.assertions(1);
+    const a = semilite.signal(1);
+    using _ = disposing(
+      semilite.sub(a, (v) => {
+        if (v === 10) throw new Error("sub");
+      }),
+    );
+    thrown(() => {
+      semiliteTransaction((tx) => {
+        tx.set(a, 10);
+      });
+    });
+    expect(a.v).toBe(10);
+  });
+
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf(semiliteTransaction).not.toBeAny();
+    expectTypeOf(semiliteTransaction).toBeFunction();
+    expectTypeOf(semiliteTransaction<string>).returns.not.toBeAny();
+    expectTypeOf(semiliteTransaction<string>).returns.not.toBeNever();
+    expectTypeOf(semiliteTransaction<string>).returns.toEqualTypeOf<string>();
+    expectTypeOf(semiliteTransaction<string>).parameters.toEqualTypeOf<
+      [fn: (tx: SemiliteTransaction) => string]
+    >();
+    expectTypeOf<keyof SemiliteTransaction>().toEqualTypeOf<"get" | "transaction" | "set">();
+    expectTypeOf<SemiliteTransaction["get"]>().toEqualTypeOf<
+      <T>(source: semilite.ReadonlySignal<T>) => T
+    >();
+    expectTypeOf<SemiliteTransaction["set"]>().toEqualTypeOf<
+      <T>(signal: semilite.AnySignal<unknown, T>, value: NoInfer<T>) => void
+    >();
+    expectTypeOf<SemiliteTransaction["transaction"]>().toEqualTypeOf<
+      <R>(fn: (tx: SemiliteTransaction) => Sync<R>) => R
+    >();
+    // Never invoked: tsc checks the calls
+    expectTypeOf(() => {
+      const a = semilite.signal(1);
+      semiliteTransaction((tx) => {
+        expectTypeOf(tx).toEqualTypeOf<SemiliteTransaction>();
+        expectTypeOf(tx.get(a)).toEqualTypeOf<number>();
+        const narrow = semilite.signal<"x">("x");
+        const common: semilite.AnySignal<unknown, "x"> = narrow;
+        tx.set(common, "x");
+        // @ts-expect-error - write outside the known write capability
+        tx.set(common, "y");
+        const view: semilite.ReadonlySignal<"x" | "y"> = narrow;
+        expectTypeOf(tx.get(view)).toEqualTypeOf<"x" | "y">();
+        // @ts-expect-error - a readonly view cannot be written
+        tx.set(view, "y");
+        // @ts-expect-error - explicit type arguments cannot widen writable signals
+        tx.set<"x" | "y">(narrow, "y");
+        // @ts-expect-error - a stage1 signal belongs to stage1's transaction
+        tx.set(signal(1), 1);
+        // @ts-expect-error - a computed is read with get, not through the handle
+        tx.get(semilite.computed(() => 1));
+        // @ts-expect-error - a number signal takes numbers
+        tx.set(a, "1");
+      });
+      // @ts-expect-error - a transaction is synchronous
+      void semiliteTransaction(async () => {});
+      // @ts-expect-error - a callable then is unsupported, even without PromiseLike's signature
+      semiliteTransaction(() => ({ then() {} }));
+      // @ts-expect-error - a result that may be a thenable is not synchronous
+      semiliteTransaction(() => (Math.random() > 0.5 ? 1 : { then() {} }));
+      expectTypeOf(semiliteTransaction(() => ({ then: "not callable" }))).toEqualTypeOf<{
+        then: string;
+      }>();
+      // oxlint-disable-next-line typescript/no-confusing-void-expression -- check inferred return type
+      expectTypeOf(() => semiliteTransaction(() => {})).returns.toEqualTypeOf<
+        ReturnType<() => void>
+      >();
+      semiliteTransaction((tx) => {
+        // @ts-expect-error - the same restriction applies to savepoints
+        tx.transaction(() => ({ then() {} }));
+      });
+    }).toBeFunction();
+  });
+});
+
 describe("stage1/lite transaction", () => {
   test.if(DEV)("a non-Promise thenable result is rejected before publishing", () => {
     expect.assertions(2);
@@ -1382,6 +1828,20 @@ describe("stage1/lite transaction", () => {
       liteTransaction((tx) => {
         tx.set(a, 10);
         throw new Error("abort");
+      });
+    });
+    expect(a.v).toBe(1);
+  });
+
+  test("a write through the outer handle inside an independent transaction is discarded when the outer one throws", () => {
+    expect.assertions(1);
+    const a = lite.signal(1);
+    thrown(() => {
+      liteTransaction((outer) => {
+        liteTransaction(() => {
+          outer.set(a, 10);
+        });
+        throw new Error("abort outer");
       });
     });
     expect(a.v).toBe(1);
@@ -1472,6 +1932,16 @@ describe("stage1/lite transaction", () => {
       ),
     ).toBe(error);
     expect(() => kept.get(lite.signal(1))).toThrow();
+  });
+
+  test("a handle throws inside a later transaction once its own has returned", () => {
+    expect.assertions(1);
+    const kept = liteTransaction((tx) => tx);
+    liteTransaction(() => {
+      expect(() => {
+        kept.set(lite.signal(1), 2);
+      }).toThrow();
+    });
   });
 
   test("a subscriber running at publication cannot stage through the handle", () => {
@@ -1666,6 +2136,7 @@ describe("transaction in an app's build", () => {
 
   const INDEX = "../../src/index.ts";
   const LITE = "../../src/lite/index.ts";
+  const SEMILITE = "../../src/semilite/index.ts";
   /**
    * The code Bun bundled for the module at `path` (unminified, Bun heads each module's code with a
    * comment naming its path): to the next header, or the entry's exports.
@@ -1695,6 +2166,13 @@ describe("transaction in an app's build", () => {
     expect.assertions(2);
     const code = await bundle("{ set, signal, sub, transaction }", LITE, "production");
     expect(section(code, "src/lite/signal.ts")).not.toBe("");
+    expect(section(code, "src/signal.ts")).toBe("");
+  });
+
+  test("a stage1/semilite app that uses transaction bundles the semilite core alone", async () => {
+    expect.assertions(2);
+    const code = await bundle("{ set, signal, effect, transaction }", SEMILITE, "production");
+    expect(section(code, "src/semilite/signal.ts")).not.toBe("");
     expect(section(code, "src/signal.ts")).toBe("");
   });
 

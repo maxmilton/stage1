@@ -79,13 +79,15 @@ const bundle = async (entry: string, nodeEnv: string): Promise<string> => {
 const DEV_MODULE = /^\/\/ (?:.*\/)?src\/dev\.ts$/mu;
 
 describe("bundle", () => {
-  test.each(["src/index.ts", "src/lite/index.ts", "src/ultralite/index.ts"])(
-    "a production app on %s bundles nothing of src/dev.ts",
-    async (entry) => {
-      expect.assertions(1);
-      expect(DEV_MODULE.exec(await bundle(entry, "production"))).toBeNull();
-    },
-  );
+  test.each([
+    "src/index.ts",
+    "src/semilite/index.ts",
+    "src/lite/index.ts",
+    "src/ultralite/index.ts",
+  ])("a production app on %s bundles nothing of src/dev.ts", async (entry) => {
+    expect.assertions(1);
+    expect(DEV_MODULE.exec(await bundle(entry, "production"))).toBeNull();
+  });
 
   // Guards the test above: the pattern finds the module when it is bundled
   test("a development app bundles src/dev.ts", async () => {

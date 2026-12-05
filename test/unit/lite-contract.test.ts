@@ -13,6 +13,7 @@
 import { heapStats } from "bun:jsc";
 import { describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
+import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
 import * as ultralite from "../../src/ultralite/signal.ts";
 
@@ -63,6 +64,19 @@ const TIERS: readonly (readonly [name: string, tier: Tier])[] = [
       sub: lite.sub as Tier["sub"],
       dispose: lite.dispose as Tier["dispose"],
       batch: lite.batch,
+    },
+  ],
+  [
+    "stage1/semilite",
+    {
+      owns: false,
+      subscriptions: "many",
+      signal: semilite.signal,
+      get: semilite.get as Tier["get"],
+      set: semilite.set as Tier["set"],
+      sub: semilite.sub as Tier["sub"],
+      dispose: semilite.dispose as Tier["dispose"],
+      batch: semilite.batch,
     },
   ],
   [

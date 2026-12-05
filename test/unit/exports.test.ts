@@ -22,6 +22,16 @@ import type {
   Signal as LiteSignal,
 } from "../../src/lite/signal.ts";
 import * as macroExports from "../../src/macro.ts";
+import type { Transaction as SemiliteTransaction } from "../../src/semilite/composables/transaction.ts";
+import * as semiliteExports from "../../src/semilite/index.ts";
+import type {
+  AnySignal as SemiliteAnySignal,
+  Computed as SemiliteComputed,
+  Effect as SemiliteEffect,
+  ReadonlySignal as SemiliteReadonlySignal,
+  Scheduler as SemiliteScheduler,
+  Signal as SemiliteSignal,
+} from "../../src/semilite/signal.ts";
 import type {
   AnySignal,
   Computed,
@@ -139,6 +149,93 @@ describe("index", () => {
   test("has no default export", () => {
     expect.assertions(1);
     expect(indexExports).not.toHaveProperty("default");
+  });
+});
+
+describe("semilite", () => {
+  test("types", () => {
+    expect.assertions(0);
+    expectTypeOf<semiliteExports.Refs>().toEqualTypeOf<Refs>();
+    expectTypeOf<semiliteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
+    expectTypeOf<semiliteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
+    expectTypeOf<semiliteExports.RefKeys<Refs>>().toEqualTypeOf<RefKeys<Refs>>();
+    expectTypeOf<semiliteExports.AnySignal<number>>().toEqualTypeOf<SemiliteAnySignal<number>>();
+    expectTypeOf<semiliteExports.AnySignal<number, 1>>().toEqualTypeOf<
+      SemiliteAnySignal<number, 1>
+    >();
+    expectTypeOf<semiliteExports.Signal<number>>().toEqualTypeOf<SemiliteSignal<number>>();
+    expectTypeOf<semiliteExports.ReadonlySignal<number>>().toEqualTypeOf<
+      SemiliteReadonlySignal<number>
+    >();
+    expectTypeOf<semiliteExports.Computed<number>>().toEqualTypeOf<SemiliteComputed<number>>();
+    expectTypeOf<semiliteExports.Effect>().toEqualTypeOf<SemiliteEffect>();
+    expectTypeOf<semiliteExports.Scheduler>().toEqualTypeOf<SemiliteScheduler>();
+    expectTypeOf<semiliteExports.Transaction>().toEqualTypeOf<SemiliteTransaction>();
+    expectTypeOf<semiliteExports.Sync<number>>().toEqualTypeOf<Sync<number>>();
+  });
+
+  const publicExports = [
+    ["h", "Function"],
+    ["collect", "Function"],
+    ["ONCLICK", "Symbol"],
+    ["handleClick", "Function"],
+    ["listen", "Function"],
+    ["list", "Function"],
+    ["signal", "Function"],
+    ["computed", "Function"],
+    ["get", "Function"],
+    ["set", "Function"],
+    ["effect", "Function"],
+    ["sub", "Function"],
+    ["dispose", "Function"],
+    ["batch", "Function"],
+    ["untracked", "Function"],
+    ["trigger", "Function"],
+    ["scheduledEffect", "Function"],
+    ["scheduledSub", "Function"],
+    ["transaction", "Function"],
+    ["lease", "Function"],
+    ["noop", "Function"],
+    ["fragment", "Function"],
+    ["text", "Function"],
+    ["create", "Function"],
+    ["clone", "Function"],
+    ["append", "Function"],
+    ["prepend", "Function"],
+    ["insert", "Function"],
+    ["replace", "Function"],
+    ["$", "Function"],
+    ["$$", "Function"],
+  ] as const;
+
+  test.each(publicExports)('exports public "%s" %s', (name, type) => {
+    expect.assertions(2);
+    expect(semiliteExports).toHaveProperty(name);
+    // oxlint-disable-next-line import/namespace
+    expect(semiliteExports[name]).toHaveObjectType(`[object ${type}]`);
+  });
+
+  test("does not export any private internals", () => {
+    expect.assertions(publicExports.length + 1);
+    const publicExportNames: string[] = publicExports.map(([name, _type]) => name);
+    // oxlint-disable-next-line guard-for-in
+    for (const name in semiliteExports) {
+      expect(publicExportNames).toContain(name);
+    }
+    expect(publicExportNames).toHaveLength(Object.keys(semiliteExports).length);
+  });
+
+  test("has no default export", () => {
+    expect.assertions(1);
+    expect(semiliteExports).not.toHaveProperty("default");
+  });
+  test("exports the size-oriented keyed list", () => {
+    expect.assertions(1);
+    expect(semiliteExports.list).toBe(liteList);
+  });
+  test("shares lease with stage1 (it needs no signals)", () => {
+    expect.assertions(1);
+    expect(semiliteExports.lease).toBe(indexExports.lease);
   });
 });
 

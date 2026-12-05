@@ -7,6 +7,7 @@
 import { estimateShallowMemoryUsageOf, heapStats } from "bun:jsc";
 import { describe, expect, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
+import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
 import type * as Ultralite from "../../src/ultralite/signal.ts";
 import {
@@ -95,6 +96,13 @@ describe("ultralite signals", () => {
     test("get of a stage1 signal throws", () => {
       expect.assertions(1);
       expect(() => get(full.signal(0) as never)).toThrow(
+        /^stage1: get of an object, not a stage1\/ultralite signal/u,
+      );
+    });
+
+    test("get of a stage1/semilite signal throws", () => {
+      expect.assertions(1);
+      expect(() => get(semilite.signal(0) as never)).toThrow(
         /^stage1: get of an object, not a stage1\/ultralite signal/u,
       );
     });

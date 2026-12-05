@@ -73,11 +73,14 @@ describe("dist files", () => {
   });
 });
 
-// stage1, stage1/lite and stage1/ultralite ship as source; the app's Bun build decides whether the
-// dev checks stay.
+// stage1, stage1/semilite, stage1/lite and stage1/ultralite ship as source; the app's Bun build
+// decides whether the dev checks stay. Note: this is with all exports, but real apps would likely
+// only use a subset.
 describe.each([
   // Measured 8435 B (Bun 1.4.5)
   ["src/index.ts", 7000, 9000],
+  // Lite keyed list + one graph without owners + closure transaction: measured 5047 B (Bun 1.4.5)
+  ["src/semilite/index.ts", 4500, 5600],
   // Lite keyed list + uniform signal nodes + closure transaction: measured 2939 B (Bun 1.4.5)
   ["src/lite/index.ts", 2500, 3500],
   // Lite keyed list: measured 1763 B (Bun 1.4.5)
@@ -132,6 +135,7 @@ describe("symbols", () => {
   // stage1/standalone also ships as source, under the "bun" condition.
   describe.each([
     "src/index.ts",
+    "src/semilite/index.ts",
     "src/lite/index.ts",
     "src/ultralite/index.ts",
     "src/standalone/index.ts",
@@ -167,6 +171,9 @@ describe.each([
   ["src/index.ts", "src/signal.ts", "computed, effect, get, set, signal"],
   ["src/index.ts", "src/composables/lease.ts", "lease"],
   ["src/index.ts", "src/composables/transaction.ts", "transaction"],
+  ["src/semilite/index.ts", "src/semilite/signal.ts", "computed, effect, get, set, signal"],
+  ["src/semilite/index.ts", "src/composables/lease.ts", "lease"],
+  ["src/semilite/index.ts", "src/semilite/composables/transaction.ts", "transaction"],
   ["src/lite/index.ts", "src/composables/lease.ts", "lease"],
   ["src/lite/index.ts", "src/lite/composables/transaction.ts", "transaction"],
   ["src/ultralite/index.ts", "src/composables/lease.ts", "lease"],
@@ -270,6 +277,7 @@ describe("package.json", () => {
     expect(pkg.exports).toContainAllKeys([
       ".",
       "./lite",
+      "./semilite",
       "./ultralite",
       "./macro",
       "./standalone",

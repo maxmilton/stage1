@@ -90,6 +90,9 @@ src/macro/paths.ts
 src/macro/structure.ts
 src/reconcile.ts
 src/runtime.ts
+src/semilite/composables/transaction.ts
+src/semilite/index.ts
+src/semilite/signal.ts
 src/signal.ts
 src/standalone/index.ts
 src/standalone/runtime.ts

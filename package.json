@@ -20,6 +20,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./semilite": "./src/semilite/index.ts",
     "./lite": "./src/lite/index.ts",
     "./ultralite": "./src/ultralite/index.ts",
     "./macro": {

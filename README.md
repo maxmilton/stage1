@@ -16,16 +16,17 @@ Tiny, fast, composable primitives. Build your own web framework.
 
 ## Signals and lists
 
-An app imports its signals from one of three tiers, each with its own core:
+An app imports its signals from one of four tiers, each with its own core:
 
 <!-- prettier-ignore -->
 | import | available functions | for |
 | --- | --- | --- |
 | `stage1` | `signal`, `computed`, `get`, `set`, `effect`, `scope`, `sub`, `defer`, `dispose`, `batch`, `untracked`, `trigger`, `owner`, `ownerOf`, `within`, `context`, `provide`, `inject`, `scheduledEffect`, `scheduledSub`, `when`, `transaction`, `task`, `abortable`, `reloadable`, `leaseScope` | apps with computeds, effects and owners |
+| `stage1/semilite` | `signal`, `computed`, `get`, `set`, `effect`, `sub`, `dispose`, `batch`, `untracked`, `trigger`, `scheduledEffect`, `scheduledSub`, `transaction` | apps with computeds and effects, no owners (as in preact or alien-signals) |
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub`, `transaction` | small apps: subscriptions, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one subscription per signal, no owners, no batch |
 
-All three export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub()` (see "Shared resources" for `lease` and "Events" for `listen`).
+All four export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub()` (see "Shared resources" for `lease` and "Events" for `listen`). Below, "the lite tiers" are `stage1/lite` and `stage1/ultralite`; `stage1/semilite` is named where it applies (see "`stage1/semilite`").
 
 The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology and [code conventions](docs/conventions.md) for contributing.
 
@@ -60,13 +61,14 @@ set(items, [
 ]);
 ```
 
-- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the row for each surviving item key. The full tier minimizes DOM moves. Both lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
+- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the row for each surviving item key. The full tier minimizes DOM moves. All three lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
 - Use a parent dedicated to the list: building the rows can clear its children.
 - Pass the handle returned by `sub`, or its owner, to `dispose` to stop following the signal. The rows stay in the DOM.
-- `batch(fn)` (`stage1` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
+- `batch(fn)` (`stage1`, `stage1/semilite` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
+- An endless write loop (effects or subscriptions that write each other's sources with no end condition) hangs a `stage1` production build, and a development build throws once one flush made a million runs (so a legitimate flush that large throws too). The lite tiers' loops are in "The lite tiers".
 - A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
-- The lite tiers have no owners: a subscription lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1` or `stage1/lite` subscription runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
-- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` any signal to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
+- `stage1/semilite` and the lite tiers have no owners: a subscription lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1`, `stage1/semilite` or `stage1/lite` subscription runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
+- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` and `stage1/semilite` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` any signal to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); `stage1/semilite` and the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
 
 ### Selecting a row
 
@@ -152,7 +154,7 @@ heterogeneous collections of writable signals. `T` bounds the values that can be
 `unknown`); `W` specifies the values that every signal in the collection accepts (default
 `never`). Both `set` and a transaction's `set` accept any writable signal whose write type
 permits the replacement value. With the default `W`, there is no known safe replacement value,
-but `trigger` is still available in the full and lite tiers.
+but `trigger` is still available in `stage1`, `stage1/semilite`, and `stage1/lite`.
 
 ```ts
 import { type AnySignal, set, signal } from "stage1";
@@ -168,15 +170,16 @@ When writing a union of differently typed signals directly, specify a common wri
 (e.g. `set<"b">(source, "b")`), or narrow the union. These views do not freeze objects or restrict
 access at runtime.
 
-In the full tier, a union mixing signals and computeds of different value types may need an
-explicit value type for `get`, `sub` or `scheduledSub`, e.g. `get<number | string>(source)`.
+In `stage1` and `stage1/semilite`, a union mixing signals and computeds of different value types
+may need an explicit value type for `get`, `sub` or `scheduledSub`, e.g.
+`get<number | string>(source)`.
 The APIs keep a single value type parameter rather than separate inference overloads.
 
-### Computed values (`stage1`)
+### Computed values (`stage1`, `stage1/semilite`)
 
 A `Computed<T>` is an opaque handle, covariant in its outcome type.
 
-`computed(fn)` is a lazy memo: its first `get` evaluates `fn`, and later reads reuse the cached result while its tracked observations remain valid. That includes object identity: two cached reads do not create two objects. A tracked dependency changing can require reevaluation, but an unchanged computed result stops downstream notification. Getters calculate values; writes, lifetime changes, ambient owner/context access and creating owned reactive nodes inside a getter are unsupported. See [COMP-01](docs/signal-semantics.md#comp-01).
+`computed(fn)` is a lazy memo: its first `get` evaluates `fn`, and later reads reuse the cached result while its tracked observations remain valid. That includes object identity: two cached reads do not create two objects. A tracked dependency changing can require reevaluation, but an unchanged computed result stops downstream notification. Getters calculate values; writes, lifetime changes, ambient owner/context access and creating owned reactive nodes inside a getter are unsupported. See [COMP-01](docs/signal-semantics.md#comp-01). `stage1/semilite`'s computeds keep these rules (its own differences are in "`stage1/semilite`").
 
 An untracked input (`signal.v`, or a read inside `untracked`) is a snapshot taken when the getter evaluates. Changing it alone does not refresh the memo. An invalid computed may also evaluate while a subscriber validates its previously read dependencies, before that subscriber's body runs. Permitted validation orders can therefore take different snapshots; see the [hide/change/show example](docs/signal-design.md#validation-demand-decisions). Use a plain function when each call should take a fresh snapshot, or track the input when its changes should invalidate the computed. Neither tracking nor ownership propagates across an `await`.
 
@@ -348,7 +351,7 @@ const Counter = (container: Element) =>
 - A handler runs with no owner, unbatched. A component's own root is the place to change that for all of its handlers: with `const self = owner()!`, `root.onclick = (event) => within(self, () => handleClick(event))` makes what they create the component's, lets them `inject`, and does nothing once it is disposed. Add `batch` or `try` the same way.
 - The walk ends at the element listened on (its own `[ONCLICK]` included): a root never runs a handler above it. Call `handleClick` while the event is being dispatched (a wrapper may, `async` code after an `await` may not): later it has no root, and the walk goes on to the top. A development build warns, and also when the walk left the root (slotted content, without the check above). It follows `parentNode`, so it leaves neither a shadow tree nor an iframe's document, and a dialog appended elsewhere needs a listener of its own (pass it the same function).
 
-### Scheduled effects and subscriptions (`stage1`; `scheduledSub` on `stage1/lite` too)
+### Scheduled effects and subscriptions (`stage1`, `stage1/semilite`; `scheduledSub` on `stage1/lite` too)
 
 `scheduledEffect(fn, schedule?)` and `scheduledSub(source, fn, schedule?)` create an effect and a subscription whose later runs wait for a scheduler: `queueMicrotask` by default, or any function that calls its callback later, such as `requestAnimationFrame`. The first run is at once, as for `effect()` and `sub()`. Between live runs, a write that changes a value it read asks the scheduler once. Pending writes coalesce: the callback validates the latest values and starts live delivery only if an observation still differs (ordinary changes undone in between run nothing). Cascades during live delivery can run it again, so this is not a promise of one execution per frame. See [SCHED-01](docs/signal-semantics.md#sched-01).
 
@@ -380,6 +383,7 @@ scheduledSub(items, rows, requestAnimationFrame); // reconcile the latest pendin
 - Each accepted scheduler request must call back at most once, later, from a microtask, frame or timer: outside every batch, run and computed (development checks catch a call before the scheduler returns, or inside a batch). Submission must perform no reactive work. Callback identity can be reused: repeating an old request's callback after another request is unsupported. Values passed to the callback and the scheduler's return value are ignored.
 - Scheduler submission must not throw. Development builds diagnose a thrown submission with its cause; production does not recover, and subsequent delivery is unsupported. A custom scheduler may fall back to another asynchronous queue only if its failed attempt did not retain the callback. Do not confuse submission errors with later live callback errors. See [SCHED-01](docs/signal-semantics.md#sched-01).
 - To run many in one microtask or frame, pass a scheduler of your own that queues callbacks and drains them there: each scheduled effect asks once per pending run, so a plain array will do. `task` stays as it is: read it in a scheduled effect.
+- `stage1/semilite`'s keep these timings and own nothing: until its run, a scheduled effect keeps its cleanup (it has no children), and that cleanup's throw is not caught (see "`stage1/semilite`"). A `scheduledSub` of a computed passes the computed's error to the callback's caller.
 - `stage1/lite`'s `scheduledSub` keeps these timings, with the lite subscription rules: its call runs in a pass (writes `fn` makes are delivered after it returns), and it owns nothing. A trigger forces delivery even when ordinary writes replace and restore the value. Inside a callback or batch, a development build throws for the scheduler's call.
 - `stage1/ultralite` does not export `scheduledSub`, as it holds no module state: coalesce in its one subscription, and cancel the frame when you dispose it.
 
@@ -406,6 +410,33 @@ sub(items, (value) => {
 });
 // To stop: dispose(items); cancelAnimationFrame(frame);
 ```
+
+### `stage1/semilite`
+
+`stage1/semilite` is `stage1`'s graph without owners, the feature set of preact's or alien-signals' signals: lazy computeds, effects that track their reads, and subscriptions, with `batch`, `untracked`, `trigger`, the scheduled variants and `transaction`. Its core (`signal`, `computed`, `get`, `set`, `effect`, `sub`, `dispose`, `batch`, `untracked`, `trigger`) is about 1.0 KB (Bun minify, brotli; Bun 1.4.5) against `stage1`'s 1.3 KB and `stage1/lite`'s 0.4 KB for its subset; the scheduled variants add about 0.1 KB each, only when imported.
+
+```ts
+import { computed, dispose, effect, get, set, signal } from "stage1/semilite";
+
+const count = signal(1);
+const double = computed(() => get(count) * 2);
+const fx = effect(() => {
+  const el = document.createElement("p");
+  el.textContent = String(get(double));
+  document.body.append(el);
+  return () => el.remove(); // before the next run, and on disposal
+});
+set(count, 2); // removes the old paragraph, appends "4"
+dispose(fx);
+```
+
+- **No owners.** An effect or subscription lives until it is disposed, wherever it was made: one made in another effect's run outlives that run, and each run makes another. Keep its handle and dispose it, from the outer effect's cleanup for instance. There is no `scope`, `defer`, `owner`, `within` or context, nor what needs them (`when`, `task`, `abortable`, `reloadable`, `leaseScope`).
+- **Cleanup** is what the effect's function returns, called untracked before its next run and when it is disposed. A cleanup's throw is not caught, unlike `stage1`'s: it reaches what ran the cleanup (a write, a batch's end, a scheduler's callback, or `dispose`, after which the effect stays disposed), and the run the cleanup preceded does not happen (the next change runs it). Unlike `stage1`'s, `dispose` does not hold delivery: a cleanup it runs at rest that writes two signals runs their subscribers after each write (`batch(() => dispose(fx))` holds them to the end).
+- **Effects** run as `stage1`'s do: after the write's pass, once per pass however many of their reads changed, and not again for their own writes. If the first run throws, the effect is disposed and `effect` rethrows. Every effect a pass reaches runs even when some throw; then one of their errors reaches the writer.
+- **Computeds** are `stage1`'s (see "Computed values"): a computed that throws keeps its error and rethrows it to every reader until something it read changes, and one that threw having read nothing evaluates again at each read. `dispose(c)` unlinks a computed from its sources; reading it after that is unsupported (it keeps its last value).
+- **Subscriptions** keep `stage1/lite`'s timing (see "The lite tiers"), and their source may be a computed: an error the computed throws reaches the write that changed it.
+- An endless write loop (effects or subscriptions that write each other's sources with no end condition, or a subscription writing NaN to its own signal) hangs a production build, and a development build throws once one pass ran a million effects and subscription calls (so a legitimate pass that large throws too).
+- Values compare with `===` (NaN counts as changed, and a development build warns once per signal when NaN is written over NaN); sibling order is unspecified.
 
 ### The lite tiers
 
@@ -441,7 +472,7 @@ Writes notify by value: `set` compares with `===`, and a subscriber runs again o
   A `Map` of counters, one per key, notifies only that key's subscribers.
 
 - **A new handle on the same data**: `set(buf, buf.v.subarray(0))` (a new view of the same buffer), or a box, `set(s, { d: s.v.d })`.
-- **`trigger(s)`** (`stage1` and `stage1/lite`), for data that must stay in its signal: `s.v.push(x); trigger(s)` notifies the signal's subscribers as a `set` of a value they have not seen would, passing the same object. Shallow: a computed that returns the same object stops it there, as for any unchanged value. Never use it for a list's items. A subscription that triggers its own signal on every call never settles (an endless write loop).
+- **`trigger(s)`** (`stage1`, `stage1/semilite`, and `stage1/lite`), for data that must stay in its signal: `s.v.push(x); trigger(s)` notifies the signal's subscribers as a `set` of a value they have not seen would, passing the same object. Shallow: a computed that returns the same object stops it there, as for any unchanged value. Never use it for a list's items. A subscription that triggers its own signal on every call never settles (an endless write loop).
 
 Setting a placeholder first (`set(s, undefined); set(s, x)`) is not a notification: in a batch the subscribers find `x` again and do not run; outside one they run twice, once with the placeholder.
 
@@ -515,12 +546,13 @@ sub(pager.$limit, (limit) => {
 - **Derived keys**: a getter over other keys (`page`) costs nothing to keep and runs on each read; in an effect its reads subscribe the effect, which then runs again when an input changes even if the result is the same. A computed (`pages`) runs once per change and stops there when its value is the same; like any computed, it belongs to the owner the instance is made under.
 - **Read only**: a key with no setter is `readonly` in the class's type, and writing it throws a `TypeError` (class and module code is strict).
 - **The constructor is yours**: required parameters, `#private` members, subclasses (`super` and overrides work as for any accessor) and other fields and methods need nothing more.
-- **Development builds throw** when a `$key` field holds what its accessor's `get` or `set` does not take: a plain value or another tier's signal, or (`stage1`) a computed behind a setter.
-- **The accessors are on the prototype and not enumerable**: `Object.keys`, spread, `for…in`, `JSON.stringify` and `structuredClone` see only the `$` fields (on `stage1`, the last two throw once a signal has a subscriber, and `structuredClone` at once for a computed).
+- **Development builds throw** when a `$key` field holds what its accessor's `get` or `set` does not take: a plain value or another tier's signal, or (`stage1`, `stage1/semilite`) a computed behind a setter.
+- **The accessors are on the prototype and not enumerable**: `Object.keys`, spread, `for…in`, `JSON.stringify` and `structuredClone` see only the `$` fields (on `stage1`, `stage1/semilite,` and `stage1/lite`, the last two throw once a signal has a subscriber, and `structuredClone` at once for a computed).
 - **Shallow**: `pager.items.push(item)` notifies nothing (see "Mutable data").
 - **Several keys: batch.** Outside a batch each write runs what it reaches before the next one.
 - **A read is the value now**: `const { offset } = pager` is a snapshot that later writes do not change; pass `pager` or `pager.$offset` to code that should follow it. In an effect, `pager.offset++` is a tracked read and a write: its own write does not run the effect again, but every later write does, and it counts up again. `pager.offset = pager.$offset.v + 1` writes without following.
 - **Never `return set(…)` from a setter**: on JSC that tail call makes optimized writes recompile (writes 2–4× slower).
+- **`stage1/semilite`**: the same class with its imports. A computed key belongs to no owner: once read, it stays linked to its sources, so dispose it when the instance goes if those sources outlive it.
 - **`stage1/lite`**: the same class with the lite tier's `signal`, `get`, `set` and `batch`, and no computed. Nothing tracks a getter's reads there: follow a key with `sub(pager.$key, fn)`.
 
 The cost, against a record of signals with `get` and `set` (bench's store suite, `klass` against `signals`: record `cloud-20261128-1011`, a 2-vCPU cloud VM, Bun 1.4.5, Node 26, Chrome 159): TurboFan runs accessors about as fast over the suite (geomeans: node 1.02, chrome 1.00), JSC 1.10× (2× where one read site sees four classes), and V8's Maglev tier, where much real-world code stays, 1.34× (reads 1.7–2.3×, writes about 1.4×). On hot paths, use `get` and `set` on `pager.$key`.
@@ -529,12 +561,12 @@ stage1 does not write the accessors for you. A helper that installs them at run 
 
 Example (tested, not exported): [`examples/pager.ts`](examples/pager.ts), a pager's view model.
 
-### Transactions (`stage1`, `stage1/lite`)
+### Transactions (`stage1`, `stage1/semilite`, `stage1/lite`)
 
 `transaction(fn)` stages writes instead of making them: `tx.set(s, v)` records the value `s` will get, `tx.get(s)` reads it back, and when `fn` returns every staged signal is `set` once, together (in one `batch`). If `fn` throws, nothing is written: no subscriber ran, so nothing needs undoing.
 
 ```ts
-import { get, transaction } from "stage1"; // or "stage1/lite"
+import { get, transaction } from "stage1"; // or "stage1/semilite", "stage1/lite"
 
 const total = transaction((tx) => {
   tx.set(qty, tx.get(qty) + 1);
@@ -599,7 +631,7 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
 
 An app that does not import `when` ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
 
-The lite tiers track nothing: use `sub` with self-disposal for one signal's condition, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported).
+The lite tiers track nothing, and `stage1/semilite` has no `when` (it needs an owner): use `sub` with self-disposal for one signal's condition, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported; the same code runs on `stage1/semilite`, imported from it).
 
 ### Async data (`stage1`)
 
@@ -661,6 +693,8 @@ effect(() => {
 - **Schedule the runners, or the key**, not the load: in a `scheduledEffect` the last key's load goes on, and is shown, under the new key until the effect's turn.
 - **The `AbortSignal` is for what is in flight**: it is not aborted once the load has settled, so a listener added under it outlives the owner (`defer(listen(…))` does not). A promise shared by several callers must not run under the first one's signal: give it to a `leaseScope` generation.
 - **Create first, publish last**, in a continuation's `within(parent, …)` (or `batch` the two): if a subscriber to what it writes disposes `parent`, what it creates after that lives on (development builds throw).
+
+On `stage1/semilite` the recipe works as written: an effect's cleanup is the same. Its bullets that use `scope`, `within` or `defer`, and `task`, `abortable`, and `reloadable` below, are `stage1`'s.
 
 Which to use:
 

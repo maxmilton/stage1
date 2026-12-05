@@ -14,7 +14,7 @@ A read-only view of a **Signal**, permitting reads and subscriptions, but not re
 A view of a **Signal** with separate bounds on the values it can hold and the replacement values it accepts.
 
 **Computed**:
-A lazily evaluated, cached reactive **Outcome** derived from **Dependencies** (full only).
+A lazily evaluated, cached reactive **Outcome** derived from **Dependencies** (full and semilite).
 
 **Source**:
 A **Signal** or **Computed** that supplies an observable **Outcome**.
@@ -44,7 +44,7 @@ An **Effect** or **Subscription**, including their scheduled forms.
 _Avoid_: Effect when referring to both effects and subscriptions.
 
 **Effect**:
-A **Runner** that tracks its reads and disposes its owned resources before each rerun (full only).
+A **Runner** that tracks its reads and, before each rerun, disposes its owned resources and calls its **Cleanup** (full and semilite).
 
 **Subscription**:
 A **Runner** created by `sub()` or `scheduledSub()` that follows one explicitly chosen **Source**. Its callback receives the source's value and does not track reads.

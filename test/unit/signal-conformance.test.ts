@@ -19,6 +19,8 @@ import {
 } from "reactive-framework-test-suite";
 import * as source from "../../src/signal.ts";
 
+// TODO: Reuse or share code with test/unit/semilite-conformance.test.ts to reduce duplication.
+
 /** src/signal.ts built as dist builds it (production: no dev checks), loaded as a module. */
 const buildProduction = async (): Promise<typeof source> => {
   const out = await Bun.build({
