@@ -63,8 +63,8 @@ interface Node {
 
 /** One dependency: `T` read `S`. Made in one place (`track`), in this field order. */
 interface Link {
-  S: Node;
-  T: Node;
+  S: Node; // source (dependency)
+  T: Node; // target (subscriber)
   /** The value T read from S, or `queue` after a trigger of S. */
   v: unknown;
   /** T's next dependency. */
@@ -142,12 +142,13 @@ export const get: <T>(source: ReadonlySignal<T> | Computed<T>) => T = ((s: Node)
   return s.v;
 }) as never;
 
+// TODO: Refactpr this out?
 /** A computed's error, boxed: a new box each time, so a throw is a change even from a return. */
 class Thrown {
+  declare public v: unknown;
   public constructor(error: unknown) {
     this.v = error;
   }
-  declare public v: unknown;
 }
 
 /**
@@ -197,7 +198,7 @@ export const computed = <T>(fn: () => T): Computed<T> => node(fn, false) as unkn
  * the run it preceded does not happen (the next change runs it).
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
-export const effect = (fn: () => void | (() => void)): Effect => start(node(fn, true));
+export const effect = (fn: () => void | (() => void)): Effect => init(node(fn, true));
 
 /**
  * Calls fn with the source's value now and after it changes, including its own writes. A
@@ -217,14 +218,14 @@ export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) =
   const pt = tracker;
   tracker = undefined;
   try {
-    return start(e);
+    return init(e);
   } finally {
     tracker = pt;
   }
 };
 
 /** Runs a new effect or subscription; if that throws, disposes it and rethrows. */
-const start = (e: Node): Effect => {
+const init = (e: Node): Effect => {
   const wasHeld = held;
   held = true;
   try {
@@ -606,7 +607,7 @@ export const scheduledEffect = (
     }
     return gate;
   }, true);
-  start(e);
+  init(e);
   state = 0;
   return e as unknown as Effect;
 };
