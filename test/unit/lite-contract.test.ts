@@ -559,7 +559,7 @@ describe.each(TIERS)("on %s", (_name, t) => {
       expect(seen).toEqual([0, 1]);
     });
 
-    // The lite tiers have no owners (no scope, defer or effect)
+    // The lite tiers have no owners
     test.if(!t.owns)(
       "a subscription created in another subscription's callback outlives that subscription's disposal",
       () => {

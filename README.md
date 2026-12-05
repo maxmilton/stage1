@@ -26,7 +26,7 @@ An app imports its signals from one of four tiers, each with its own core:
 | `stage1/lite` | `signal`, `get`, `set`, `sub`, `dispose`, `batch`, `trigger`, `scheduledSub`, `transaction` | small apps: subscriptions, no owners |
 | `stage1/ultralite` | `signal`, `get`, `set`, `sub`, `dispose` | the smallest apps: one subscription per signal, no owners, no batch |
 
-All four export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub()` (see "Shared resources" for `lease` and "Events" for `listen`). Below, "the lite tiers" are `stage1/lite` and `stage1/ultralite`; `stage1/semilite` is named where it applies (see "`stage1/semilite`").
+All four export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub()` (see "Shared resources" for `lease` and "Events" for `listen`). Below, "the lite tiers" are `stage1/semilite`, `stage1/lite`, and `stage1/ultralite` (see "The lite tiers").
 
 The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology and [code conventions](docs/conventions.md) for contributing.
 
@@ -67,8 +67,8 @@ set(items, [
 - `batch(fn)` (`stage1`, `stage1/semilite` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
 - An endless write loop (effects or subscriptions that write each other's sources with no end condition) hangs a `stage1` production build, and a development build throws once one flush made a million runs (so a legitimate flush that large throws too). The lite tiers' loops are in "The lite tiers".
 - A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
-- `stage1/semilite` and the lite tiers have no owners: a subscription lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1`, `stage1/semilite` or `stage1/lite` subscription runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
-- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` and `stage1/semilite` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` any signal to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); `stage1/semilite` and the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
+- The lite tiers have no owners: a subscription lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1`, `stage1/semilite` or `stage1/lite` subscription runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
+- Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` and `stage1/semilite` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` any signal to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
 
 ### Selecting a row
 
@@ -411,7 +411,11 @@ sub(items, (value) => {
 // To stop: dispose(items); cancelAnimationFrame(frame);
 ```
 
-### `stage1/semilite`
+### The lite tiers
+
+The lite tiers have no owners: what an app makes lives until it is disposed. `stage1/semilite` keeps `stage1`'s computeds and effects; `stage1/lite` and `stage1/ultralite` keep only subscriptions.
+
+#### `stage1/semilite`
 
 `stage1/semilite` is `stage1`'s graph without owners, the feature set of preact's or alien-signals' signals: lazy computeds, effects that track their reads, and subscriptions, with `batch`, `untracked`, `trigger`, the scheduled variants and `transaction`. Its core (`signal`, `computed`, `get`, `set`, `effect`, `sub`, `dispose`, `batch`, `untracked`, `trigger`) is about 1.0 KB (Bun minify, brotli; Bun 1.4.5) against `stage1`'s 1.3 KB and `stage1/lite`'s 0.4 KB for its subset; the scheduled variants add about 0.1 KB each, only when imported.
 
@@ -434,17 +438,17 @@ dispose(fx);
 - **Cleanup** is what the effect's function returns, called untracked before its next run and when it is disposed. A cleanup's throw is not caught, unlike `stage1`'s: it reaches what ran the cleanup (a write, a batch's end, a scheduler's callback, or `dispose`, after which the effect stays disposed), and the run the cleanup preceded does not happen (the next change runs it). Unlike `stage1`'s, `dispose` does not hold delivery: a cleanup it runs at rest that writes two signals runs their subscribers after each write (`batch(() => dispose(fx))` holds them to the end).
 - **Effects** run as `stage1`'s do: after the write's pass, once per pass however many of their reads changed, and not again for their own writes. If the first run throws, the effect is disposed and `effect` rethrows. Every effect a pass reaches runs even when some throw; then one of their errors reaches the writer.
 - **Computeds** are `stage1`'s (see "Computed values"): a computed that throws keeps its error and rethrows it to every reader until something it read changes, and one that threw having read nothing evaluates again at each read. `dispose(c)` unlinks a computed from its sources; reading it after that is unsupported (it keeps its last value).
-- **Subscriptions** keep `stage1/lite`'s timing (see "The lite tiers"), and their source may be a computed: an error the computed throws reaches the write that changed it.
+- **Subscriptions** keep `stage1/lite`'s timing (see "`stage1/lite` and `stage1/ultralite`"), and their source may be a computed: an error the computed throws reaches the write that changed it.
 - An endless write loop (effects or subscriptions that write each other's sources with no end condition, or a subscription writing NaN to its own signal) hangs a production build, and a development build throws once one pass ran a million effects and subscription calls (so a legitimate pass that large throws too).
 - Values compare with `===` (NaN counts as changed, and a development build warns once per signal when NaN is written over NaN); sibling order is unspecified.
 
-### The lite tiers
+#### `stage1/lite` and `stage1/ultralite`
 
 `stage1/lite`'s `sub()` keeps the timing of `stage1`'s: a write made while a callback runs is delivered after that callback returns (a callback that writes its own signal is called again then), and the first call is held the same way, so at rest the writes it makes are delivered before `sub()` returns (inside a callback or batch, when that callback returns or the batch ends). No write calls a subscription back inside a callback, so a chain of subscriptions that each write the next signal runs in one loop at any length. If the first call throws, the subscription is disposed and the error rethrown; at rest, the same happens when the delivery of the first call's writes throws (inside a callback or batch, that error reaches the write or batch delivering them, and the subscription stays). Every callback a write reaches runs even when some throw; then one of their errors reaches the writer (which one is unspecified). `batch` defers delivery to the end of the outermost batch, or, inside a callback, until that callback returns.
 
 `stage1/ultralite` is a callback beside a value: it holds at most one subscription per signal (in development `sub` throws if one is already live; in production it replaces the first), and has no `batch`, queue or other module state. `sub` returns the signal as its handle, so a signal is two fields and its subscription allocates nothing; fan-out goes inside the one subscription. Every write that changes the value calls the subscription at once, before `set` returns, inside a callback too, and the subscription's error reaches the writer as thrown. So a callback that writes another signal nests that signal's subscription inside it, one that writes its own signal is called again inside itself (`stage1/lite` calls it again after it returns), and a chain of such writes recurses once per link (a stack overflow after several thousand links on V8, tens of thousands on JSC). Where a subscription reads other signals, write those first and the one it watches last. When a list's `create`, `update` or `drop` writes the list's items, the rows function runs again inside the reconcile: a development build throws. Re-entry is unsupported in production.
 
-On both lite tiers:
+On both:
 
 - On `stage1/lite`, each subscription has an independent lifetime. Dispose the handle returned by `sub` or `scheduledSub`, not the signal.
 - An endless write loop (a subscription writing NaN to its own signal included: NaN never equals the value it was last called with) hangs a `stage1/lite` production build, and a development build throws once one pass made a million calls (so a legitimate pass that large throws too). On `stage1/ultralite` it overflows the stack.
@@ -463,7 +467,7 @@ Writes notify by value: `set` compares with `===`, and a subscriber runs again o
   effect(() => {
     get(tick);
     draw(points);
-  }); // the lite tiers: sub(tick, () => draw(points))
+  }); // stage1/lite and stage1/ultralite: sub(tick, () => draw(points))
 
   points[0] = 1;
   set(tick, (tick.v + 1) & 0x3fffffff); // wraps: stays a small integer (no allocation per write)
@@ -553,7 +557,7 @@ sub(pager.$limit, (limit) => {
 - **A read is the value now**: `const { offset } = pager` is a snapshot that later writes do not change; pass `pager` or `pager.$offset` to code that should follow it. In an effect, `pager.offset++` is a tracked read and a write: its own write does not run the effect again, but every later write does, and it counts up again. `pager.offset = pager.$offset.v + 1` writes without following.
 - **Never `return set(…)` from a setter**: on JSC that tail call makes optimized writes recompile (writes 2–4× slower).
 - **`stage1/semilite`**: the same class with its imports. A computed key belongs to no owner: once read, it stays linked to its sources, so dispose it when the instance goes if those sources outlive it.
-- **`stage1/lite`**: the same class with the lite tier's `signal`, `get`, `set` and `batch`, and no computed. Nothing tracks a getter's reads there: follow a key with `sub(pager.$key, fn)`.
+- **`stage1/lite`**: the same class with its `signal`, `get`, `set` and `batch`, and no computed. Nothing tracks a getter's reads there: follow a key with `sub(pager.$key, fn)`.
 
 The cost, against a record of signals with `get` and `set` (bench's store suite, `klass` against `signals`: record `cloud-20261128-1011`, a 2-vCPU cloud VM, Bun 1.4.5, Node 26, Chrome 159): TurboFan runs accessors about as fast over the suite (geomeans: node 1.02, chrome 1.00), JSC 1.10× (2× where one read site sees four classes), and V8's Maglev tier, where much real-world code stays, 1.34× (reads 1.7–2.3×, writes about 1.4×). On hot paths, use `get` and `set` on `pager.$key`.
 
@@ -690,7 +694,7 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
 
 An app that does not import `when` ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
 
-The lite tiers track nothing, and `stage1/semilite` has no `when` (it needs an owner): use `sub` with self-disposal for one signal's condition, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported; the same code runs on `stage1/semilite`, imported from it).
+The lite tiers have no `when` (it needs an owner): use `sub` with self-disposal for one signal's condition, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported; the same code runs on each lite tier, imported from it).
 
 ### Async data (`stage1`)
 

@@ -1,4 +1,4 @@
-// Type contracts of the lite tiers' signal APIs, stage1/lite and stage1/ultralite (their runtime
+// Type contracts of stage1/lite's and stage1/ultralite's signal APIs (their runtime
 // behaviour is in lite-signal.test.ts, ultralite-signal.test.ts and lite-contract.test.ts, and
 // lite's scheduledSub in signal-scheduled.test.ts). Their
 // `Signal` and `Effect` are branded as the full tier's are, each module with its own brand, so a

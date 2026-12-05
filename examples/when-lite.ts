@@ -1,4 +1,4 @@
-// A one-shot condition on one signal for the lite tiers, which track nothing and have no owners
+// A one-shot condition on one signal for the lite tiers, which have no owners
 // (stage1's `when` takes a predicate of any reads). Calls `fn(value)` once, the first time
 // `predicate(value)` holds: at once, with no subscription made, if it holds already; else from the subscription,
 // which it disposes first. Returns the handle from `sub`, for `dispose` (undefined if `fn` ran at once).
@@ -13,8 +13,9 @@
 //   it again when written.
 // - On `stage1/lite` each subscription allocates a node that is also its handle. Disposal unlinks it;
 //   later subscriptions get fresh handles.
-// - The same code runs on `stage1/ultralite` (import from it): there `source` must have no other
-//   subscription, and disposing this one frees the signal's one slot.
+// - The same code runs on `stage1/semilite` and `stage1/ultralite` (import from the tier). On
+//   `stage1/ultralite` `source` must have no other subscription, and disposing this one frees the
+//   signal's one slot.
 
 import { dispose, type Effect, type ReadonlySignal, sub } from "stage1/lite";
 
