@@ -526,6 +526,7 @@ describe("leaseScope as a cold computed", () => {
     const trials = async (walk: boolean, overwrite: boolean): Promise<number> => {
       let survived = 0;
       // One at a time: trials in parallel would share one collection
+      // oxlint-disable-next-line no-await-in-loop
       for (let trial = 0; trial < 20; trial++) if (await survives(walk, overwrite)) survived++;
       return survived;
     };

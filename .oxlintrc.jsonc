@@ -35,6 +35,7 @@
     "eslint/symbol-description": "off", // byte savings; symbols used as unique keys, not for debugging
     "typescript/prefer-string-starts-ends-with": "off", // faster
     "typescript/strict-boolean-expressions": "off", // too pedantic
+    "unicorn/no-unreadable-array-destructuring": "off",
     "unicorn/prefer-global-this": "off", // prefer clear distinction between Bun and DOM
     "unicorn/prefer-modern-dom-apis": "off", // faster
 
@@ -101,7 +102,13 @@
       },
     },
     {
-      "files": ["test/**/*.test.ts", "test/**/*.spec.ts"],
+      "files": [
+        "bench/**/*.test.ts",
+        "examples/**/*.test.ts",
+        "test/**/*.test.ts",
+        "test/**/*.spec.ts",
+      ],
+      "plugins": ["jest", "vitest"],
       "rules": {
         "eslint/id-length": "off",
         "typescript/no-unsafe-type-assertion": "off",
