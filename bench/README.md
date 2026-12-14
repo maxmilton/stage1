@@ -59,6 +59,33 @@ tests and other CPU-intensive work off the machine while it measures. For work o
 check for idle, acquire `~/.cache/stage1-bench.lock` with `flock`, and check again. If the machine
 is busy, release the lock before waiting.
 
+## Memory limits for agent sessions
+
+Before a memory-intensive build, test run, or benchmark on a shared Linux host, start one watchdog
+from a shell inside the agent session.
+
+```sh
+bench/tool/watchdog.sh &
+```
+
+Check `~/.cache/stage1-bench/watchdog.log` for a `watchdog start` entry with the session PID. The
+script finds the nearest `claude` or `codex` ancestor. If detection fails, pass the session PID as
+the first argument.
+
+The watchdog raises workers' OOM scores where permitted and can kill them when memory limits are
+crossed. Check the log after exit status 137. For limits and overrides, see the
+[script header](tool/watchdog.sh).
+
+On hosts with a systemd user manager, use `--mem` to cap a benchmark. For other heavy commands,
+follow the idle and lock checks above, then run the command in a capped systemd user scope.
+
+```sh
+systemd-run --user --scope --quiet -p MemoryMax=3G \
+  -p MemorySwapMax=0 choom -n 1000 -- bun test
+```
+
+Exercise kill behavior against stand-in processes with the [watchdog tests](tool/watchdog.test.ts).
+
 ## Read the result
 
 Run `bun run bench report <record.json> --cases` with the JSON path printed by the runner. Check the
