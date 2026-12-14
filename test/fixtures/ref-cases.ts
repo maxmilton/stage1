@@ -15,6 +15,8 @@ export const REF_CASES = [
     { root: "HTMLParagraphElement", end: "Comment" },
   ],
   // A "<" that starts no tag is text
+  [/* html */ "<", "Text", {}],
+  [/* html */ "<3", "Text", {}],
   [/* html */ "<p>a < b<!-- @end --></p>", "HTMLParagraphElement", { end: "Comment" }],
   [/* html */ "<p>a <3 b<b @bold></b> <1</p>", "HTMLParagraphElement", { bold: "HTMLElement" }],
   // Quoted values hold no refs, with either quote inside the other
@@ -30,6 +32,22 @@ export const REF_CASES = [
     { link: "HTMLAnchorElement", end: "HTMLElement" },
   ],
   // Elements that hold text only, whatever it looks like
+  [/* html */ "<textarea>@text", "HTMLTextAreaElement", { text: "Text" }],
+  [
+    /* html */ "<div><textarea></textareaextra><input @ghost></TEXTAREA><button @real></button></div>",
+    "HTMLDivElement",
+    { real: "HTMLButtonElement" },
+  ],
+  [
+    /* html */ "<div><title>@first</TITLE ><title>@second</title></div>",
+    "HTMLDivElement",
+    { first: "Text", second: "Text" },
+  ],
+  [
+    /* html */ `<div><script>const x = "</scripted><input @ghost>";</script><i @real></i></div>`,
+    "HTMLDivElement",
+    { real: "HTMLElement" },
+  ],
   [
     /* html */ "<p><textarea @area><b @no></b></textarea><textarea>@text</textarea><title><b @no></b></title><iframe @frame><b @no></b></iframe><i @after></i></p>",
     "HTMLParagraphElement",
@@ -60,6 +78,11 @@ export const REF_CASES = [
     },
   ],
   // In and out of SVG and MathML, with a self-closed element and a space in an end tag
+  [
+    /* html */ "<div><SVG><foreignObject><a @in></a></foreignobject><a @svg></a></svg><a @out></a></div>",
+    "HTMLDivElement",
+    { in: "HTMLAnchorElement", svg: "SVGAElement", out: "HTMLAnchorElement" },
+  ],
   [
     /* html */ "<p><svg><a @closed /><foreignObject @foreign><a @html></a></foreignObject><a @svg></a></svg\n><a @after></a></p>",
     "HTMLParagraphElement",

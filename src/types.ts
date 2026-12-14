@@ -28,8 +28,6 @@ export type RefKeys<T> = { readonly [K in keyof T as K & string]: RefIndex<K & s
 export type FlatRefs<T> = Node[] & { [K in keyof T & string as RefIndex<K>]: T[K] };
 
 /** What `collect` returns for a compiled template: `RefsOf<typeof meta>`. */
-export type RefsOf<Meta extends { p: InferRefs<unknown> }> = Meta extends {
-  p: InferRefs<infer R>;
-}
+export type RefsOf<Meta extends { p: InferRefs<unknown> }> = Meta extends { p: InferRefs<infer R> }
   ? FlatRefs<R>
   : never;

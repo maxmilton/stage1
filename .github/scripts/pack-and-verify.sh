@@ -87,6 +87,7 @@ src/lite/reconcile.ts
 src/lite/signal.ts
 src/macro.ts
 src/macro/paths.ts
+src/macro/refs.ts
 src/macro/structure.ts
 src/reconcile.ts
 src/runtime.ts

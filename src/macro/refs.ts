@@ -146,6 +146,19 @@ type SplitTag<
       : [`${Tag}${Head}`, Rest]
   : never;
 
+/** Split at the first matching end tag or EOF. A prefix like </scripted> is still text. */
+type SplitText<
+  Str extends string,
+  Name extends string,
+  Before extends string = "",
+> = Str extends `${infer Content}</${infer Next}`
+  ? Next extends `${infer End}>${infer After}`
+    ? Lowercase<End> extends Name | `${Name}${Space | "/"}${string}`
+      ? [`${Before}${Content}`, After]
+      : SplitText<Next, Name, `${Before}${Content}</`>
+    : [`${Before}${Str}`, ""]
+  : [`${Before}${Str}`, ""];
+
 /** Splits on from after the first value in `Quote`s. */
 type Unquote<
   Str extends string,
@@ -162,7 +175,11 @@ type Scan<
   In extends Place = { ns: "html"; tag: never; outer: never },
 > = Str extends `${infer Content}<${infer Next}`
   ? Next extends `/${infer End}>${infer Rest}`
-    ? Scan<Rest, AddContent<Out, Content, Text>, Word<End> extends In["tag"] ? In["outer"] : In>
+    ? Scan<
+        Rest,
+        AddContent<Out, Content, Text>,
+        In["tag"] extends never ? In : Lowercase<Word<End>> extends In["tag"] ? In["outer"] : In
+      >
     : Next extends `!--${infer Inner}-->${infer Rest}`
       ? Scan<Rest, AddContent<AddContent<Out, Content, Text>, Inner, Comment>, In>
       : Next extends `${infer First}${string}`
@@ -194,32 +211,48 @@ type Open<
   Out,
   In extends Place,
 > = How extends Namespace
-  ? Scan<Rest, Out, Tag extends `${string}/` ? In : { ns: How; tag: Word<Tag>; outer: In }>
+  ? Scan<
+      Rest,
+      Out,
+      Tag extends `${string}/` ? In : { ns: How; tag: Lowercase<Word<Tag>>; outer: In }
+    >
   : [In["ns"], Tag] extends ["svg", `${string}/`]
     ? Scan<Rest, Out, In>
-    : Rest extends `${infer Content}</${Word<Tag>}${string}>${infer After}`
+    : SplitText<Rest, Lowercase<Word<Tag>>> extends [
+          infer Content extends string,
+          infer After extends string,
+        ]
       ? Scan<After, How extends "text" ? AddContent<Out, Content, Text> : Out, In>
-      : Out;
+      : never;
 
 /** The refs of `Template`, each with its node's type. `R` if it marks none, or is a `string`. */
 export type TemplateRefs<Template extends string, R = object> = keyof Scan<Template> extends never
   ? R
   : { [Key in Exclude<keyof Scan<Template>, Message>]: Scan<Template>[Key] };
 
-/** The type of `Template`'s root node. `unknown` if it is not known. */
-export type TemplateRoot<Template extends string> = Template extends `<${infer Next}`
+/** The type of `Template`'s root node, or `Fallback` if it is unknown. */
+export type TemplateRoot<
+  Template extends string,
+  Fallback = unknown,
+> = Template extends `<${infer Next}`
   ? Next extends `!--${infer Inner}-->${infer Rest}`
     ? Trim<Inner> extends `@${string}`
       ? Comment
-      : TemplateRoot<Rest> // compile() removes a comment that is no ref
-    : NodeOf<Word<Next>, "html">
+      : TemplateRoot<Rest, Fallback> // compile() removes a comment that is no ref
+    : Next extends `${infer First}${string}`
+      ? string extends First
+        ? Element
+        : Lowercase<First> extends Letter
+          ? NodeOf<Word<Next>, "html">
+          : Text
+      : Text
   : Template extends `${Space}${infer Rest}`
-    ? TemplateRoot<Rest>
+    ? TemplateRoot<Rest, Fallback>
     : Template extends `${infer First}${string}`
       ? string extends First
-        ? unknown
+        ? Fallback
         : Text
-      : unknown;
+      : Fallback;
 
 /** `Template`, or what is wrong with its refs: as the type of a parameter, an error in the editor. */
 export type Checked<Template extends string> =

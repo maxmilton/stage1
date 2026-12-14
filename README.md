@@ -295,6 +295,7 @@ effect(() => {
 - The types come from the template. Each ref has its node's, here `Text` and `HTMLButtonElement`, and `h(meta.html)` the root's. A duplicate or invalid ref key is an error in your editor.
 - Give the refs' types yourself, `compile<{ count: Text }>(…)`, for a ref inside an interpolation typed `string`, and in a template over about 500 elements. The root's then goes to `h`: `h<HTMLParagraphElement>(meta.html)`. An interpolation must be whole: a value, text, or elements with their end tags.
 - Bun must know a macro's argument as it builds, so in the template an interpolation can only be a `const` from the same file, with syntax minification on. For any other, call `compile` in a macro of your own: `export const row = (name: string) => compile(…)`.
+- If a generic wrapper forwards a template to `compile`, use its checked parameter type to preserve ref validation and inference, e.g. `function row<S extends string>(template: Parameters<typeof compile<object, S>>[0]) { return compile(template) }`.
 - `RefsOf<typeof meta>` is the type `collect` returns, for an element that keeps its refs: `type Row = HTMLLIElement & { refs: RefsOf<typeof meta> }`.
 
 ### Events
@@ -1078,6 +1079,7 @@ The types of its refs and root come from the template too, for a literal given t
 
 - `html` can't give them, as TypeScript does not tell a tag's type what its template says. Use `h`, or name them: `collect<{ count: Text }>(root, view)`.
 - Give `h` the root's type, `h<HTMLDivElement>(…)`, to turn this off: in a template over about 500 elements, or for a key the types reject.
+- In a generic wrapper with `S extends string`, use `Parameters<typeof h<Element, S>>[0]` for the template parameter to keep inference and validation.
 - They don't know three differences from `compile`: a comment ref takes no spaces, `<!--@key-->`; a comment before the root is itself the root; and refs inside a `<template>` are not collected.
 
 ## Bugs

@@ -17,9 +17,9 @@ interface View extends ChildNode {
 }
 
 /** What a literal template says of its root and refs. */
-type Inferred<Html extends string> = string extends Html
-  ? unknown
-  : TemplateRoot<Html> & InferRefs<TemplateRefs<Html>>;
+type Inferred<Html extends string, T> = string extends Html
+  ? T
+  : TemplateRoot<Html, T> & InferRefs<TemplateRefs<Html>>;
 
 const compilerTemplate = /* @__PURE__ */ create("template");
 const treeWalker = /* @__PURE__ */ document.createTreeWalker(compilerTemplate);
@@ -54,7 +54,7 @@ const extract = /*@__NOINLINE__*/ (node: Node): string | undefined => {
  */
 export const h = <T extends Node = Element, Html extends string = string>(
   template: Checked<Html>,
-): View & T & Inferred<Html> => {
+): View & Inferred<Html, T> => {
   // nosemgrep: insecure-document-method
   compilerTemplate.innerHTML = template
     // Reduce any whitespace to a single space
@@ -63,7 +63,7 @@ export const h = <T extends Node = Element, Html extends string = string>(
     .replace(/> /g, ">")
     .replace(/ </g, "<");
 
-  const node = compilerTemplate.content.firstChild as View & T & Inferred<Html>;
+  const node = compilerTemplate.content.firstChild as View & Inferred<Html, T>;
   // oxlint-disable-next-line no-multi-assign
   const metadata: RefMeta[] = (node[REFS] = []);
   // oxlint-disable-next-line no-multi-assign

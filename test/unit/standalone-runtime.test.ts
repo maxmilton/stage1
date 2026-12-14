@@ -55,6 +55,17 @@ describe("h", () => {
     expectTypeOf(h).returns.toEqualTypeOf<View & Node>();
     expectTypeOf((template: string) => h(template)).returns.toEqualTypeOf<View & Element>();
     expectTypeOf(h<HTMLDivElement>).returns.toEqualTypeOf<View & HTMLDivElement>();
+    expectTypeOf(() => h("@key")).returns.toEqualTypeOf<View & Text & InferRefs<{ key: Text }>>();
+    expectTypeOf(() => h("<!--@key-->")).returns.toEqualTypeOf<
+      View & Comment & InferRefs<{ key: Comment }>
+    >();
+    expectTypeOf((prefix: string) => h(`${prefix}<input @field>`)).returns.toEqualTypeOf<
+      View & Element & InferRefs<{ field: HTMLInputElement }>
+    >();
+    expectTypeOf(
+      // @ts-expect-error - a contextual return type cannot override the literal's root
+      (): HTMLInputElement => h("<div></div>"),
+    ).toBeFunction();
 
     // A literal's own types; types.test.ts has the cases of how they are read
     const view = h(/* html */ "<li @row>@text<a @link></a></li>");

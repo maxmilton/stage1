@@ -143,7 +143,12 @@ describe("TemplateRefs", () => {
     type Misread<Case> = Case extends readonly [infer Template extends string, string, infer Names]
       ? Equal<
           [TemplateRefs<Template>, Checked<Template>],
-          [{ -readonly [Key in keyof Names]: NodeNamed<Names[Key]> }, Template]
+          [
+            keyof Names extends never
+              ? object
+              : { -readonly [Key in keyof Names]: NodeNamed<Names[Key]> },
+            Template,
+          ]
         > extends true
         ? never
         : Template
@@ -163,6 +168,7 @@ describe("TemplateRoot", () => {
       : never;
     expectTypeOf<Misread<(typeof REF_CASES)[number]>>().toBeNever();
     expectTypeOf<TemplateRoot<"text">>().toEqualTypeOf<Text>();
+    expectTypeOf<TemplateRoot<`<${string} @root></${string}>`>>().toEqualTypeOf<Element>();
     expectTypeOf<TemplateRoot<`<p>${string}</p>`>>().toEqualTypeOf<HTMLParagraphElement>();
     // Not known: no literal, or one that starts with an interpolation
     expectTypeOf<TemplateRoot<string>>().toEqualTypeOf<unknown>();
