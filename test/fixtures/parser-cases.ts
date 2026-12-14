@@ -67,6 +67,10 @@ export const ACCEPTED_TEMPLATES = [
   /* html */ "<svg><g><circle/></g><foreignObject><div><p></p></div></foreignObject><desc><b>d</b></desc></svg>",
   /* html */ "<math><mi><span></span></mi><mtext><b>x</b></mtext></math>",
   /* html */ "<math><annotation-xml><svg><circle/></svg></annotation-xml></math>",
+  // An end tag closes what is open in its element, other than HTML in a foreign one
+  /* html */ "<p><span><svg><g></span>@a</p>",
+  /* html */ "<p><svg><g><circle></g></svg>@a</p>",
+  /* html */ "<p><math><mtext><span><i-x></span></mtext></math>@a</p>",
   /* html */ "<p><select><option>a</option><hr></select></p>",
   /* html */ "<select @a><option @b>x</option><optgroup><option>y</option></optgroup><hr></select>",
   /* html */ "<div><select><button><selectedcontent></selectedcontent></button><option>x</option></select><span @a></span></div>",

@@ -2,14 +2,13 @@ import { encodePaths } from "./macro/paths.ts";
 import type { Checked, TemplateRefs, TemplateRoot } from "./macro/refs.ts";
 import {
   canOmitEndTag,
-  CLOSES_SPECIAL,
   type EndTag,
   FORMATTING,
   type Frame,
   HTML_NS,
+  ignoresEnd,
   misplaced,
   SELECT_CONTENT,
-  SPECIAL,
   TABLE_CONTENT,
 } from "./macro/structure.ts";
 import type { InferRefs, InferRoot, RefKeys, Refs } from "./types.ts";
@@ -295,10 +294,8 @@ export function compile<R extends Refs<R> = object, Template extends string = st
           if (frame.pending) {
             frame.pending.omit = canOmitEndTag(frame.pending, null, frame.key);
           }
-          // The parser ignores an end tag which would implicitly close a
-          // special element (other than one which closes them all)
           const name = end.name.toLowerCase();
-          if (name !== tag && SPECIAL.has(frame.key) && !CLOSES_SPECIAL.has(name)) {
+          if (name !== tag && ignoresEnd(name, frame, stack)) {
             fail(`</${name}> does not close the open <${tag}>`);
           }
           // oxlint-disable-next-line typescript/no-non-null-assertion

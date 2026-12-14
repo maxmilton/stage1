@@ -917,6 +917,22 @@ describe("compile", () => {
       [/* html */ "<math><mrow><span></span></mrow></math>", "<span> breaks out of <mrow>"],
       [/* html */ "<svg><math><mi></mi></math></svg>", "<math> cannot be inside <svg>"],
       [/* html */ "<p><foreignobject><div></div></foreignobject></p>", "<div> closes the open <p>"],
+      // The parser ignores the end tag of a foreign element with an HTML one open in it
+      [
+        /* html */ "<p><math><mtext><span/></mtext></math>@a</p>",
+        "</mtext> does not close the open <span>",
+      ],
+      [
+        /* html */ "<p><svg><title><span></title></svg>@a</p>",
+        "</title> does not close the open <span>",
+      ],
+      [
+        /* html */ "<p><svg><section><title><p></section></svg>@a</p>",
+        "</section> does not close the open <p>",
+      ],
+      // HTMLRewriter reads these as HTML in MathML text, where the parser does not
+      [/* html */ "<math><mi><mglyph/>@a</mi></math>", "Unsupported <mglyph> element"],
+      [/* html */ "<math><mi><malignmark/>@a</mi></math>", "Unsupported <malignmark> element"],
       // Ignored or unsupported elements
       [/* html */ "<div><body></body></div>", "The parser ignores <body>"],
       [/* html */ "<div><noscript><b></b></noscript></div>", "Unsupported <noscript> element"],

@@ -23,7 +23,7 @@ const SCOPE = set(
 );
 
 /** Special elements, which stop the search for an open <li>, <dd> or <dt>. */
-export const SPECIAL = set(
+const SPECIAL = set(
   "address applet article aside blockquote body button caption center colgroup dd details dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup html iframe li listing main marquee menu nav noembed noframes noscript object ol p plaintext pre script search section select style summary table tbody td template textarea tfoot th thead title tr ul xmp ^mi ^mo ^mn ^ms ^mtext ^annotation-xml ^foreignobject ^desc ^title",
 );
 
@@ -50,6 +50,12 @@ export const TABLE_CONTENT: Readonly<Partial<Record<string, ReadonlySet<string>>
 
 /** Table parts, which the parser ignores or uses to close a cell outside their section. */
 const TABLE_PARTS = set("caption col colgroup tbody td tfoot th thead tr");
+
+/**
+ * <noscript> parses differently with scripting on and off; <plaintext> never ends; HTMLRewriter
+ * reads <mglyph> and <malignmark> as HTML in MathML text, where the parser does not.
+ */
+const UNSUPPORTED = set("noscript plaintext mglyph malignmark");
 
 /** Elements a legacy (pre customizable select) parser keeps inside <select>. */
 export const SELECT_CONTENT = set("option optgroup hr script style");
@@ -89,7 +95,7 @@ const OMIT_LAST = set("li dd p rt rp tbody tfoot tr td th");
  * End tags which close any special element left open inside, e.g. <p>; the
  * parser ignores any other end tag with one open, e.g. </span> in <span><p>.
  */
-export const CLOSES_SPECIAL = set(
+const CLOSES_SPECIAL = set(
   "address article aside blockquote button center details dialog dir div dl fieldset figcaption figure footer header hgroup listing main menu nav ol pre search section summary ul form p li dd dt h1 h2 h3 h4 h5 h6 applet marquee object table tbody thead tfoot tr td th caption select",
 );
 
@@ -145,6 +151,14 @@ export interface Frame {
   /** End tag of the last child, until what follows it is known. */
   pending?: EndTag | undefined;
 }
+
+/**
+ * Whether the parser ignores an end tag, with `frame` open inside its element: with a special one
+ * (unless it closes them all), and an HTML one in a foreign element, e.g. <mtext><span></mtext>.
+ */
+export const ignoresEnd = (name: string, frame: Frame, stack: readonly Frame[]): boolean =>
+  (SPECIAL.has(frame.key) && !CLOSES_SPECIAL.has(name))
+  || (frame.key === frame.tag && stack.findLast((open) => open.tag === name)?.key !== name);
 
 type Stop = ReadonlySet<string> | ((key: string) => boolean);
 
@@ -229,8 +243,7 @@ const misplacedForeign = (tag: string, ns: string, parent: Frame): string | unde
 export const misplaced = (tag: string, ns: string, stack: readonly Frame[]): string | undefined => {
   const parent = stack.at(-1) ?? stack[0];
   if (IGNORED.has(tag)) return `The parser ignores <${tag}>`;
-  // <noscript> parses differently with scripting on and off; <plaintext> never ends
-  if (tag === "noscript" || tag === "plaintext") return `Unsupported <${tag}> element`;
+  if (UNSUPPORTED.has(tag)) return `Unsupported <${tag}> element`;
   if (parent.ns !== HTML_NS) return misplacedForeign(tag, ns, parent);
   const content = TABLE_CONTENT[parent.tag];
   if (content ? !content.has(tag) : TABLE_PARTS.has(tag) && stack.length > 1) {
