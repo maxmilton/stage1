@@ -84,6 +84,7 @@ const ROOT_EXPORTS = [
   "signal",
   "sub",
   "task",
+  "transact",
   "transaction",
   "trigger",
   "untracked",
