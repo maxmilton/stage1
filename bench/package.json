@@ -8,7 +8,7 @@
     "lint:ts": "tsc --noEmit"
   },
   "devDependencies": {
-    "@swc/core": "1.16.22",
+    "@swc/core": "1.16.30",
     "terser": "5.51.4"
   }
 }
