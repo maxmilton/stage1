@@ -37,13 +37,14 @@ type Letter = Chars<"abcdefghijklmnopqrstuvwxyz">;
 type KeyChar = Letter | Chars<"0123456789_-">;
 
 /** Whether `Str` is a ref key: a letter, then key characters. Not if an interpolation is in it. */
-type IsKey<Str extends string, Next = Letter> = Str extends `${infer Char}${infer Rest}`
-  ? Char extends Next
-    ? IsKey<Rest, KeyChar | "">
-    : false
-  : Str extends Next
+type IsKey<
+  Str extends string,
+  Next extends string = Letter,
+> = Str extends `${infer _Char extends Next}${infer Rest}`
+  ? Rest extends ""
     ? true
-    : false;
+    : IsKey<Rest, KeyChar>
+  : false;
 
 type Namespace = "html" | "svg" | "math";
 
@@ -134,11 +135,8 @@ type AddElement<Out, Tag extends string, Kind> = Tag extends `${infer Before}@${
     : AddElement<Out, Key, Kind>
   : Out;
 
-/** Parts `Str`, after a "<", at the tag's end: `[tag, rest]`, the tag without its quoted values. */
-type SplitTag<
-  Str extends string,
-  Tag extends string = "",
-> = Str extends `${infer Head}>${infer Rest}`
+/** Append to `Tag` up to the closing ">", skipping quoted values, and return `[tag, rest]`. */
+type SplitTag<Str extends string, Tag extends string> = Str extends `${infer Head}>${infer Rest}`
   ? Head extends `${infer Before}"${string}`
     ? Unquote<Str, Before extends `${string}'${string}` ? "'" : '"', Tag>
     : Head extends `${string}'${string}`
@@ -173,34 +171,32 @@ type Scan<
   Str extends string,
   Out = unknown,
   In extends Place = { ns: "html"; tag: never; outer: never },
-> = Str extends `${infer Content}<${infer Next}`
-  ? Next extends `/${infer End}>${infer Rest}`
-    ? Scan<
-        Rest,
-        AddContent<Out, Content, Text>,
-        In["tag"] extends never ? In : Lowercase<Word<End>> extends In["tag"] ? In["outer"] : In
-      >
-    : Next extends `!--${infer Inner}-->${infer Rest}`
-      ? Scan<Rest, AddContent<AddContent<Out, Content, Text>, Inner, Comment>, In>
-      : Next extends `${infer First}${string}`
-        ? Lowercase<First> extends Uppercase<First>
-          ? Scan<`${Content}‹${Next}`, Out, In> // Not a letter, so no tag: text, with a stand-in for its "<"
-          : SplitTag<Next> extends [infer Tag extends string, infer Rest extends string]
-            ? Lowercase<Word<Tag>> extends keyof Special[In["ns"]]
-              ? Open<
-                  Special[In["ns"]][Lowercase<Word<Tag>>],
-                  Tag,
-                  Rest,
-                  AddElement<AddContent<Out, Content, Text>, Tag, NodeOf<Word<Tag>, In["ns"]>>,
-                  In
-                >
-              : Scan<
-                  Rest,
-                  AddElement<AddContent<Out, Content, Text>, Tag, NodeOf<Word<Tag>, In["ns"]>>,
-                  In
-                >
-            : Out
-        : Out
+> = Str extends `${infer Content}<${infer First}${infer Next}`
+  ? Lowercase<First> extends Uppercase<First>
+    ? `${First}${Next}` extends `/${infer End}>${infer Rest}`
+      ? Scan<
+          Rest,
+          AddContent<Out, Content, Text>,
+          In["tag"] extends never ? In : Lowercase<Word<End>> extends In["tag"] ? In["outer"] : In
+        >
+      : `${First}${Next}` extends `!--${infer Inner}-->${infer Rest}`
+        ? Scan<Rest, AddContent<AddContent<Out, Content, Text>, Inner, Comment>, In>
+        : Scan<`${Content}‹${First}${Next}`, Out, In> // Keep the "<" as text without scanning it again
+    : SplitTag<Next, First> extends [infer Tag extends string, infer Rest extends string]
+      ? Lowercase<Word<Tag>> extends keyof Special[In["ns"]]
+        ? Open<
+            Special[In["ns"]][Lowercase<Word<Tag>>],
+            Tag,
+            Rest,
+            AddElement<AddContent<Out, Content, Text>, Tag, NodeOf<Word<Tag>, In["ns"]>>,
+            In
+          >
+        : Scan<
+            Rest,
+            AddElement<AddContent<Out, Content, Text>, Tag, NodeOf<Word<Tag>, In["ns"]>>,
+            In
+          >
+      : Out
   : AddContent<Out, Str, Text>;
 
 /** Scans on from after the start tag of a special element. */

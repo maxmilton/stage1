@@ -130,6 +130,10 @@ describe("TemplateRefs", () => {
       a: HTMLParagraphElement;
       b: Text;
     }>();
+    // Regression: a trailing "<" is part of the text ref key.
+    expectTypeOf<Checked<"@x<">>().toEqualTypeOf<'Invalid ref key "x<"'>();
+    expectTypeOf<Checked<"<p @root>@x<">>().toEqualTypeOf<'Invalid ref key "x<"'>();
+    expectTypeOf<TemplateRefs<"<p @root>@x<">>().toEqualTypeOf<{ root: HTMLParagraphElement }>();
     // Around what is not known of an interpolation, the rest is; a key with one in it is left out
     expectTypeOf<
       TemplateRefs<`<li class="${string}"><a @a>${string}</a>@b<i @${string}></i><i @c${number}></i></li>`>
