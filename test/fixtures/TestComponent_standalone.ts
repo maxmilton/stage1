@@ -7,11 +7,7 @@ interface TestProps {
   text: string;
 }
 
-interface Refs {
-  text: Text;
-}
-
-const view = h<HTMLDivElement>(/* html */ `
+const view = h(/* html */ `
   <div id=test>
     @text
   </div>
@@ -19,7 +15,7 @@ const view = h<HTMLDivElement>(/* html */ `
 
 export function Test(props: TestProps): TestComponent {
   const root = clone(view);
-  const refs = collect<Refs>(root, view);
+  const refs = collect(root, view);
 
   refs.text.nodeValue = props.text;
 

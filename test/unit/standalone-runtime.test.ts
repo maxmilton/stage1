@@ -4,7 +4,8 @@
 import { afterEach, describe, expect, expectTypeOf, test } from "bun:test";
 import { cleanup, render } from "@maxmilton/test-utils/dom";
 import { collect, h, html, scan } from "../../src/standalone/runtime.ts";
-import type { Refs } from "../../src/types.ts";
+import type { InferRefs, Refs } from "../../src/types.ts";
+import { clone } from "../../src/utils.ts";
 import { Test } from "../fixtures/TestComponent_standalone.ts";
 
 // One test per ref so a miss names its ref; nodeName, unlike instanceof HTMLElement, tells elements apart.
@@ -41,7 +42,9 @@ describe("h", () => {
   test("types", () => {
     expect.assertions(0);
     // `View` is not exported; name it through `collect()`, the consumer `h()` must satisfy.
-    type View = Parameters<typeof collect>[1];
+    type View = Parameters<typeof collect<object>>[1] extends InferRefs<object> & (infer V)
+      ? V
+      : never;
     expectTypeOf(h).not.toBeAny();
     expectTypeOf(h).toBeFunction();
     expectTypeOf(h).parameters.toEqualTypeOf<[html: string]>();
@@ -50,9 +53,22 @@ describe("h", () => {
     expectTypeOf(h).returns.not.toBeNever();
     expectTypeOf(h).returns.toExtend<ChildNode>();
     expectTypeOf(h).returns.toEqualTypeOf<View & Node>();
-    // The `= Element` default applies only at a call site.
-    expectTypeOf(h(/* html */ "<div></div>")).toEqualTypeOf<View & Element>();
+    expectTypeOf((template: string) => h(template)).returns.toEqualTypeOf<View & Element>();
     expectTypeOf(h<HTMLDivElement>).returns.toEqualTypeOf<View & HTMLDivElement>();
+
+    // A literal's own types; types.test.ts has the cases of how they are read
+    const view = h(/* html */ "<li @row>@text<a @link></a></li>");
+    interface RowRefs {
+      row: HTMLLIElement;
+      text: Text;
+      link: HTMLAnchorElement;
+    }
+    expectTypeOf(view).toExtend<View & HTMLLIElement & InferRefs<RowRefs>>();
+    expectTypeOf(clone(view)).toEqualTypeOf(view);
+    // @ts-expect-error - an invalid ref key
+    h(/* html */ "<p>@Foo</p>");
+    // A given root type turns all of this off
+    h<HTMLParagraphElement>(/* html */ "<p>@Foo</p>");
   });
 
   test("is a function", () => {
@@ -259,6 +275,16 @@ describe("collect", () => {
     }>();
     // The `= Refs` default applies only at a call site.
     expectTypeOf((view: View) => collect(document, view)).returns.toEqualTypeOf<Refs>();
+    const given = h<HTMLParagraphElement>(/* html */ "<p @a></p>");
+    expectTypeOf(collect(given, given)).toEqualTypeOf<Refs>();
+
+    const view = h(/* html */ "<li @row>@text</li>");
+    expectTypeOf(collect(clone(view), view)).toEqualTypeOf<{ row: HTMLLIElement; text: Text }>();
+    expectTypeOf(collect<{ row: Element }>(view, view)).toEqualTypeOf<{ row: Element }>();
+    // @ts-expect-error - not the type of the ref in the template
+    collect<{ row: HTMLDivElement }>(view, view);
+    // @ts-expect-error - no such ref in the template
+    collect<{ link: Element }>(view, view);
 
     // Interfaces have no implicit index signature, so `R extends Refs` alone would reject them.
     interface FooRefs {
@@ -364,7 +390,7 @@ describe("collect", () => {
   // Accepted tradeoff: live mode doesn't validate, and its reverse attribute scan saves bytes.
   test("uses the last ref marker when an element has several", () => {
     expect.assertions(2);
-    const view = h(/* html */ "<div @a @b></div>");
+    const view = h<HTMLDivElement>(/* html */ "<div @a @b></div>");
     const refs = collect<{ b: HTMLDivElement }>(view, view);
     expect(refs.b).toBeInstanceOf(window.HTMLDivElement);
     expect(Object.keys(refs)).toEqual(["b"]);
@@ -373,7 +399,7 @@ describe("collect", () => {
   // Accepted tradeoff: live mode doesn't validate, so the unused markers ship to the page.
   test("leaves the other ref markers in the DOM", () => {
     expect.assertions(1);
-    const view = h(/* html */ "<div @a @b></div>");
+    const view = h<HTMLDivElement>(/* html */ "<div @a @b></div>");
     collect(view, view);
     expect(view.getAttributeNames()).toHaveLength(1);
   });
@@ -442,11 +468,10 @@ describe("collect", () => {
   // Characterization: the parser doesn't lowercase text, so the key keeps a case `Refs<R>` can't type.
   test("keeps the case of a text ref key", () => {
     expect.assertions(1);
-    const view = h(/* html */ "<div>@Foo</div>");
+    const view = h<HTMLDivElement>(/* html */ "<div>@Foo</div>");
     expect(Object.keys(collect(view, view))).toEqual(["Foo"]);
   });
 
-  // TODO: Add documentation about this; it differs from precompiled macro behaviour.
   // Characterization: live mode only reads a comment ref whose text starts with "@"; compile() accepts both.
   test("does not collect a comment ref with surrounding whitespace", () => {
     expect.assertions(1);

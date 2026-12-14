@@ -105,7 +105,7 @@ test.describe("collect", () => {
     await page.addScriptTag({ path: jsPath });
     const result = await page.evaluate(() => {
       const { h, collect } = window.stage1;
-      const view = h(/* html */ "<div>&#64;label</div>");
+      const view = h<HTMLDivElement>(/* html */ "<div>&#64;label</div>");
       return collect<{ label: Text }>(view, view).label === view.firstChild;
     });
     expect(result).toBe(true);

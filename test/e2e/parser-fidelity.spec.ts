@@ -12,6 +12,7 @@ import {
 } from "../../src/macro.ts";
 import { generateTemplate } from "../fixtures/generate-template.ts";
 import { ACCEPTED_TEMPLATES, END_TAG_CASES } from "../fixtures/parser-cases.ts";
+import { REF_CASES } from "../fixtures/ref-cases.ts";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const runtimeCode = execFileSync(
@@ -192,4 +193,25 @@ test.describe("hand-picked templates", () => {
     const failed = await failures(page, cases, "distances");
     expect(failed).toEqual([]);
   });
+});
+
+// The same table checks the types compile() infers, so they and the nodes cannot part
+test("gives each root and ref the DOM interface its type names", async ({ page }) => {
+  const found = await page.evaluate(
+    async ({ cases, src }) => {
+      const url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+      // oxlint-disable-next-line typescript/consistent-type-imports
+      const runtime = (await import(url)) as typeof import("../../src/runtime.ts");
+      return cases.map(({ html, k, p }) => {
+        const view = runtime.h(html);
+        const refs = runtime.collect(view, p);
+        return [
+          view.constructor.name,
+          Object.fromEntries(k.map((key, index) => [key, refs[index].constructor.name])),
+        ];
+      });
+    },
+    { cases: compileAll(REF_CASES.map(([template]) => template)), src: runtimeCode },
+  );
+  expect(found).toEqual(REF_CASES.map(([, rootName, refs]) => [rootName, refs]));
 });

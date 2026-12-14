@@ -1,4 +1,5 @@
-import type { Refs } from "../types.ts";
+import type { Checked, TemplateRefs, TemplateRoot } from "../macro/refs.ts";
+import type { InferRefs, Refs } from "../types.ts";
 import { create } from "../utils.ts";
 
 // oxlint-disable node/no-process-env
@@ -14,6 +15,11 @@ interface View extends ChildNode {
   /** @internal */
   [REFS]: readonly RefMeta[];
 }
+
+/** What a literal template says of its root and refs. */
+type Inferred<Html extends string> = string extends Html
+  ? unknown
+  : TemplateRoot<Html> & InferRefs<TemplateRefs<Html>>;
 
 const compilerTemplate = /* @__PURE__ */ create("template");
 const treeWalker = /* @__PURE__ */ document.createTreeWalker(compilerTemplate);
@@ -41,9 +47,14 @@ const extract = /*@__NOINLINE__*/ (node: Node): string | undefined => {
 /**
  * Creates a DOM node from a template and collects ref node metadata.
  *
+ * The types of the refs and the root come from a literal template. Give the root's,
+ * `h<HTMLDivElement>(…)`, to turn that off.
+ *
  * @param template - HTML template string.
  */
-export const h = <T extends Node = Element>(template: string): View & T => {
+export const h = <T extends Node = Element, Html extends string = string>(
+  template: Checked<Html>,
+): View & T & Inferred<Html> => {
   // nosemgrep: insecure-document-method
   compilerTemplate.innerHTML = template
     // Reduce any whitespace to a single space
@@ -52,7 +63,7 @@ export const h = <T extends Node = Element>(template: string): View & T => {
     .replace(/> /g, ">")
     .replace(/ </g, "<");
 
-  const node = compilerTemplate.content.firstChild as View & T;
+  const node = compilerTemplate.content.firstChild as View & T & Inferred<Html>;
   // oxlint-disable-next-line no-multi-assign
   const metadata: RefMeta[] = (node[REFS] = []);
   // oxlint-disable-next-line no-multi-assign
@@ -84,7 +95,10 @@ export const html = <T extends Node = Element>(
  * @param view - Compiled template view.
  * @returns An object mapping ref keys to their nodes.
  */
-export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(root: Node, view: View): R => {
+export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(
+  root: Node,
+  view: View & InferRefs<R>,
+): R => {
   const refs: Refs = {};
   const metadata = view[REFS];
   const len = metadata.length;

@@ -1,4 +1,4 @@
-import type { FlatRefs, InferRefs, Refs } from "./types.ts";
+import type { FlatRefs, InferRefs, InferRoot, Refs } from "./types.ts";
 import { create } from "./utils.ts";
 
 const template = /* @__PURE__ */ create("template");
@@ -8,7 +8,7 @@ const template = /* @__PURE__ */ create("template");
  *
  * @param html - HTML string.
  */
-export const h = <T extends Node = Element>(html: string): ChildNode & T => {
+export const h = <T extends Node = Element>(html: string & InferRoot<T>): ChildNode & T => {
   // nosemgrep: insecure-document-method
   template.innerHTML = html;
   return template.content.firstChild as ChildNode & T;

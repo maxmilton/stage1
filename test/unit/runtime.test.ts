@@ -6,7 +6,7 @@ import { cleanup, render } from "@maxmilton/test-utils/dom";
 import { compile } from "../../src/macro.ts" with { type: "macro" };
 import type { CompileResult } from "../../src/macro.ts";
 import { collect, h } from "../../src/runtime.ts";
-import type { FlatRefs, InferRefs, Refs } from "../../src/types.ts";
+import type { FlatRefs, InferRefs, InferRoot, Refs } from "../../src/types.ts";
 import { Test } from "../fixtures/TestComponent.ts";
 
 describe("h", () => {
@@ -14,7 +14,7 @@ describe("h", () => {
     expect.assertions(0);
     expectTypeOf(h).not.toBeAny();
     expectTypeOf(h).toBeFunction();
-    expectTypeOf(h).parameters.toEqualTypeOf<[html: string]>();
+    expectTypeOf(h).parameters.toEqualTypeOf<[html: string & InferRoot<Node>]>();
     // Erased: `T` -> its `Node` constraint, not the `= Element` default.
     expectTypeOf(h).returns.not.toBeAny();
     expectTypeOf(h).returns.not.toBeNever();
@@ -22,6 +22,18 @@ describe("h", () => {
     // The `= Element` default applies only at a call site.
     expectTypeOf(h(/* html */ "<div></div>")).toEqualTypeOf<ChildNode & Element>();
     expectTypeOf(h<HTMLDivElement>).returns.toEqualTypeOf<ChildNode & HTMLDivElement>();
+    // `T` comes from compile()'s `meta.html`; an explicit `T` must be a supertype of it.
+    expectTypeOf((meta: CompileResult<object, HTMLDivElement>) => {
+      expectTypeOf(h(meta.html)).toEqualTypeOf<ChildNode & HTMLDivElement>();
+      expectTypeOf(h<HTMLElement>(meta.html)).toEqualTypeOf<ChildNode & HTMLElement>();
+      // @ts-expect-error - the template's root is another element
+      h<HTMLInputElement>(meta.html);
+    }).toBeFunction();
+    // Where compile() knows no root, any `T` goes.
+    expectTypeOf((meta: CompileResult<object>) => {
+      expectTypeOf(h(meta.html)).toEqualTypeOf<ChildNode & Element>();
+      expectTypeOf(h<HTMLDivElement>(meta.html)).toEqualTypeOf<ChildNode & HTMLDivElement>();
+    }).toBeFunction();
   });
 
   test("is a function", () => {
@@ -295,6 +307,15 @@ describe("collect", () => {
       expectTypeOf(refs[meta.ref.a]).toEqualTypeOf<Text>();
       expectTypeOf(refs[meta.ref.b]).toEqualTypeOf<Comment>();
       expectTypeOf(refs[meta.ref.c]).toEqualTypeOf<HTMLDivElement>();
+    }).toBeFunction();
+
+    // compile() reads the types from its template, and collect() from the metadata.
+    expectTypeOf(() => {
+      const meta = compile("<p @foo>@bar</p>");
+      const refs = collect(document, meta.p);
+      expectTypeOf(refs[meta.ref.foo]).toEqualTypeOf<HTMLParagraphElement>();
+      expectTypeOf(refs[meta.ref.bar]).toEqualTypeOf<Text>();
+      expectTypeOf(meta.ref).toEqualTypeOf<{ readonly foo: "@foo"; readonly bar: "@bar" }>();
     }).toBeFunction();
 
     // Regression: the former positional (UnionToTuple) types failed with TS2589 at 50 refs.

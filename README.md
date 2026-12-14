@@ -274,6 +274,29 @@ scope(() => {
 - `ownerOf(handle)` returns the owner of a handle from `effect`, `sub`, `scope`, `computed`, `scheduledEffect` or `scheduledSub`, or `undefined` for a root or a disposed node: the same walk, for your own lookups or tooling.
 - Context needs `WeakMap` (Chrome 36, Edge 12, Firefox 6, Safari 8).
 
+### Refs
+
+In a `compile` template, `@name` in a tag is a ref to the element, and `@name` in place of text is a ref to a `Text` node:
+
+```ts
+import { collect, effect, get, h, signal } from "stage1";
+import { compile } from "stage1/macro" with { type: "macro" };
+
+const count = signal(0);
+const meta = compile("<p><output>@count</output><button @up>+1</button></p>");
+const root = h(meta.html);
+const refs = collect(root, meta.p);
+
+effect(() => {
+  refs[meta.ref.count].nodeValue = String(get(count));
+});
+```
+
+- The types come from the template. Each ref has its node's, here `Text` and `HTMLButtonElement`, and `h(meta.html)` the root's. A duplicate or invalid ref key is an error in your editor.
+- Give the refs' types yourself, `compile<{ count: Text }>(…)`, for a ref inside an interpolation typed `string`, and in a template over about 500 elements. The root's then goes to `h`: `h<HTMLParagraphElement>(meta.html)`. An interpolation must be whole: a value, text, or elements with their end tags.
+- Bun must know a macro's argument as it builds, so in the template an interpolation can only be a `const` from the same file, with syntax minification on. For any other, call `compile` in a macro of your own: `export const row = (name: string) => compile(…)`.
+- `RefsOf<typeof meta>` is the type `collect` returns, for an element that keeps its refs: `type Row = HTMLLIElement & { refs: RefsOf<typeof meta> }`.
+
 ### Events
 
 A listener on an element the component makes needs no cleanup, as it goes with the element: use `el.onclick = fn`, or `el[ONCLICK] = fn` for [delegated clicks](#delegated-clicks). For a target that outlives the code listening to it (a window, document, media query, or socket), `listen(target, type, handler, options?)` adds the listener and returns its cleanup, for an owner, an effect, or a lease:
@@ -1050,6 +1073,12 @@ The default precompiled mode runtime requires [Bun](https://bun.sh/) version 1.0
 The compiler produces `html`, the encoded ref walk `p`, and `ref`, a mapping from ref keys (from `@key` markers) to their indices in the array returned by `collect(root, p)`. It also produces `k` (ref keys) and `d` (walk distances) for the legacy runtime.
 
 The standalone mode (`stage1/standalone`) compiles templates at runtime and collects refs as an object mapping ref keys to nodes. It has no specific build requirements and can be used without any build step: the prebuilt `dist/standalone.js` exposes `window.stage1`.
+
+The types of its refs and root come from the template too, for a literal given to `h`:
+
+- `html` can't give them, as TypeScript does not tell a tag's type what its template says. Use `h`, or name them: `collect<{ count: Text }>(root, view)`.
+- Give `h` the root's type, `h<HTMLDivElement>(…)`, to turn this off: in a template over about 500 elements, or for a key the types reject.
+- They don't know three differences from `compile`: a comment ref takes no spaces, `<!--@key-->`; a comment before the root is itself the root; and refs inside a `<template>` are not collected.
 
 ## Bugs
 

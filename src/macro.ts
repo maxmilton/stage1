@@ -1,4 +1,5 @@
 import { encodePaths } from "./macro/paths.ts";
+import type { Checked, TemplateRefs, TemplateRoot } from "./macro/refs.ts";
 import {
   canOmitEndTag,
   CLOSES_SPECIAL,
@@ -11,7 +12,7 @@ import {
   SPECIAL,
   TABLE_CONTENT,
 } from "./macro/structure.ts";
-import type { InferRefs, RefKeys, Refs } from "./types.ts";
+import type { InferRefs, InferRoot, RefKeys, Refs } from "./types.ts";
 
 /** Elements whose text content must be preserved verbatim. */
 const VERBATIM_TAGS: ReadonlySet<string> = new Set(["pre", "code", "textarea", "script", "style"]);
@@ -50,8 +51,8 @@ export interface CompileOptions {
   keepSpaces?: boolean;
 }
 
-export interface CompileResult<R> {
-  html: string;
+export interface CompileResult<R, Root = unknown> {
+  html: unknown extends Root ? string : string & InferRoot<Root>;
   /** Ref keys in template order. */
   k: readonly string[];
   /**
@@ -71,13 +72,17 @@ export interface CompileResult<R> {
  * Bun macro to compile a template string at build-time into a format that can
  * be used by the runtime.
  *
+ * The types of the refs and the root come from the template. Name the refs' types
+ * yourself, `compile<{ foo: Text }>(…)`, for a ref inside an interpolation typed
+ * `string`, or in a template of over about 500 elements.
+ *
  * @param template - HTML template string.
  * @param options - Compile options.
  */
-export function compile<R extends Refs<R> = object>(
-  template: string,
+export function compile<R extends Refs<R> = object, Template extends string = string>(
+  template: Checked<Template>,
   { keepEndTags, keepSpaces }: CompileOptions = {},
-): CompileResult<R> {
+): CompileResult<TemplateRefs<Template, R>, TemplateRoot<Template>> {
   if (typeof template !== "string") {
     throw new TypeError("Template must be a string literal");
   }
@@ -353,7 +358,7 @@ export function compile<R extends Refs<R> = object>(
       frames && refPaths.length > 0
         ? encodePaths(refPaths, (key) => frames.get(key)?.children ?? 0, fail)
         : "0",
-    ref: Object.fromEntries(k.map((key, index) => [key, index])) as unknown as RefKeys<R>,
+    ref: Object.fromEntries(k.map((key, index) => [key, index])) as never,
     success: !didFail,
   };
 }

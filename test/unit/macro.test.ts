@@ -6,8 +6,10 @@ import {
   type CompileResult,
 } from "../../src/macro.ts";
 import { STEPS } from "../../src/macro/paths.ts";
-import type { InferRefs, Refs } from "../../src/types.ts";
+import type { Checked } from "../../src/macro/refs.ts";
+import type { InferRefs, InferRoot, Refs } from "../../src/types.ts";
 import { ACCEPTED_TEMPLATES, END_TAG_CASES } from "../fixtures/parser-cases.ts";
+import { REF_CASES } from "../fixtures/ref-cases.ts";
 
 // Readable `p`: the ref count + 48 as a char, then R root, F firstChild, N
 // nextSibling, L lastChild, U parentNode, P previousSibling; lowercase also
@@ -45,7 +47,40 @@ describe("compile", () => {
       success: boolean;
     }>();
     // The `= object` default applies only at a call site.
-    expectTypeOf(() => compileNoMacro("")).returns.toEqualTypeOf<CompileResult<object>>();
+    expectTypeOf(() => compileNoMacro(String())).returns.toEqualTypeOf<CompileResult<object>>();
+    // A literal template gives its refs' and root's types, with options too; an explicit `R` still wins.
+    expectTypeOf(() =>
+      compileNoMacro("<p @foo>@bar</p>", { keepSpaces: true }),
+    ).returns.toEqualTypeOf<
+      CompileResult<{ foo: HTMLParagraphElement; bar: Text }, HTMLParagraphElement>
+    >();
+    expectTypeOf(() => compileNoMacro<{ foo: Element }>("<p @foo>@bar</p>")).returns.toEqualTypeOf<
+      CompileResult<{ foo: Element }>
+    >();
+
+    // An error in a template's refs shows in the editor, unless it is in what is not known.
+    expectTypeOf((unknown: string) => {
+      // @ts-expect-error - duplicate ref key "a", on a tag right after the text
+      compileNoMacro("<p>@a<b @a></b></p>");
+      // @ts-expect-error - multiple ref markers on one element
+      compileNoMacro('<p @a class="b" @c></p>');
+      // @ts-expect-error - the same, each on a line of its own
+      compileNoMacro("<p\n@a\n@c></p>");
+      // @ts-expect-error - invalid ref key: text after it is part of it, at any length
+      compileNoMacro("<p>@count items left in a list as long as this one and more</p>");
+      // @ts-expect-error - invalid ref key: so is a "<" that starts no tag
+      compileNoMacro("<p>@a < b</p>");
+      // @ts-expect-error - invalid ref key: only an element's is lowercased
+      compileNoMacro("<p><!-- @Foo --></p>");
+      // @ts-expect-error - invalid ref key: it must start with a letter
+      compileNoMacro("<p @1></p>");
+      compileNoMacro(unknown);
+      compileNoMacro(`<p @${unknown}>@b ${unknown}</p>`);
+      // @ts-expect-error - duplicate ref key "a", around an interpolation
+      compileNoMacro(`<p @a>${unknown}<b @a></b></p>`);
+    }).toBeFunction();
+    // The editor shows the message as the type the template should have had.
+    expectTypeOf<Checked<"<p @a><b @a></b></p>">>().toEqualTypeOf<'Duplicate ref key "a"'>();
 
     // Interfaces have no implicit index signature, so `R extends Refs` alone would reject them.
     interface FooBar {
@@ -53,6 +88,10 @@ describe("compile", () => {
       bar: Text;
     }
     expectTypeOf(compileNoMacro<FooBar>).returns.toEqualTypeOf<CompileResult<FooBar>>();
+    // `html` carries the root's type so `h()` can infer it; a plain string if it is not known.
+    expectTypeOf<CompileResult<FooBar, HTMLDivElement>["html"]>().toEqualTypeOf<
+      string & InferRoot<HTMLDivElement>
+    >();
     // `d` carries `R` so `collect()` can infer it.
     expectTypeOf<CompileResult<FooBar>["d"]>().toEqualTypeOf<
       readonly number[] & InferRefs<FooBar>
@@ -403,11 +442,19 @@ describe("compile", () => {
 
   test("uses the last node ref when an element has several", () => {
     expect.assertions(4);
+    // @ts-expect-error - multiple ref markers
     const meta = compile(/* html */ "<div @a @b></div>", { keepEndTags: true });
     expect(meta.k).toEqual(["b"]);
     expect(meta.d).toEqual([0]);
     expect(meta.ref).toHaveProperty("b", 0);
     expect(meta.html).toBe(/* html */ "<div></div>");
+  });
+
+  test.each(REF_CASES)("finds the refs in %j", (template, _root, refs) => {
+    expect.assertions(2);
+    const meta = compileNoMacro(template);
+    expect(meta.success).toBeTrue();
+    expect(meta.k).toEqual(Object.keys(refs));
   });
 
   // HTMLRewriter lowercases attribute names, so a node ref key can't be non-lowercase.
@@ -1651,6 +1698,7 @@ describe("compile", () => {
       expect.assertions(2);
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       const template = /* html */ "<div><span>@a</span><span>@a</span></div>";
+      // @ts-expect-error - duplicate ref key
       compileNoMacro(template);
       expect(consoleSpy).toHaveBeenCalledWith(`Duplicate ref key "a" in template:\n${template}`);
       expect(consoleSpy).toHaveBeenCalledTimes(1);
@@ -1660,6 +1708,7 @@ describe("compile", () => {
       expect.assertions(3);
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       const template = /* html */ "<div>@a<span>@a</span><span @b-two></span><span>@a</span></div>";
+      // @ts-expect-error - duplicate ref key
       compileNoMacro(template);
       expect(consoleSpy).toHaveBeenCalledWith(`Duplicate ref key "a" in template:\n${template}`);
       expect(consoleSpy).not.toHaveBeenCalledWith(
@@ -1672,6 +1721,7 @@ describe("compile", () => {
       expect.assertions(2);
       using consoleSpy = spyOn(console, "error").mockImplementation(() => {});
       const template = /* html */ "<div @a @b></div>";
+      // @ts-expect-error - multiple ref markers
       compileNoMacro(template);
       expect(consoleSpy).toHaveBeenCalledWith(
         `Multiple ref markers on one element in template:\n${template}`,
@@ -1809,6 +1859,7 @@ describe("compile", () => {
 
     test("returns success false when an element has multiple ref markers", () => {
       expect.assertions(1);
+      // @ts-expect-error - multiple ref markers
       const meta = compile(/* html */ "<div @a @b></div>");
       expect(meta.success).toBeFalse();
     });
@@ -1821,6 +1872,7 @@ describe("compile", () => {
 
     test("returns success false when duplicate ref keys found", () => {
       expect.assertions(1);
+      // @ts-expect-error - duplicate ref key
       const meta = compile(/* html */ "<div><span>@a</span><span>@a</span></div>");
       expect(meta.success).toBeFalse();
     });
