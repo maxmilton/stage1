@@ -65,7 +65,7 @@ src/composables/lease-scope.ts
 src/composables/lease.ts
 src/composables/reloadable.ts
 src/composables/task.ts
-src/composables/transaction-stage.ts
+src/composables/transact.ts
 src/composables/transaction.ts
 src/composables/when.ts
 src/dev.ts
