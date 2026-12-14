@@ -16,8 +16,10 @@ Each imports the library as `stage1/src/…` (the root tree's, or `--root`'s: to
 | `computed`  | stage1 | predicate | `sub(computed(predicate), …)` in a scope disposed on success                                       |
 | `sub`       | stage1 | source    | one signal's value through `sub()`, self-disposing                                                 |
 | `sub-v`     | stage1 | source    | `sub`, with the signal's `.v` checked first (no subscription when it holds already)                |
-| `lite`      | lite   | source    | examples/when-lite.ts: `.v` checked first, else a self-disposing lite subscription (the lite base) |
+| `lite`      | lite   | source    | the README's one-shot: `.v` checked first, else a self-disposing lite subscription (the lite base) |
 | `lite-flag` | lite   | source    | a lite subscription with a completion flag, disposed after `sub()` returns when it held at once    |
+
+See the [lite recipe](../../../../README.md#one-shot-conditions-stage1) for the subscription used by `lite`.
 
 Adapter exports (all required; `undefined` where the variant has no such thing):
 

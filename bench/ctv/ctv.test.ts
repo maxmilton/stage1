@@ -46,7 +46,7 @@ describe("archive integrity", () => {
     expect.assertions(1);
     using dir = mkdtempDisposableSync(`${tmpdir()}/ctv-test-`);
     const file = `${dir.path}/archive`;
-    await Bun.write(file, "abd");
+    await Bun.write(file, "xyz");
     try {
       await verifyArchive(file, abc);
     } catch (error) {

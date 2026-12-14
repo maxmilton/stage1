@@ -1,9 +1,9 @@
 # The when suite
 
 What a one-shot reactive condition costs in each form stage1 can write it: `when`
-(`src/composables/when.ts`), the designs weighed with it, and the lite recipe
-(`examples/when-lite.ts`). Columns are `variants/*.ts` (variants/README.md has the adapter
-contract):
+(`src/composables/when.ts`), the designs weighed with it, and the
+[lite recipe](../../../README.md#one-shot-conditions-stage1). Columns are `variants/*.ts`
+(variants/README.md has the adapter contract):
 
 | variant     | tier   | form      | what it is                                                                        |
 | ----------- | ------ | --------- | --------------------------------------------------------------------------------- |
@@ -17,7 +17,7 @@ contract):
 | `computed`  | stage1 | predicate | `sub(computed(predicate), …)` in a scope                                          |
 | `sub`       | stage1 | source    | a self-disposing subscription to one signal                                       |
 | `sub-v`     | stage1 | source    | `sub` with the signal's `.v` checked first                                        |
-| `lite`      | lite   | source    | examples/when-lite.ts: `.v` first, else a self-disposing subscription (lite base) |
+| `lite`      | lite   | source    | the README's one-shot: `.v` first, else a self-disposing subscription (lite base) |
 | `lite-flag` | lite   | source    | a lite subscription with a completion flag                                        |
 
 `bun $T run when` runs `when self restore guarded sub`, the decision's columns (timed modes add
