@@ -193,6 +193,7 @@ bundles behave differently between sessions, compare the recorded `hostEnv`, `ho
 and scheduling.
 
 Install dependencies in the root and then in `bench/`. The benchmark package pins its minifiers and
-uses the root's Playwright, TypeScript and lint tools. From `bench/`, run `bun run -b lint` for its
-formatter, linter and typecheck, and `flock ~/.cache/stage1-bench.lock bun test tool` for the
+uses the root's Playwright, TypeScript and lint tools. It also uses the root's lint config, whose
+`bench/**` override holds the rules that differ for bench. From `bench/`, run `bun run -b lint` for
+its formatter, linter and typecheck, and `flock ~/.cache/stage1-bench.lock bun test tool` for the
 harness tests.

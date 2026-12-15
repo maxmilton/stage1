@@ -36,6 +36,7 @@
     "typescript/prefer-string-starts-ends-with": "off", // faster
     "typescript/strict-boolean-expressions": "off", // too pedantic
     "unicorn/no-unreadable-array-destructuring": "off",
+    "unicorn/number-literal-case": "off", // oxfmt writes hex digits lowercase
     "unicorn/prefer-global-this": "off", // prefer clear distinction between Bun and DOM
     "unicorn/prefer-modern-dom-apis": "off", // faster
 
@@ -74,6 +75,12 @@
       "rules": {
         "eslint/require-unicode-regexp": "off", // compat
         "typescript/prefer-optional-chain": "off", // compat
+      },
+    },
+    {
+      "files": ["bench/**"],
+      "rules": {
+        "unicorn/number-literal-case": "warn",
       },
     },
     {

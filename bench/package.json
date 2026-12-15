@@ -4,7 +4,7 @@
   "scripts": {
     "lint": "bun lint:fmt && bun lint:js && bun lint:ts",
     "lint:fmt": "oxfmt --check",
-    "lint:js": "oxlint -c oxlint.jsonc",
+    "lint:js": "oxlint -c ../.oxlintrc.jsonc",
     "lint:ts": "tsc --noEmit"
   },
   "devDependencies": {
