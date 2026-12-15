@@ -115,7 +115,7 @@
 // dev checks read process.env.
 // oxlint-disable id-length no-continue no-multi-assign no-negated-condition no-shadow
 // oxlint-disable node/no-process-env unicorn/no-negated-condition unicorn/no-useless-undefined
-// oxlint-disable unicorn/number-literal-case typescript/explicit-member-accessibility
+// oxlint-disable typescript/explicit-member-accessibility
 // oxlint-disable typescript/non-nullable-type-assertion-style typescript/no-unsafe-call
 // oxlint-disable typescript/prefer-optional-chain
 // The const enums are plain bit flags and numbers:
@@ -144,7 +144,7 @@ const enum F {
   Marked = 8, // a dependency may have changed since the last run or evaluation
   Disposed = 16,
   Thrown = 32, // computed: its getter threw; `v` is a box `{ v }` of the error
-  Evaluating = 64, // dev builds only: a computed whose getter is running (cycle check)
+  Evaluating = 64, // dev builds only: a computed whose getter is running or being validated (cycle check)
 }
 /** Run ids wrap below 2^30 to stay small integers; None is no run's. */
 const enum Id {
@@ -503,10 +503,14 @@ const changed = (target: Node): boolean => {
       // The target's dependencies are all as it read them; back to the link of its subscriber
       if (sp === base) return false;
       l = stack[--sp] as Link;
+      if (process.env.NODE_ENV !== "production") l.S.f &= ~F.Evaluating;
     } else {
       const source = l.S;
       if (source.f & F.Marked) {
         source.f &= ~F.Marked;
+        // Dev builds: a computed being validated counts as evaluating, so a getter run below that
+        // reads it (a cycle closed after the first read) is reported
+        if (process.env.NODE_ENV !== "production") source.f |= F.Evaluating;
         stack[sp++] = l;
         l = source.d;
       } else if (l.v === source.v) {
@@ -515,6 +519,7 @@ const changed = (target: Node): boolean => {
         if (sp === base) return true;
         recompute(l.T);
         l = stack[--sp] as Link;
+        if (process.env.NODE_ENV !== "production") l.S.f &= ~F.Evaluating;
       }
     }
   }

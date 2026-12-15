@@ -1192,6 +1192,22 @@ describe.skipIf(PROD)("dev checks", () => {
     expect(() => get(c)).toThrow(/^stage1: cycle: a computed read itself$/u);
   });
 
+  // Regression: the cycle closes while the effect validates `b`, which only the getter check missed
+  test("a cycle closed by a write after the first read throws", () => {
+    expect.assertions(1);
+    const closed = signal(false);
+    const holder: { b?: Computed<number> } = {};
+    const a = computed((): number => (get(closed) && holder.b !== undefined ? get(holder.b) : 0));
+    const b = computed(() => get(a) + 1);
+    holder.b = b;
+    effect(() => {
+      get(b);
+    });
+    expect(() => {
+      set(closed, true);
+    }).toThrow(/^stage1: cycle: a computed read itself$/u);
+  });
+
   test("an effect returning a non-function throws", () => {
     expect.assertions(1);
     expect(() => effect((() => 5) as unknown as () => void)).toThrow(

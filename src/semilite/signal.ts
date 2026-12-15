@@ -29,7 +29,7 @@
 // oxlint-disable id-length no-use-before-define no-multi-assign no-param-reassign
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
 // oxlint-disable typescript/no-unnecessary-boolean-literal-compare oxclippy/bool-comparison
-// oxlint-disable unicorn/explicit-length-check unicorn/number-literal-case no-continue no-bitwise
+// oxlint-disable unicorn/explicit-length-check no-continue no-bitwise
 // oxlint-disable typescript/prefer-optional-chain
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
