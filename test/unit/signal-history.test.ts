@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
+import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
 import { loadProduction } from "../fixtures/signal-module.ts";
 
@@ -270,14 +271,17 @@ const generated = (seed: number): Program => {
 
 const seeds = [1, 2, 3, 305_419_896, 2_147_483_647, 2_654_435_769, 2_779_096_485, 3_735_928_559];
 const programs = [...restorations, ...seeds.map((seed) => generated(seed))];
-const [fullProduction, liteProduction] = await Promise.all([
+const [fullProduction, semiliteProduction, liteProduction] = await Promise.all([
   loadProduction<Api>(new URL("../../src/signal.ts", import.meta.url)),
+  loadProduction<Api>(new URL("../../src/semilite/signal.ts", import.meta.url)),
   loadProduction<Api>(new URL("../../src/lite/signal.ts", import.meta.url)),
 ]);
 const cores: readonly (readonly [string, Api])[] = [
   ["full source", full as unknown as Api],
+  ["semilite source", semilite as unknown as Api],
   ["lite source", lite as unknown as Api],
   ["full minified production", fullProduction],
+  ["semilite minified production", semiliteProduction],
   ["lite minified production", liteProduction],
 ];
 

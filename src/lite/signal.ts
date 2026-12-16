@@ -428,13 +428,9 @@ export const scheduledSub: <T>(
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
-/**
- * Dev only: every source has q, even when empty; targets do not. Full and ultralite shapes lack
- * q; semilite's have it and e. This is a kind diagnostic, not validation of cross-copy runtime
- * interoperability.
- */
+/** Dev only: q identifies lite sources across tiers. This check cannot distinguish module copies. */
 const checkSignal = (s: unknown, op: string): void => {
-  if (typeof s !== "object" || s === null || !("q" in s) || "e" in s) {
+  if (typeof s !== "object" || s === null || !("q" in s)) {
     report(
       "critical",
       `${op} of ${valueName(s)}, not a stage1/lite signal (a stage1 signal or computed is not one, nor is a sub's handle)`,
@@ -442,9 +438,9 @@ const checkSignal = (s: unknown, op: string): void => {
   }
 };
 
-/** Dev only: a target has p; a full-tier handle additionally has f; a semilite node has e. */
+/** Dev only: a target has p. Full nodes also have p but carry flags in f. */
 const checkHandle = (x: unknown): void => {
-  if (typeof x === "object" && x !== null && "q" in x && !("e" in x)) {
+  if (typeof x === "object" && x !== null && "q" in x) {
     report("critical", "dispose of a signal, not a stage1/lite sub's handle");
   } else if (typeof x !== "object" || x === null || !("p" in x) || "f" in x) {
     report(

@@ -887,68 +887,37 @@ describe("scheduledEffect on stage1 only", () => {
     });
     expect(log).toEqual(["cleanup"]);
   });
-
-  test("a cleanup that throws does not stop the scheduled run", () => {
-    expect.assertions(1);
-    using spy = spyOn(console, "error");
-    spy.mockImplementation(() => {});
-    const m = manual();
-    const a = signal(0);
-    const seen: number[] = [];
-    scheduledEffect(() => {
-      seen.push(get(a));
-      return () => {
-        throw new Error("cleanup");
-      };
-    }, m.schedule);
-    set(a, 1);
-    m.flush();
-    expect(seen).toEqual([0, 1]);
-  });
 });
 
-describe("scheduledEffect on stage1/semilite only", () => {
-  test("Accepted tradeoff: a cleanup that throws stops the scheduled run, and its error reaches the callback's caller", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = semilite.signal(0);
-    const seen: number[] = [];
-    semilite.scheduledEffect(() => {
-      seen.push(semilite.get(a));
-      return () => {
-        throw new Error("cleanup");
-      };
-    }, m.schedule);
-    semilite.set(a, 1);
-    const error = thrownBy(() => {
-      m.flush();
-    });
-    expect([(error as Error).message, seen]).toEqual(["cleanup", [0]]);
-  });
-
-  test("after a cleanup threw, the next change runs it", () => {
-    expect.assertions(1);
-    const m = manual();
-    const a = semilite.signal(0);
-    const seen: number[] = [];
-    let throws = true;
-    semilite.scheduledEffect(() => {
-      seen.push(semilite.get(a));
-      return () => {
-        if (throws) {
-          throws = false;
-          throw new Error("cleanup");
-        }
-      };
-    }, m.schedule);
-    semilite.set(a, 1);
-    thrownBy(() => {
-      m.flush();
-    });
-    semilite.set(a, 2);
-    m.flush();
-    expect(seen).toEqual([0, 2]);
-  });
+describe.each(GRAPHS)("scheduled cleanup on %s", (_name, api) => {
+  // LIFE-01 applies at the live callback, including after a previous cleanup failure.
+  test.serial(
+    "a throwing cleanup neither stops the scheduled run nor loses the next request",
+    () => {
+      expect.assertions(2);
+      using spy = spyOn(console, "error").mockImplementation(() => {});
+      const m = manual();
+      const a = api.signal(0);
+      const seen: number[] = [];
+      const handle = api.scheduledEffect(() => {
+        const value = api.get(a);
+        seen.push(value);
+        return () => {
+          if (value === 0) throw new Error("cleanup");
+        };
+      }, m.schedule);
+      try {
+        api.set(a, 1);
+        m.flush();
+        api.set(a, 2);
+        m.flush();
+        expect(seen).toEqual([0, 1, 2]);
+        expect(spy).toHaveBeenCalledTimes(DEV ? 1 : 0);
+      } finally {
+        api.dispose(handle);
+      }
+    },
+  );
 });
 
 describe.each([

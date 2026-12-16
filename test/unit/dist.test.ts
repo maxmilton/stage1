@@ -77,13 +77,9 @@ describe("dist files", () => {
 // decides whether the dev checks stay. Note: this is with all exports, but real apps would likely
 // only use a subset.
 describe.each([
-  // Measured 9310 B with transact, 8770 B without it (Bun 1.4.5)
   ["src/index.ts", 7500, 10_000],
-  // Lite keyed list + one graph without owners + closure transaction: measured 5047 B (Bun 1.4.5)
   ["src/semilite/index.ts", 4500, 5600],
-  // Lite keyed list + uniform signal nodes + closure transaction: measured 2939 B (Bun 1.4.5)
   ["src/lite/index.ts", 2500, 3500],
-  // Lite keyed list: measured 1763 B (Bun 1.4.5)
   ["src/ultralite/index.ts", 1600, 1900],
 ])("%s", (entry, minBytes, maxBytes) => {
   // Explicit define: without one, Bun.build substitutes the test process's NODE_ENV.

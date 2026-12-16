@@ -536,11 +536,10 @@ describe("leaseScope as a cold computed", () => {
       expect(await trials(false, false)).toBeLessThan(5);
     });
 
-    // The core's walk stack (src/signal.ts `stack`) keeps the links its last walk pushed: they hold
-    // the generation's nodes, and through their older-sibling pointers most of the generation
-    test("Characterization: the core's walk stack keeps the last revalidated generation until a later walk", async () => {
+    // A later walk used to overwrite stale links on the core's shared validation stack.
+    test("a released revalidated generation is collectable with or without a later walk", async () => {
       expect.assertions(2);
-      expect(await trials(true, false)).toBeGreaterThan(15);
+      expect(await trials(true, false)).toBeLessThan(5);
       expect(await trials(true, true)).toBeLessThan(5);
     });
   });

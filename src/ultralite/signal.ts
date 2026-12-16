@@ -153,12 +153,11 @@ export const dispose: (handle: Effect) => void = ((s: Source): void =>
 
 /**
  * Dev builds only: throws unless `s` is a signal of this tier (`sub` returns the signal as its
- * handle), told by its shape (I2): a `g` field and no `s` field, which a stage1 or stage1/lite
- * signal, node or handle has. A signal of another copy of this module passes (a shape check cannot
- * tell copies apart).
+ * handle). Of the tiers with a `g` field, full and semilite have `f`, and lite targets have `s`.
+ * A signal of another copy of this module passes (a shape check cannot tell copies apart).
  */
 const checkSignal = (s: unknown, op: string): void => {
-  if (typeof s !== "object" || s === null || !("g" in s) || "s" in s) {
+  if (typeof s !== "object" || s === null || !("g" in s) || "s" in s || "f" in s) {
     report(
       "critical",
       `${op} of ${valueName(s)}, not a stage1/ultralite signal (another tier's signal or handle is not one)`,

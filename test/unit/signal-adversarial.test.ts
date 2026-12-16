@@ -30,6 +30,17 @@ interface Mutation {
 
 const mutations: readonly Mutation[] = [
   {
+    name: "skip propagation after validating a restored computed",
+    witness: "COMP-next-write",
+    transform: (source) =>
+      replaceOnce(source, "if (source.o === Id.Propagated) source.o = Id.None;", ""),
+  },
+  {
+    name: "skip propagation after suppressing a self-write",
+    witness: "OBS-restored-eligibility",
+    transform: (source) => replaceOnce(source, "if (l.S.o === Id.Propagated) l.S.o = Id.None;", ""),
+  },
+  {
     name: "Object.is storage equality",
     witness: "VAL-storage",
     transform: (source) =>
@@ -139,7 +150,11 @@ const mutations: readonly Mutation[] = [
     name: "skip reactive ancestor validation",
     witness: "OWN-parent",
     transform: (source) =>
-      replaceOnce(source, "  if (runner.o !== undefined) runner = climb(runner);", ""),
+      replaceOnce(
+        source,
+        "let ancestor = runner.o as Node | undefined;",
+        "let ancestor = undefined;",
+      ),
   },
 ];
 

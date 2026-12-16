@@ -20,7 +20,7 @@
 //   owner too: disposing the owner, or the returned handle, before `predicate` holds cancels `fn`
 //   (an owner effect that one write re-runs disposes it before it would run: parent-first).
 // - The handle is the effect's: disposing it after `fn` ran does nothing. Kept, it keeps neither
-//   `predicate` nor `fn` (a disposed node keeps only the core's sibling and ancestor pointers).
+//   `predicate` nor `fn`.
 // - Errors: `predicate`'s and `fn`'s reach the caller as an effect body's do: from `when` (its
 //   effect then disposed), or from the write that ran it. A throwing `predicate` leaves the
 //   effect waiting on what it read before the throw; a throwing `fn` is never called again.

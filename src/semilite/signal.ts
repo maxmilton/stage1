@@ -10,29 +10,48 @@
 //   target read (`v`). A node's stamp `o` (the run's id) skips a read the run already linked; else
 //   the run reuses the link after its cursor when it reads the same source (static re-runs).
 // - A write marks what its links reach at once (`mark`: a chain in one frame, a branch recursing):
-//   computeds pass it on, effects are pushed on `queue` (an effect's `q` is its mark). The pass
-//   pops the queue newest first (creation order for sibling effects); a popped effect runs after
+//   computeds pass it on, effects are pushed on `queue`. The pass pops the queue newest first
+//   (creation order for sibling effects). A popped effect runs after
 //   validating its dependencies (`changed`). Inside a batch or a pass, the outermost one's end
 //   runs the queue. An effect does not run again for its own writes (`run`); a subscription does.
-// - `q` is a computed's mark too, and stays false on a signal: a clean read is one field test. A
-//   computed is lazy (made marked, no links); its getter's throw is kept (a Thrown, staying
-//   marked) and rethrown to every reader until what it read changes (one that read nothing
-//   evaluates again at each read): a reader that caught it depends on that, as marks stop at the
-//   computed. Reading itself while it evaluates is unsupported (dev: throws). A disposed computed
-//   keeps its last value.
-// - The scheduled variants are an effect and a subscription whose runs outside a live one are
-//   checks: they ask the scheduler and keep what the last live run left (dependencies with the
-//   values it read, its cleanup; a subscription's record, or a trigger's void: its checks run as an
-//   effect's, which leave records as they are). Their code is all in their exports: unused, they
-//   cost nothing.
+// - A signal or clean successful computed has no flags: a clean read is one field test. A
+//   computed starts marked with no links. Both returns and throws are cached until invalidated,
+//   including when no dependency was read. Failure and invalidation are independent bits. Marks
+//   pass through a failed computed as usual. A disposed computed keeps its last value.
+// - Scheduled runners start live. Between live flushes a check only requests delivery. It leaves
+//   the last live observations, cleanup and links intact, without opening a tracking frame.
+//   The scheduler callback validates again before entering a live flush.
 //
 // oxlint-disable id-length no-use-before-define no-multi-assign no-param-reassign
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
 // oxlint-disable typescript/no-unnecessary-boolean-literal-compare oxclippy/bool-comparison
 // oxlint-disable unicorn/explicit-length-check no-continue no-bitwise
 // oxlint-disable typescript/prefer-optional-chain
+// Numerical run stamps share a slot with the Id and Mode sentinels.
+// oxlint-disable typescript/no-unsafe-enum-comparison
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
+
+const enum Mode {
+  Subscription = -2,
+  Effect = -1,
+  Check = 0,
+  Requested = 1,
+}
+
+const enum F {
+  Clean = 0,
+  Marked = 1,
+  Thrown = 2, // A computed's value is a box of its thrown payload.
+  Runner = 4, // Effect or subscription.
+  Pending = 5, // Runner | Marked
+}
+
+// Sources and runners use the same slot. Id.None also initializes a live effect.
+const enum Id {
+  None = -1,
+  Propagated = -3,
+}
 
 /**
  * A signal, computed or effect: one shape (made in this field order by `signal` and `node`), so
@@ -44,21 +63,19 @@ interface Node {
    * While a computed or effect runs: its last link read (cursor).
    */
   v: unknown;
-  /** Computed or effect: its mark; a computed whose last evaluation threw stays marked. */
-  q: boolean;
+  /** Runner kind, invalidation and computed outcome flags. */
+  f: F;
   /** Newest link of a computed or effect reading it. */
   n: Link | undefined;
   /**
-   * Id of the last run that read it (dedupes repeated reads); -1: none. Effect: -1; subscription:
-   * -2 (a scheduled one: -1 outside its live runs).
+   * Source: last reader's run id, Id.None, or Id.Propagated after a held write. A read,
+   * satisfied comparison or self-write repair reopens propagation. Runner: its Mode.
    */
   o: number;
   /** Getter or body; undefined for a signal and after disposal. */
-  f: (() => unknown) | undefined;
+  g: (() => unknown) | undefined;
   /** Dependency links, in read order. */
   d: Link | undefined;
-  /** Effect (true), signal or computed (false). */
-  e: boolean;
 }
 
 /** One dependency: `T` read `S`. Made in one place (`track`), in this field order. */
@@ -107,7 +124,7 @@ export interface Effect {
   readonly [brand]: "effect";
 }
 
-/** True throughout a pass or batch. */
+/** True throughout a pass, batch, initial run, or disposal. */
 let held = false;
 /** Marked effects, run newest first; also the error and trigger sentinel. */
 const queue: Node[] = [];
@@ -123,12 +140,11 @@ let lastRunId = 0;
 export const signal = <T>(value: T): Signal<T> =>
   ({
     v: value,
-    q: false,
+    f: F.Clean,
     n: undefined,
-    o: -1,
-    f: undefined,
+    o: Id.None,
+    g: undefined,
     d: undefined,
-    e: false,
   }) satisfies Node as unknown as Signal<T>;
 
 /** Reads a signal or computed; inside an effect or computed, also depends on it. */
@@ -137,29 +153,17 @@ export const get: <T>(source: ReadonlySignal<T> | Computed<T>) => T = ((s: Node)
     checkNode(s, "get", true);
     if (evaluating.has(s)) report("critical", "cycle: a computed read itself");
   }
-  if (s.q === true) pull(s);
+  if (s.f !== F.Clean) pull(s);
   if (tracker !== undefined) track(s);
   return s.v;
 }) as never;
 
-// TODO: Refactpr this out?
-/** A computed's error, boxed: a new box each time, so a throw is a change even from a return. */
-class Thrown {
-  declare public v: unknown;
-  public constructor(error: unknown) {
-    this.v = error;
-  }
-}
-
-/**
- * get's step for a marked (or new) computed: brings it up to date. If it threw, the reader depends
- * on what it read (marks stop at a marked computed), and gets the error.
- */
+/** A failed read tracks the computed itself before rethrowing the cached payload. */
 const pull = (c: Node): void => {
-  refresh(c);
-  if (c.v instanceof Thrown) {
-    if (tracker !== undefined) for (let l = c.d; l !== undefined; l = l.d) track(l.S);
-    throw c.v.v;
+  if (c.f & F.Marked) refresh(c);
+  if (c.f & F.Thrown) {
+    if (tracker !== undefined) track(c);
+    throw (c.v as { v: unknown }).v;
   }
 };
 
@@ -174,42 +178,42 @@ export const untracked = <T>(fn: () => T): T => {
   }
 };
 
-const node = (fn: () => unknown, effect: boolean): Node => {
+const node = (fn: () => unknown, f: F.Marked | F.Runner): Node => {
   const n: Node = {
     v: undefined,
-    q: !effect,
+    f,
     n: undefined,
-    o: -1,
-    f: fn,
+    o: Id.None,
+    g: fn,
     d: undefined,
-    e: effect,
   };
-  if (process.env.NODE_ENV !== "production" && !effect) computeds.add(n);
+  if (process.env.NODE_ENV !== "production" && f === F.Marked) computeds.add(n);
   return n;
 };
 
 /** A lazy memo: fn runs on the first get, then again only after a value it read changed. */
-export const computed = <T>(fn: () => T): Computed<T> => node(fn, false) as unknown as Computed<T>;
+export const computed = <T>(fn: () => T): Computed<T> =>
+  node(fn, F.Marked) as unknown as Computed<T>;
 
 /**
- * Runs fn now and again after values it read change, once per pass; writes it makes are delivered
+ * Runs fn now and again after values it read change. Writes it makes are delivered
  * after it returns. A first run that throws disposes it. A function fn returns is its cleanup:
- * called untracked before its next run and on disposal. A cleanup's throw reaches the caller, and
- * the run it preceded does not happen (the next change runs it).
+ * called untracked before its next run and on disposal. Cleanup failures are reported in
+ * development and dropped in production. They do not cancel the next run.
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
-export const effect = (fn: () => void | (() => void)): Effect => init(node(fn, true));
+export const effect = (fn: () => void | (() => void)): Effect => init(node(fn, F.Runner));
 
 /**
  * Calls fn with the source's value now and after it changes, including its own writes. A
- * subscription is an effect node (`o` = -2) with one link, made here; its run calls fn (`deliver`),
- * untracked.
+ * subscription is an effect node (`o` = Mode.Subscription) with one link, made here; its run calls
+ * fn (`deliver`), untracked.
  */
 export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) => void): Effect => {
   const s = source as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(s, "sub", true);
-  const e = node(fn as () => unknown, true);
-  e.o = -2;
+  const e = node(fn as () => unknown, F.Runner);
+  e.o = Mode.Subscription;
   const h = s.n;
   const l: Link = { S: s, T: e, v: undefined, d: undefined, p: s, n: h };
   if (h !== undefined) h.p = l;
@@ -282,15 +286,15 @@ const trim = (n: Node, last: Link | undefined): void => {
   }
 };
 
-/** Brings marked computed `c` up to date; a thrown one stays marked until what it read changes. */
+/** Brings marked computed `c` up to date, preserving a still-valid outcome of either kind. */
 const refresh = (c: Node): void => {
   if (c.d === undefined || changed(c)) recompute(c);
-  else if (!(c.v instanceof Thrown)) c.q = false;
+  else c.f &= ~F.Marked;
 };
 
 /**
- * Evaluates computed `c`. A throw is kept, boxed, with the links read before it, and leaves `c`
- * marked: reads rethrow it (`pull`).
+ * Evaluates computed `c`. A throw is kept, boxed, with the links read before it. A fresh
+ * box distinguishes a throw from a return of the same payload.
  */
 const recompute = (c: Node): void => {
   if (process.env.NODE_ENV !== "production") evaluating.add(c);
@@ -300,14 +304,14 @@ const recompute = (c: Node): void => {
   tracker = c;
   runId = lastRunId = (lastRunId + 1) & 0x3fffffff;
   // Its value may change: a run in progress that read it reads it again through the slow path
-  c.o = -1;
-  c.q = false;
+  c.o = Id.None;
+  c.f = F.Clean;
   c.v = undefined;
   try {
-    value = c.f!();
+    value = c.g!();
   } catch (error) {
-    value = new Thrown(error);
-    c.q = true;
+    value = { v: error };
+    c.f = F.Thrown;
   }
   tracker = pt;
   runId = pr;
@@ -324,8 +328,9 @@ const recompute = (c: Node): void => {
 const changed = (target: Node): boolean => {
   for (let l = target.d; l !== undefined; l = l.d) {
     const source = l.S;
-    if (source.q === true) refresh(source);
+    if (source.f & F.Marked) refresh(source);
     if (l.v !== source.v) return true;
+    if (source.o === Id.Propagated) source.o = Id.None;
   }
   return false;
 };
@@ -334,9 +339,11 @@ const changed = (target: Node): boolean => {
 const mark = (l: Link | undefined): void => {
   while (l !== undefined) {
     const target = l.T;
-    if (target.q === false) {
-      target.q = true;
-      if (target.e) queue.push(target);
+    const flags = target.f;
+    if (!(flags & F.Marked)) {
+      // oxlint-disable-next-line oxc/bad-bitwise-operator
+      target.f = flags | F.Marked;
+      if (flags & F.Runner) queue.push(target);
       else if (l.n === undefined) {
         // A chain continues in this frame: only branches recurse
         l = target.n;
@@ -354,69 +361,56 @@ const mark = (l: Link | undefined): void => {
  * later change re-runs it.
  */
 const run = (e: Node): void => {
-  if (e.o === -2) {
-    deliver(e);
+  // A check neither collects dependencies nor runs cleanup. A pending effect already asked.
+  if (e.o !== Mode.Effect) {
+    if (e.o === Mode.Subscription) deliver(e);
+    else if (e.o === Mode.Check) e.g!();
     return;
   }
-  cleanup(e);
-  // Its cleanup disposed it
-  if (e.f === undefined) return;
+  if (e.v !== undefined) {
+    cleanup(e);
+    if (e.g === undefined) return;
+  }
   const pt = tracker;
   const pr = runId;
   tracker = e;
   runId = lastRunId = (lastRunId + 1) & 0x3fffffff;
   let returned: unknown;
   try {
-    returned = e.f();
+    returned = e.g!();
   } finally {
     tracker = pt;
     runId = pr;
     const last = e.v as Link | undefined;
     e.v = returned;
     // Disposed during this run (its cursor reset): what it read after, and its cleanup, go now
-    if ((e as { f: Node["f"] }).f === undefined) {
-      // oxlint-disable-next-line unicorn/no-useless-undefined
-      trim(e, undefined);
-      cleanup(e);
-    } else trim(e, last);
-  }
-  if (e.q === true) {
-    e.q = false;
-    for (let l = e.d; l !== undefined; l = l.d) {
-      if (l.S.q === true) refresh(l.S);
+    const disposed = e.g === undefined;
+    trim(e, disposed ? undefined : last);
+    if (disposed) cleanup(e);
+    else if (e.f === F.Pending) {
+      // Reopen paths after a self-write even if the body threw.
+      e.f = F.Runner;
+      for (let l = e.d; l !== undefined; l = l.d) {
+        if (l.S.o === Id.Propagated) l.S.o = Id.None;
+        if (l.S.f & F.Marked) refresh(l.S);
+      }
     }
   }
 };
 
 /**
  * A subscription's run: calls fn with its source's current value, recorded in its link. Its own
- * writes mark it again, so they are delivered after. A computed source that threw stays marked, and
- * marks stop at it: the subscription reads it again as a tracked get, which links it to what it
- * read and throws; its next call drops those links.
+ * writes mark it again for later delivery. Record even a failed read before rethrowing it.
  */
 const deliver = (e: Node): void => {
   const l = e.d!;
   const s = l.S;
-  trim(e, l);
-  if (s.q === true) {
-    refresh(s);
-    // It threw (refresh leaves it marked only then)
-    // oxlint-disable-next-line typescript/no-unnecessary-condition
-    if (s.q === true) {
-      const pt = tracker;
-      const pr = runId;
-      tracker = e;
-      runId = lastRunId = (lastRunId + 1) & 0x3fffffff;
-      e.v = l;
-      try {
-        pull(s);
-      } finally {
-        tracker = pt;
-        runId = pr;
-      }
-    }
-  }
-  (e.f as (value: unknown) => void)((l.v = s.v));
+  if (s.f & F.Marked) refresh(s);
+  // A subscription observes through its fixed link, bypassing track's stamp update.
+  if (s.o === Id.Propagated) s.o = Id.None;
+  l.v = s.v;
+  if (s.f & F.Thrown) throw (s.v as { v: unknown }).v;
+  (e.g as (value: unknown) => void)(s.v);
 };
 
 /**
@@ -426,13 +420,22 @@ const deliver = (e: Node): void => {
 const cleanup = (e: Node): void => {
   const c = e.v;
   e.v = undefined;
-  if (typeof c === "function") untracked(c as () => void);
+  if (typeof c === "function") {
+    const pt = tracker;
+    tracker = undefined;
+    try {
+      (c as () => void)();
+    } catch (error) {
+      if (process.env.NODE_ENV !== "production") report("error", "a cleanup threw", error);
+    }
+    tracker = pt;
+  }
 };
 
 /** A queued effect's turn (a disposed one is unmarked): unless already up to date, it runs. */
 const runPending = (e: Node): void => {
-  if (e.q === true) {
-    e.q = false;
+  if (e.f === F.Pending) {
+    e.f = F.Runner;
     if (process.env.NODE_ENV !== "production") checkPass();
     if (changed(e)) run(e);
   }
@@ -462,17 +465,18 @@ export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void 
  */
 const notify = (s: Node, value: unknown): void => {
   const l = s.n!;
-  // A run in progress that read it reads it again through the slow path
-  s.o = -1;
   if (held === false) {
-    if (l.n === undefined && l.T.e === true) {
+    if (l.n === undefined && l.T.f & F.Runner) {
       if (l.v !== value || changed(l.T)) flush(l.T);
     } else {
       mark(l);
       flush();
     }
-    // Its sole dependent already marked (a batch's further writes to one computed's sources)
-  } else if (l.n !== undefined || l.T.q === false) mark(l);
+  } else if (s.o !== Id.Propagated) {
+    // Void the read stamp and coalesce held writes until a path reopens (as in full, I4).
+    s.o = Id.Propagated;
+    mark(l);
+  }
 };
 
 const leave = (wasHeld: boolean): void => {
@@ -529,17 +533,21 @@ export const trigger: <T>(signal: AnySignal<T>) => void = ((s: Node): void => {
 
 /**
  * Stops an effect or subscription, or unlinks a computed from its dependencies (it keeps its
- * value).
+ * value). Writes from cleanup wait until disposal finishes. Delivery may throw.
  */
 export const dispose: (handle: Effect | Computed<unknown>) => void = ((n: Node): void => {
   if (process.env.NODE_ENV !== "production") checkHandle(n);
   unlinkDeps(n.d);
-  n.d = n.f = undefined;
+  n.d = n.g = undefined;
   // Unmarked: a get of a disposed computed does not evaluate, a queued effect does not run
-  n.q = false;
-  // Resets an effect's cursor too, so its run's end finds what it reads after this. (A store to
-  // `e` instead costs JSC's set: bun write1 ×1.2.)
-  if (n.e) cleanup(n);
+  n.f &= F.Runner;
+  // Reset a running effect's cursor too. Hold writes until the whole cleanup returns.
+  if (n.v !== undefined && n.f) {
+    const wasHeld = held;
+    held = true;
+    cleanup(n);
+    leave(wasHeld);
+  }
 }) as never;
 
 /**
@@ -562,53 +570,30 @@ export const scheduledEffect = (
   fn: () => void | (() => void),
   schedule: Scheduler = queueMicrotask,
 ): Effect => {
-  // 0: idle, 1: asked, 2: live (its first run, and the pass its callback starts)
-  let state = 2;
-  let cleanupFn: unknown;
-  // What the node holds as its cleanup: a check's run calls it first, so it keeps fn's
-  const gate = (): void => {
-    if (state === 2 || e.f === undefined) {
-      const c = cleanupFn;
-      cleanupFn = undefined;
-      if (typeof c === "function") (c as () => void)();
-    }
-  };
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production") checkCallback();
-    // Disposed: dispose dropped its dependencies, so nothing differs
-    if (state === 1) {
-      state = 0;
+    // Disposal drops the links, so a retained callback then finds no change.
+    if (e.o === Mode.Requested) {
+      e.o = Mode.Check;
       if (changed(e)) {
-        state = 2;
+        e.o = Mode.Effect;
         try {
           flush(e);
         } finally {
-          state = 0;
+          e.o = Mode.Check;
         }
       }
     }
   };
   const e = node((): unknown => {
-    if (state === 2) cleanupFn = fn();
-    else {
-      // A check: fn does not run. The cursor at its last link keeps every dependency, with the
-      // values its last live run read, so the callback runs it only if one still differs
-      let l = e.d;
-      if (l !== undefined) {
-        while (l.d !== undefined) l = l.d;
-        e.v = l;
-      }
-      // Asked only once the call returns: one that throws leaves the next change to ask again
-      if (state === 0) {
-        if (process.env.NODE_ENV === "production") schedule(commit);
-        else checkedSchedule(schedule, commit);
-        state = 1;
-      }
-    }
-    return gate;
-  }, true);
+    if (e.o === Mode.Effect) return fn();
+    if (process.env.NODE_ENV === "production") schedule(commit);
+    else checkedSchedule(schedule, commit);
+    e.o = Mode.Requested;
+    return undefined;
+  }, F.Runner);
   init(e);
-  state = 0;
+  e.o = Mode.Check;
   return e as unknown as Effect;
 };
 
@@ -627,6 +612,7 @@ export const scheduledSub = <T>(
 ): Effect => {
   if (process.env.NODE_ENV !== "production") checkNode(source, "scheduledSub", true);
   // 0: idle, 1: asked, 2: live (its first call, and the pass its callback starts)
+  // The first subscription call runs before sub returns its handle.
   let state = 2;
   const commit = (): void => {
     if (process.env.NODE_ENV !== "production") checkCallback();
@@ -635,45 +621,37 @@ export const scheduledSub = <T>(
     if (changed(h)) {
       state = 2;
       // A subscription for this pass
-      h.o = -2;
+      h.o = Mode.Subscription;
       try {
         flush(h);
       } finally {
-        h.o = -1;
+        h.o = Mode.Check;
         state = 0;
       }
     }
   };
   const h = sub(source, (value) => {
     if (state === 2) fn(value);
-    else {
-      // A check, an effect's run (`o` = -1): it leaves its link's record as it is (what fn last
-      // got, or a trigger's void), and its cursor keeps the link (what a source's throw linked
-      // goes: the callback finds that source changed, and links it again)
-      h.v = h.d;
-      if (state === 0) {
-        if (process.env.NODE_ENV === "production") schedule(commit);
-        else checkedSchedule(schedule, commit);
-        state = 1;
-      }
+    else if (state === 0) {
+      if (process.env.NODE_ENV === "production") schedule(commit);
+      else checkedSchedule(schedule, commit);
+      state = 1;
     }
   }) as unknown as Node;
-  h.o = -1;
+  h.o = Mode.Check;
   state = 0;
   return h as unknown as Effect;
 };
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
-/** Dev only: a signal, or (readable) a computed; not an effect. (A lite signal has a `q` too.) */
+/** Dev only: full and semilite use f for flags. Full nodes also have s. */
+const isNode = (x: unknown): x is Node =>
+  typeof x === "object" && x !== null && "f" in x && !("s" in x);
+
+/** Dev only: a signal, or (readable) a computed; not an effect. */
 const checkNode = (s: unknown, op: string, readable?: boolean): void => {
-  if (
-    typeof s !== "object"
-    || s === null
-    || !("e" in s)
-    || (s as Node).e
-    || (readable !== true && computeds.has(s as Node))
-  ) {
+  if (!isNode(s) || (s.f & F.Runner) !== 0 || (readable !== true && computeds.has(s))) {
     report(
       "critical",
       `${op} of ${valueName(s)}, not a stage1/semilite ${readable === true ? "signal or computed" : "signal"}`,
@@ -683,7 +661,7 @@ const checkNode = (s: unknown, op: string, readable?: boolean): void => {
 
 /** Dev only: what computed(), effect() and sub() return. */
 const checkHandle = (x: unknown): void => {
-  if (!computeds.has(x as Node) && (x as Partial<Node> | null | undefined)?.e !== true) {
+  if (!isNode(x) || ((x.f & F.Runner) === 0 && !computeds.has(x))) {
     report(
       "critical",
       `dispose of ${valueName(x)}, not a stage1/semilite effect, sub, or computed`,
@@ -707,8 +685,8 @@ const checkPass = (): void => {
 };
 
 /**
- * Dev only: what computed() made (a signal has the same shape; an effect's or subscription's `e` is
- * true). A set of every effect would keep the capacity a million past subscriptions grew.
+ * Dev only: a clean computed and a signal have the same flags. F.Runner identifies effects and
+ * subscriptions without keeping a set sized for a million past subscriptions.
  */
 const computeds = new WeakSet<Node>();
 

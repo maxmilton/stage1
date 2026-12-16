@@ -5,7 +5,7 @@
 // Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
 // oxlint-disable node/no-process-env
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
@@ -25,6 +25,33 @@ const thrownBy = (fn: () => unknown): unknown => {
 };
 
 describe("effect", () => {
+  test("a self-write before a throw waits for a later invalidation", () => {
+    expect.assertions(3);
+    const s = signal(0);
+    const seen: number[] = [];
+    const error = new Error("failed");
+    const handle = effect(() => {
+      const value = get(s);
+      seen.push(value);
+      if (value === 1) {
+        set(s, 2);
+        throw error;
+      }
+    });
+    try {
+      expect(
+        thrownBy(() => {
+          set(s, 1);
+        }),
+      ).toBe(error);
+      expect(seen).toEqual([0, 1]);
+      set(s, 3);
+      expect(seen).toEqual([0, 1, 3]);
+    } finally {
+      dispose(handle);
+    }
+  });
+
   test("runs once for a batch that writes two of its dependencies", () => {
     expect.assertions(1);
     const a = signal(1);
@@ -253,8 +280,8 @@ describe("effect cleanup", () => {
     expect(runs).toBe(2);
   });
 
-  // dispose does not hold delivery as stage1's does: batch the cleanup's writes, or the dispose
-  test("Accepted tradeoff: a write in a cleanup that dispose runs at rest is delivered at once", () => {
+  // RUN-01 holds delivery throughout explicit disposal.
+  test("writes during disposal are delivered together after cleanup", () => {
     expect.assertions(1);
     const a = signal(0);
     const b = signal(0);
@@ -267,7 +294,7 @@ describe("effect cleanup", () => {
       set(b, 1);
     });
     dispose(e);
-    expect(seen).toEqual(["0,0", "1,0", "1,1"]);
+    expect(seen).toEqual(["0,0", "1,1"]);
   });
 
   test("whose effect is disposed in a batch has its writes delivered at the batch end", () => {
@@ -288,73 +315,73 @@ describe("effect cleanup", () => {
     expect(seen).toEqual(["0,0", "1,1"]);
   });
 
-  // A cleanup's throw is not caught: it reaches the caller as an effect body's would
-  test("Accepted tradeoff: a throw reaches the write, and the run it preceded does not happen", () => {
+  // LIFE-01 reports cleanup failures in development and continues the rerun in both modes.
+  test.serial("a cleanup failure leaves the effect subscribed to the new branch", () => {
     expect.assertions(2);
-    const x = signal(0);
+    using spy = spyOn(console, "error").mockImplementation(() => {});
+    const select = signal(false);
+    const left = signal(0);
+    const right = signal(1);
     const error = new Error("cleanup");
-    const runs: number[] = [];
-    effect(() => {
-      runs.push(get(x));
+    const seen: number[] = [];
+    const handle = effect(() => {
+      const useRight = get(select);
+      seen.push(get(useRight ? right : left));
       return () => {
-        throw error;
+        if (!useRight) throw error;
       };
     });
-    expect(
-      thrownBy(() => {
-        set(x, 1);
-      }),
-    ).toBe(error);
-    expect(runs).toEqual([0]);
+    try {
+      set(select, true);
+      set(left, 2);
+      set(right, 3);
+      expect(seen).toEqual([0, 1, 3]);
+      expect(spy).toHaveBeenCalledTimes(DEV ? 1 : 0);
+    } finally {
+      dispose(handle);
+    }
   });
 
-  test("after it threw, the effect's next change runs it", () => {
-    expect.assertions(1);
-    const x = signal(0);
-    const runs: number[] = [];
-    effect(() => {
-      const value = get(x);
-      runs.push(value);
-      return () => {
-        if (value === 0) throw new Error("cleanup");
-      };
-    });
-    thrownBy(() => {
-      set(x, 1);
-    });
-    set(x, 2);
-    expect(runs).toContain(2);
-  });
-
-  test("Accepted tradeoff: a throw on disposal reaches dispose's caller", () => {
-    expect.assertions(1);
-    const error = new Error("cleanup");
-    const e = effect(() => () => {
-      throw error;
-    });
-    expect(
-      thrownBy(() => {
-        dispose(e);
-      }),
-    ).toBe(error);
-  });
-
-  test("whose throw reached dispose's caller leaves the effect disposed", () => {
-    expect.assertions(1);
+  test.serial("a throwing cleanup runs only once on disposal", () => {
+    expect.assertions(2);
+    using spy = spyOn(console, "error").mockImplementation(() => {});
     const x = signal(0);
     let runs = 0;
-    const e = effect(() => {
-      runs++;
+    let cleanups = 0;
+    const handle = effect(() => {
       get(x);
+      runs++;
       return () => {
+        cleanups++;
         throw new Error("cleanup");
       };
     });
-    thrownBy(() => {
-      dispose(e);
-    });
+    dispose(handle);
+    dispose(handle);
     set(x, 1);
-    expect(runs).toBe(1);
+    expect([runs, cleanups]).toEqual([1, 1]);
+    expect(spy).toHaveBeenCalledTimes(DEV ? 1 : 0);
+  });
+
+  test("an ordinary delivery error during disposal still reaches the caller", () => {
+    expect.assertions(1);
+    const x = signal(0);
+    const error = new Error("delivery");
+    const handle = sub(x, (value) => {
+      if (value) throw error;
+    });
+    const fx = effect(() => () => {
+      set(x, 1);
+    });
+    try {
+      expect(
+        thrownBy(() => {
+          dispose(fx);
+        }),
+      ).toBe(error);
+    } finally {
+      dispose(handle);
+    }
   });
 });
 
@@ -482,6 +509,40 @@ describe("computed", () => {
 });
 
 describe("computed errors", () => {
+  test("a clean failure depending on NaN rethrows the cached payload", () => {
+    expect.assertions(2);
+    const s = signal(Number.NaN);
+    const c = computed(() => {
+      get(s);
+      throw new Error("failed");
+    });
+    try {
+      const first = thrownBy(() => get(c));
+      expect(first).toBeInstanceOf(Error);
+      expect(thrownBy(() => get(c))).toBe(first);
+    } finally {
+      dispose(c);
+    }
+  });
+
+  test("returns a proxy without consulting its prototype", () => {
+    expect.assertions(1);
+    const value = new Proxy(
+      {},
+      {
+        getPrototypeOf() {
+          throw new Error("unexpected prototype lookup");
+        },
+      },
+    );
+    const c = computed(() => value);
+    try {
+      expect(get(c)).toBe(value);
+    } finally {
+      dispose(c);
+    }
+  });
+
   test("a throw reaches the effect that reads it, not the write", () => {
     expect.assertions(2);
     const a = signal(0);
@@ -551,16 +612,22 @@ describe("computed errors", () => {
     expect(runs).toBe(1);
   });
 
-  // Nothing can change what it read, so nothing marks it valid again: it stays marked
-  test("Characterization: one that threw having read nothing evaluates again at each read", () => {
-    expect.assertions(1);
+  // COMP-01 caches failures even when no dependency can invalidate them.
+  test("a failure without dependencies is evaluated once", () => {
+    expect.assertions(3);
     let runs = 0;
     const c = computed(() => {
       runs++;
       throw new Error("getter");
     });
-    for (let i = 0; i < 3; i++) thrownBy(() => get(c));
-    expect(runs).toBe(3);
+    try {
+      const error = thrownBy(() => get(c));
+      expect(error).toBeInstanceOf(Error);
+      expect(thrownBy(() => get(c))).toBe(error);
+      expect(runs).toBe(1);
+    } finally {
+      dispose(c);
+    }
   });
 
   test("an effect runs again when the computed throws the value it returned", () => {
@@ -741,7 +808,6 @@ describe.if(DEV)("dev checks", () => {
     );
   });
 
-  // Regression: a lite signal has a q field too
   test("get of a stage1/lite signal throws", () => {
     expect.assertions(1);
     expect(() => get(lite.signal(1) as never)).toThrow(
@@ -754,6 +820,20 @@ describe.if(DEV)("dev checks", () => {
     expect(() => get(full.signal(1) as never)).toThrow(
       /^stage1: get of an object, not a stage1\/semilite signal or computed$/u,
     );
+  });
+
+  test("dispose of a stage1 scope throws", () => {
+    expect.assertions(1);
+    const scope = full.scope(() => {});
+    try {
+      expect(() => {
+        dispose(scope as never);
+      }).toThrow(
+        /^stage1: dispose of an object, not a stage1\/semilite effect, sub, or computed$/u,
+      );
+    } finally {
+      full.dispose(scope);
+    }
   });
 
   test("dispose of a stage1/lite subscription's handle throws", () => {

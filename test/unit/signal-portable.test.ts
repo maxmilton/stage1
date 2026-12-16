@@ -63,6 +63,7 @@ const ownerless = (api: typeof semilite): FullAPI => {
 /** Full's witnesses whose runners create no runner, scope, or context: no owner shows in them. */
 const GRAPH = new Set([
   "OBS-restored-eligibility",
+  "COMP-next-write",
   "COMP-restored-validation",
   "FORCE-restored-eligibility",
   "RUN-restored-boundaries",

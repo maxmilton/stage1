@@ -2073,9 +2073,9 @@ describe("characterization", () => {
 
 // ── Faults: a RangeError at a fixed stack height, injected into a copy of src/signal.ts ──
 // Each site's head throws while `FAULT.<site>` > 0, as a stack overflow at one height would:
-// nothing changed yet, and the same call fails on every retry. src/signal.ts promises only that
-// the call returns by throwing (no hang); each retry of the flush must consume an entry or unmark
-// a runner, so a write that marks n runners loses at most n calls to faults.
+// the same site fails on every retry, including inside the ancestor loop.
+// Each retry of the flush must consume an entry or unmark a runner, so a write that marks
+// n runners loses at most n calls to faults.
 
 const SITES = ["changed", "run", "update", "climb"] as const;
 type Site = (typeof SITES)[number];
@@ -2083,7 +2083,7 @@ const HEADS: Record<Site, RegExp> = {
   changed: /^const changed = \(target: Node\): boolean => \{\n/mu,
   run: /^const run = \(runner: Node\): void => \{\n/mu,
   update: /^const update = \(runner: Node\): void => \{\n/mu,
-  climb: /^const climb = \(runner: Node\): Node => \{\n/mu,
+  climb: /^ {4}ancestor = ancestor\.o as Node \| undefined\n {2}\) \{\n/mu,
 };
 const faultSource = await Bun.file(`${import.meta.dir}/../../src/signal.ts`).text();
 /** Sites whose head is in src/signal.ts exactly once (a renamed function shows up here). */
@@ -2225,7 +2225,7 @@ describe("Characterization: faults (a RangeError at a fixed stack height)", () =
     expect(found).toEqual([...SITES]);
   });
 
-  describe.each(SITES)("at every %s call", (site) => {
+  describe.each(SITES)("at every %s site", (site) => {
     test.each(GRAPHS)(
       "%s: the write returns by throwing it, at most one fault per marked runner",
       (_label, build) => {

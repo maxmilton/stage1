@@ -357,6 +357,30 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
     },
   ),
   witness(
+    "COMP-next-write",
+    (api: FullAPI) =>
+      withOwner(api, () => {
+        const source = api.signal(0);
+        const memo = api.computed(() => api.get(source));
+        const seen: number[] = [];
+        api.effect(() => {
+          seen.push(api.get(memo));
+        });
+        const during = api.batch(() => {
+          api.set(source, 1);
+          api.set(source, 0);
+          const restored = api.get(memo);
+          api.set(source, 2);
+          return [restored, ...seen];
+        });
+        return { during, seen };
+      }),
+    ({ during, seen }) => {
+      expect(during).toEqual([0, 0]);
+      expect(seen).toEqual([0, 2]);
+    },
+  ),
+  witness(
     "COMP-restored-validation",
     (api: FullAPI) =>
       (["changed", "equal", "changed failure", "cached failure"] as const).map((mode) =>

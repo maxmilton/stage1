@@ -30,9 +30,12 @@
 //   evaluation). Each run takes a fresh id from `lastRunId` and gives back the id it found when it
 //   ends, so what runs inside it (a nested run, untracked code) leaves its id as it was. A source's `o`
 //   is the id of the last run that read it (Id.None: none); before id reuse, `o === runId` means the
-//   running target linked it in this run. `set` above depth 0 and an evaluation reset it (its value
-//   may change while a run that read it is open). A read first tries the link after the cursor (static
-//   re-runs), then the stamp. Ids repeat after 2^30 runs.
+//   running target linked it in this run. A read first tries the link after the cursor (static
+//   re-runs), then the stamp. Ids repeat after 2^30 runs. An evaluation resets the stamp. A held
+//   write replaces it with Id.Propagated: later held writes need only store until a path reopens.
+//   A tracked read overwrites it, including a new subscriber or a recomputation. Validation that
+//   finds the same value and self-write repair clear it. A differing observation leads to a live
+//   run (read again or unlink) or a pending scheduled callback that must validate again (I10).
 // - I5 Cursor: while a runner or computed runs, its `v` is the last dependency link its run
 //   read (undefined before the first); the run's end stores the cleanup or value there.
 // - I6 A marked runner is queued or running. A running effect a write marks (its own, its
@@ -40,7 +43,7 @@
 //   marked dependencies (restoring I1) and unmarks it, so its queue entry does nothing. Its links
 //   keep the values it read, so a later check re-runs it if the write changed them for good. A subscription stays
 //   marked instead: its queue entry calls its fn again if the value moved, and what climbs to it
-//   waits for that (`climb`: nothing runs while a runner above it is marked).
+//   waits for that (`update`: nothing runs while a runner above it is marked).
 // - I7 `depth` is above 0 while a batch, flush, runner's first run or disposal is open:
 //   writes then only mark and queue. A scope's body does not hold it (owner scopes), nor does a
 //   `within`: at depth 0 their writes run what they reach at once. At a completed delivery boundary
@@ -79,7 +82,7 @@
 //   for a loop at a flush's millionth run, and for each run the flush still has queued.
 // - After native stack exhaustion out of a write, flush, batch end or dispose, the graph is
 //   unspecified, but the call returns by throwing (no hang): each retry of the flush consumes an
-//   entry or unmarks a runner (`flush`, `climb`). A runner whose update overflowed misses that
+//   entry or unmarks a runner (`flush`, `update`). A runner whose update overflowed misses that
 //   write, and later ones that reach it only through a computed it read (that stays marked: marks
 //   stop there) until something reads that computed. A batch whose end overflows, or a dispose
 //   (also a failed first run's) whose teardown does, leaves `depth` above 0: nothing runs after it.
@@ -150,6 +153,7 @@ const enum F {
 const enum Id {
   Mask = 0x3fffffff,
   None = -1,
+  Propagated = -2, // Held write already marked existing paths (I4).
 }
 
 /**
@@ -440,10 +444,10 @@ const unlink = (l: Link | undefined): void => {
 
 /** Trims dependency links after `last`, the final cursor of `target`'s run. */
 const trim = (target: Node, last: Link | undefined): void => {
-  const l = last === undefined ? target.d : last.d;
+  const at = last ?? target;
+  const l = at.d;
   if (l !== undefined) {
-    if (last === undefined) target.d = undefined;
-    else last.d = undefined;
+    at.d = undefined;
     unlink(l);
   }
 };
@@ -490,6 +494,13 @@ const recompute = (c: Node): void => {
   trim(c, last);
 };
 
+/** Release the graph, retaining only stack capacity between walks. */
+const popLink = (): Link => {
+  const link = stack[--sp] as Link;
+  stack[sp] = undefined;
+  return link;
+};
+
 /**
  * Validates `target` (I1, I2): whether a dependency's value differs from the one it read, after
  * re-evaluating the marked computeds on the way (iteratively: chains may be deep).
@@ -502,7 +513,7 @@ const changed = (target: Node): boolean => {
     if (l === undefined) {
       // The target's dependencies are all as it read them; back to the link of its subscriber
       if (sp === base) return false;
-      l = stack[--sp] as Link;
+      l = popLink();
       if (process.env.NODE_ENV !== "production") l.S.f &= ~F.Evaluating;
     } else {
       const source = l.S;
@@ -514,11 +525,12 @@ const changed = (target: Node): boolean => {
         stack[sp++] = l;
         l = source.d;
       } else if (l.v === source.v) {
+        if (source.o === Id.Propagated) source.o = Id.None;
         l = l.d;
       } else {
         if (sp === base) return true;
         recompute(l.T);
-        l = stack[--sp] as Link;
+        l = popLink();
         if (process.env.NODE_ENV !== "production") l.S.f &= ~F.Evaluating;
       }
     }
@@ -542,7 +554,7 @@ const mark = (l: Link): void => {
     }
     if (l.n !== undefined) l = l.n;
     else if (sp === base) return;
-    else l = stack[--sp] as Link;
+    else l = popLink();
   }
 };
 
@@ -558,9 +570,11 @@ export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void =
     const l = s.s as Link | undefined;
     if (l !== undefined) {
       if (depth !== 0) {
+        // I4: no new observation or completed validation needs another walk yet.
+        if (s.o === Id.Propagated) return;
         mark(l);
         // A run in progress that read it reads it again through the slow path (I4)
-        s.o = Id.None;
+        s.o = Id.Propagated;
       } else notify(l, value);
     }
   }
@@ -623,23 +637,11 @@ const flush = (runner?: Node): void => {
 };
 
 /**
- * Brings `runner` (popped marked; the flush unmarked it) up to date once no effect or subscription
- * above it is marked (parent-first): `climb` picks the one to validate.
+ * Validate the topmost marked ancestor first. Requeue displaced runners before any user call:
+ * an effect can replace its descendants, a subscription keeps them and either may throw. Each
+ * retry of the flush consumes an entry or unmarks a runner, even on stack overflow.
  */
 const update = (runner: Node): void => {
-  if (runner.o !== undefined) runner = climb(runner);
-  if (changed(runner)) run(runner);
-};
-
-/**
- * The runner to bring up to date for unmarked `runner`: itself if no effect or subscription above
- * it is marked. Else it and each marked one above it but the topmost wait in the queue again,
- * marked (the higher, the sooner), and the topmost, unmarked, is returned (an effect's re-run
- * disposes what it owns; a subscription keeps it, and its fn may throw or mark itself or an owner
- * again). No call in between: a throw strands none, and a stack overflow cannot repeat a climb:
- * each retry of the flush unmarks a runner or consumes an entry.
- */
-const climb = (runner: Node): Node => {
   for (
     let ancestor = runner.o as Node | undefined;
     ancestor !== undefined;
@@ -652,7 +654,7 @@ const climb = (runner: Node): Node => {
       runner.f &= ~F.Marked;
     }
   }
-  return runner;
+  if (changed(runner)) run(runner);
 };
 
 /**
@@ -699,7 +701,10 @@ const run = (runner: Node): void => {
  */
 const repair = (runner: Node): void => {
   if (!(runner.f & F.Persistent)) runner.f &= ~F.Marked;
-  for (let l = runner.d; l !== undefined; l = l.d) if (l.S.f & F.Marked) refresh(l.S);
+  for (let l = runner.d; l !== undefined; l = l.d) {
+    if (l.S.o === Id.Propagated) l.S.o = Id.None;
+    if (l.S.f & F.Marked) refresh(l.S);
+  }
 };
 
 /** Disposes `n`'s children and cleanup nodes, newest first, then calls its cleanup (I8, I9). */
@@ -740,16 +745,16 @@ const destroy = (n: Node): void => {
   unlink(n.d);
   n.d = undefined;
   if (!(n.f & F.Computed)) {
-    // A runner lets its fn go; a computed keeps its getter (F.Disposed marks it dead): V8 recompiles the
-    // getters of computeds whose `g` was written after creation
-    n.g = undefined;
+    // Drop the ancestor and body. A computed keeps its getter: writing `g` after creation
+    // caused V8 to recompile getters. ownerOf still follows `p` until detachment.
+    n.g = n.o = undefined;
     teardown(n);
   }
   // Leaves its owner's list after its teardown, once (I8)
   const p = n.p;
   if (p !== undefined) {
     const older = n.n;
-    n.p = undefined;
+    n.p = n.n = undefined;
     if (p.s === n) p.s = older;
     else p.n = older;
     if (older !== undefined) older.p = p;

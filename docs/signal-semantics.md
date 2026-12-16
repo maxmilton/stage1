@@ -100,10 +100,10 @@ its own reads. A subscription tracks its source only; its user callback runs unt
 **Historical observations — full, semilite, and lite.**
 
 Eligibility depends on each target's retained observations, not merely whether a source was
-written. An observation records a tracked read's outcome in full, including a thrown computed
-outcome, or a subscription's source value. A live execution replaces the previous execution's
-observations with the reads it actually made, including an executed portion that throws
-(ERR-01). A subscription observes its source before invoking its callback.
+written. In full and semilite a tracked read records its outcome, including a computed failure.
+A subscription observes its source before invoking its callback. A live execution replaces
+the previous execution's observations with the reads it actually made, including an executed
+portion that throws (ERR-01).
 
 For values other than `NaN`, without `trigger` or further callback writes, restoring a source to
 a subscriber's last delivered value before delivery suppresses that delivery. Subscribers
@@ -177,8 +177,7 @@ when total getter counts match. Both sampling times in the
 [hide/change/show example](signal-design.md#validation-demand-decisions) are permitted. This
 does not permit resampling a clean cache or evaluating without the demand described above.
 
-**Semilite:** a failed evaluation that read no dependency is not cached: nothing could invalidate
-it, so each read evaluates the getter again and gets that evaluation's failure.
+An evaluation that reads no dependencies keeps its outcome, including a failure, across reads.
 
 ## RUN-01
 
@@ -188,9 +187,8 @@ it, so each read evaluates the getter again and gets that evaluation's failure.
 on creation. Explicit creation can therefore nest callbacks. Writes made during a callback do
 not start write-driven notification inside that callback; delivery waits for its return and any
 enclosing batch. A write at rest drains eligible synchronous work before returning or throwing.
-Initial runner execution and full disposal also hold write-driven delivery until their
-boundary ends. Semilite disposal does not: a write made by a cleanup that `dispose` runs outside
-every batch and callback is delivered before that cleanup returns.
+Initial runner execution also holds delivery. In full and semilite, explicit disposal holds
+delivery until cleanup finishes, including when the cleanup writes several signals.
 
 A differing write or trigger makes its existing subscribers and affected downstream targets
 candidates for validation; that is not itself permission to invoke every callback. At a delivery
@@ -256,10 +254,10 @@ It does not invoke `fn` for an already disposed owner and returns `undefined` in
 `within` nor a scope implicitly batches; their writes at rest can deliver immediately. The owner
 dying during `within` is subject to the documented limitation.
 
-When an invalidated descendant is eligible for synchronous delivery, invalidated reactive
-ancestors are validated first. A rerunning effect can therefore dispose its old descendant
-before that descendant executes. A scheduled ancestor's pending request does not freeze its
-existing children or constitute a live rerun.
+A descendant may begin write-driven execution only after invalidated reactive ancestors have
+had their turn to replace it. A rerunning effect disposes its old descendant before that
+descendant could execute. A subscription retains its children. A pending request for a
+scheduled ancestor leaves the existing children active until a live rerun.
 
 ## LIFE-01
 
@@ -293,12 +291,8 @@ guarantee is implied.
 **Semilite:** nothing is owned: a runner or computed lives until it is disposed, wherever it was
 created, and disposing a runner ends only that runner. Its cleanup is the function its last run
 returned, invoked once, untracked, before the next run or on disposal (at run completion when the
-run disposed it). A cleanup failure is not caught: it propagates to the write, batch end,
-scheduler callback or `dispose` that ran the cleanup, as an ordinary callback error (ERR-01).
-Disposal still completes, but a rerun that the cleanup preceded does not execute: the runner keeps
-the observations of its last executed run, and a later invalidation that leaves one of them
-unsatisfied runs it. `dispose(computed)` drops the computed's dependencies; reading it afterwards
-is outside DOMAIN-01.
+run disposed it). As in full, a cleanup failure does not cancel that rerun. Disposing a computed
+drops its dependencies. Reading it afterwards is outside DOMAIN-01.
 
 **Ultralite:** `sub` returns the signal itself as a handle to its current subscription. Disposal
 is idempotent only until a new subscription is installed. Do not reuse an old handle to dispose an earlier

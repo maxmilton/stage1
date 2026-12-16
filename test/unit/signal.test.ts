@@ -6429,6 +6429,57 @@ describe("Quality: depth", () => {
 });
 
 describe("Quality: memory", () => {
+  test("a retained disposed effect lets its ancestor runner go", async () => {
+    expect.assertions(1);
+    const keep: Effect[] = [];
+    const alive = await survivors(() => {
+      const parent = effect(() => {
+        keep.push(effect(() => {}));
+      });
+      dispose(parent);
+      return parent;
+    });
+    for (const handle of keep) dispose(handle);
+    expect(alive).toBeLessThan(10);
+  });
+
+  test("a retained disposed child lets its older sibling go", async () => {
+    expect.assertions(1);
+    const keep: Effect[] = [];
+    const alive = await survivors(() => {
+      let older!: Effect;
+      const parent = scope(() => {
+        older = effect(() => {});
+        keep.push(effect(() => {}));
+      });
+      dispose(parent);
+      return older;
+    });
+    for (const handle of keep) dispose(handle);
+    expect(alive).toBeLessThan(10);
+  });
+
+  test("a completed validation releases its deep dependency path", async () => {
+    expect.assertions(1);
+    const refs: WeakRef<object>[] = [];
+    const root = scope(() => {
+      const s = signal(0);
+      let tip: Signal<number> | Computed<number> = s;
+      for (let i = 0; i < 64; i++) {
+        const previous: Signal<number> | Computed<number> = tip;
+        tip = computed(() => get(previous) + 1);
+        refs.push(new WeakRef(tip));
+        get(tip);
+      }
+      set(s, 1);
+      get(tip);
+    });
+    dispose(root);
+    await Bun.sleep(0); // Release the current job's WeakRef targets.
+    Bun.gc(true);
+    expect(refs.filter((ref) => ref.deref()).length).toBeLessThan(32);
+  });
+
   test("a disposed scheduled effect's retained callback does not retain its last observed value", async () => {
     expect.assertions(1);
     const jobs: (() => void)[] = [];
