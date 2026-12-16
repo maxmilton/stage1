@@ -37,6 +37,7 @@ export const GROUPS = {
   rows: {
     cases: ["rows_create", "rows_update10th", "rows_select", "rows_clear", "rows_create10k"],
   },
+  app: { cases: ["cart_quantity", "seat_feed", "detail_select"] },
   mem: { cases: ["mem_signal", "mem_sub"] },
 } as const;
 

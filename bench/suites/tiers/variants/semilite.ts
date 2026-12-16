@@ -1,2 +1,11 @@
 // The semilite tier.
-export { batch, dispose, get, set, signal, sub } from "stage1/src/semilite/signal.ts";
+export {
+  batch,
+  computed,
+  dispose,
+  effect,
+  get,
+  set,
+  signal,
+  sub,
+} from "stage1/src/semilite/signal.ts";

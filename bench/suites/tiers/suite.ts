@@ -11,6 +11,7 @@ import { sizeEntries } from "./size.ts";
 const VARIANTS = `${import.meta.dir}/variants`;
 const REQUIRED = ["signal", "get", "set", "sub", "dispose"] as const;
 const ADAPTER = [...REQUIRED, "batch"];
+const APP_ADAPTER = [...ADAPTER, "computed", "effect"];
 
 const variantFile = (variant: string): string => {
   const file = `${VARIANTS}/${variant}.ts`;
@@ -18,6 +19,9 @@ const variantFile = (variant: string): string => {
     throw new Error(`No variant ${variant} (${file})`);
   return file;
 };
+
+const entry = adapterEntry(ADAPTER, variantFile, `${import.meta.dir}/cases.ts`);
+const appEntry = adapterEntry(APP_ADAPTER, variantFile, `${import.meta.dir}/app.ts`);
 
 export const suite: Suite = {
   name: "tiers",
@@ -38,15 +42,17 @@ export const suite: Suite = {
     const module = (await import(variantFile(variant))) as Record<string, unknown>;
     const missing = REQUIRED.filter((name) => typeof module[name] !== "function");
     if (missing.length > 0) throw new Error(`${variant}: no adapter export ${missing.join(", ")}`);
-    const { batch, singleSub } = module;
+    const { batch, computed, effect, singleSub } = module;
     if (batch !== undefined && typeof batch !== "function")
       throw new Error(`${variant}: batch must be a function or undefined`);
     if (singleSub !== undefined && typeof singleSub !== "boolean")
       throw new Error(`${variant}: singleSub must be a boolean or undefined`);
     const na = [...(batch ? [] : BATCH_CASES), ...(singleSub ? MULTI_SUB_CASES : [])];
+    if (!batch || typeof computed !== "function" || typeof effect !== "function")
+      na.push(...GROUPS.app.cases);
     return { meta: { variant }, na: new Set(na) };
   },
-  entry: adapterEntry(ADAPTER, variantFile, `${import.meta.dir}/cases.ts`),
+  entry: (...args) => (args[2] === "app" ? appEntry : entry)(...args),
   prelude: `${import.meta.dir}/prelude.ts`,
   heapGroups: ["mem"],
   size: { entries: sizeEntries },

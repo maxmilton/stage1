@@ -41,7 +41,13 @@ leave; a case n/a on ultralite comes last in its group.
 |           | `rows_update10th`                         | a label write to every 10th of 1000 rows                                                                            |
 |           | `rows_select`                             | a selection: the old row's `selected` written false, the new one's true                                             |
 |           | `rows_clear`                              | a row's two subscriptions disposed (1000 per timed interval)                                                        |
+| `app`     | `cart_quantity`                           | one quantity edit with reactive line total, cart summary and delivery threshold                                     |
+|           | `seat_feed`                               | one batch of four seat sales, with an order update when a pick is lost                                              |
+|           | `detail_select`                           | select a record and update a pane whose effect reads that record                                                    |
 | `mem`     | `mem_signal`, `mem_sub`                   | bytes per signal, and per subscription, of 100 000 held after a collection                                          |
+
+The `app` group uses native computeds and effects in full and semilite. Lite and ultralite show
+these cases as n/a. The seat-map case restores mounted fixtures outside the timed intervals.
 
 Nodes are plain objects, so every engine runs every group. Values written differ from the last one,
 except in `set_equal`, so a write is never skipped unless the case says so. Cases with an outcome
@@ -75,6 +81,7 @@ T=bench/tool/bench.ts
 bun $T run tiers --mode=smoke
 bun $T run tiers --mode=screen --rounds=6 --budget=20m   # ~100 s per round on three engines
 bun $T run tiers --cases='^(rows|ui)' --mode=confirm
+bun $T run tiers full semilite --cases='^(cart_quantity|seat_feed|detail_select)$' --mode=smoke
 bun $T size tiers                                        # state, sub1, sub8
 bun $T diag tiers ultralite --case=set_idle --engine=bun --what=jsc
 ```
