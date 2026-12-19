@@ -1,29 +1,51 @@
-// Full signals. Public rules live in ../docs/signal-semantics.md. See ../docs/signal-design.md
-// for examples, permitted variation, verification and limits.
+// Full signals combine dependency tracking with ownership. Dependency links connect sources
+// to subscribers. The ownership tree determines which resources a rerun or disposal retires.
+// The delivery queue holds runners that may need work. All three structures share `Node`.
 //
-// Three structures share Node. Dependency links connect sources to their readers. The ownership
-// tree orders teardown. The queue holds runners that may need delivery. These invariants apply
-// at the indicated boundaries, excluding native stack exhaustion.
+// A differing write updates storage immediately. At rest, if the only subscriber is a
+// runner, we can check it directly. Otherwise we mark candidates and queue runners.
+// A queued runner may already be current or disposed by the time its turn arrives.
 //
-// I1  Marking visits each newly marked target's subscribers. Validation clears marks on
-//     descent. A pending scheduler request may leave later dependencies marked until commit.
-// I2  Each link records one observed outcome or the private force sentinel. A single mismatch
-//     suffices for delivery. Proving a target current requires its entire history.
-// I3  An owner chains children newest first. Each runner also knows its nearest runner
-//     ancestor, bypassing scopes during delivery. ownerOf follows the actual tree instead.
-// I4  A source stamp can certify a repeated read or a completed propagation walk. These
-//     uses exclude each other. See track, changed, set, and repair, and LIMIT-04 on ID reuse.
-// I5  During collection `v` is the last collected link. Only the prefix through that cursor
-//     belongs to this run. On exit `v` holds the outcome or cleanup, even on partial execution.
-// I6  Effects clear self-invalidation after repairing their paths. Subscriptions remain
-//     candidates so their own writes can converge.
-// I7  `depth` holds delivery across initial runner calls, batches, disposal, and flushes.
-//     At rest a `scope` or `within` can still supply an owner. A computed read can set a tracker.
-// I8  A child stays linked through teardown so reentrant disposal can finish remaining work.
-// I9  Cleanup failures cannot interrupt teardown. A delivery caused by cleanup can still throw.
-// I10 Scheduled checks preserve live links, cleanup, and children. A scheduled effect uses
-//     `F.Persistent` between live passes. `F.Requested` excludes the runner from marking and
-//     direct delivery until commit. Computeds on the path must still be invalidated.
+// See ../docs/signal-semantics.md for the contract and ../docs/signal-design.md for examples
+// and limits. These implementation invariants assume the native stack has room to finish.
+//
+// I1  Marking follows newly marked computeds to their subscribers and stops at targets
+//     already marked. Validation clears marks on descent. If it stops at the first mismatch,
+//     later dependencies can stay marked until a live run or scheduled commit.
+// I2  Each link records one observed outcome or the private force sentinel. A run can
+//     retain several links to one source if it reads again after a write. One mismatch
+//     establishes that a candidate needs work. All observations must match to prove it
+//     current. A mismatch alone cannot initiate delivery.
+// I3  Each runner knows its nearest runner ancestor, skipping scopes. Checking marked
+//     ancestors first lets an effect replace its descendants before they run. A
+//     subscription keeps its children across calls. `ownerOf` follows the actual tree.
+// I4  The source stamp `o` has two uses. Before ID reuse (LIMIT-04), a match with `runId`
+//     means this run already linked the source. Nested runs restore the enclosing ID
+//     but can overwrite the source's stamp. Recomputing a source resets its stamp.
+//     A held write to an observed signal marks existing paths and replaces the read
+//     stamp with `Id.Propagated`. This makes a later read track again. Later held
+//     writes can skip that walk until a tracked read, a matching comparison during
+//     validation, or self-write repair reopens a path.
+// I5  While collecting dependencies, the target's `v` starts undefined and points to
+//     the last link collected. Only the prefix through that cursor belongs to this run.
+//     On exit `v` holds the outcome or cleanup, even if execution stopped at a throw.
+// I6  An effect marked during its own run clears its mark at completion. It then refreshes
+//     marked dependencies so later writes can reach it again (I1). Its links keep what
+//     it actually read. A subscription stays marked so its own writes can cause another call.
+// I7  While `depth` is positive, writes cannot start a nested flush. The outermost batch,
+//     initial runner call, or disposal drains queued work on exit. A flush drains its
+//     own queue. `scope` and `within` set an owner without raising `depth`. A computed
+//     read can set a tracker even at depth zero.
+// I8  Teardown drains children and deferred cleanups together, newest first, then calls
+//     the owner's returned cleanup. A child stays linked through teardown so reentrant
+//     disposal can finish the remaining work.
+// I9  Cleanup failures cannot interrupt teardown. Delivery caused by cleanup writes can
+//     still throw when the outermost hold ends.
+// I10 Scheduled checks preserve the last live observations, cleanup, and children. A
+//     scheduled effect uses `F.Persistent` between live passes. While `F.Requested` is set,
+//     marking and direct delivery skip the runner. Its computeds still need invalidation
+//     for other readers. The host callback clears the request and revalidates before
+//     starting a live pass.
 
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
 // Short names, `=== undefined` tests and chained assignments are deliberate (bytes; V8 speed), and

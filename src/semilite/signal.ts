@@ -1,14 +1,34 @@
-// Semilite uses the same observation and delivery rules as full, with independent lifetimes.
-// See ../../docs/signal-semantics.md and ../../docs/signal-design.md.
+// Semilite has signals, computeds, effects, and subscriptions without an ownership tree.
+// Rerunning or disposing an effect does not dispose runners it created. Observation,
+// batching, and scheduling follow the same rules as full.
+// See ../../docs/signal-semantics.md for the contract and ../../docs/signal-design.md
+// for the design and limits.
 //
-// One shape serves signals, computeds and runners. A clean successful source has no flags.
-// Failure and invalidation are independent, so a failed computed still propagates marks.
-// Subscriber lists end at the source on the newer side, making unlink uniform.
+// A differing write updates storage immediately. At rest, if the only subscriber is a
+// runner, we can check it directly. Otherwise marking follows computeds to their
+// subscribers and queues runners. Marking follows a chain in one stack frame and
+// recurses at branches. Validation can recurse down a chain to refresh marked computeds
+// before comparing their outcomes with the candidate's recorded observations.
 //
-// Sources use o for the last read stamp or a coalesced write (full I4, LIMIT-04).
-// Runners use o for delivery mode. Only effects and computeds collect dynamic dependencies.
-// Subscriptions observe through one permanent link. Scheduled checks request work without
-// opening a tracking frame or replacing the live observations and cleanup.
+// Writes during a callback or batch cannot start a nested pass. The current pass or
+// outermost caller drains the queue, checking each marked runner before it runs.
+// An effect suppresses its own redelivery and repairs marked paths even if it throws.
+// A subscription can run again after writing its source. It has one fixed link and
+// its callback runs untracked. Only effects and computeds collect dynamic dependencies.
+//
+// One node shape serves sources and runners. The newest subscriber link points back to
+// its source. Both sources and links expose `n`, so unlinking needs no special head case.
+// A source's stamp `o` lets repeated reads skip linking and held writes skip repeated
+// propagation (full I4, LIMIT-04). A runner uses `o` for its delivery mode.
+//
+// Computeds evaluate on demand and cache both returns and throws, even with no dependencies.
+// A signal or clean successful computed has no flags. Failure and invalidation have separate
+// bits so a failed computed can still pass marks on to its subscribers.
+//
+// Scheduled runners start live. A scheduling check only requests work, so it needs no
+// tracking frame and keeps the live links and cleanup. While a request is pending the
+// runner can stay marked without a queue entry. The host callback releases the mark
+// and revalidates the last live observations before starting a live pass.
 
 // oxlint-disable id-length no-use-before-define no-multi-assign no-param-reassign
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env

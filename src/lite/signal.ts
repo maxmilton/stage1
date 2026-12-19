@@ -1,22 +1,38 @@
-// Lite subscriptions. See ../../docs/signal-semantics.md and ../../docs/signal-design.md.
-// Each source has a list of independent targets. A pass walks the current source before
-// popping the next one. The following invariants explain the shared mutable state.
+// Lite supports direct subscriptions without dependency tracking or ownership.
+// Writes update storage immediately. At rest, synchronous delivery finishes before
+// `set` returns. During a callback or batch, writes queue observed sources for later
+// delivery. Initial calls from `sub` and `scheduledSub` are always synchronous.
 //
-// I1 A single hold covers the entire pass. Restoring the outermost hold starts a drain.
-//    Initial callbacks can nest but cannot start a second notification walk.
-// I2 Queue membership q lasts until the source's turn starts. Clear it before user code
-//    so a self-write can request another turn. Space scales with distinct pending sources.
-// I3 Record the delivered value before calling the subscriber, including on a throw.
-//    A trigger replaces existing records with the private queue sentinel.
-// I4 Each target's p points to its newer neighbour or the source. Both expose s, so
-//    unlink needs no head case. Clearing p permanently cancels this handle.
-// I5 The shared continuation walk.n survives user code. Disposal repairs it before
-//    clearing a target, including when several successive targets disappear.
-// I6 The queue doubles as the no-error sentinel. An ordinary throw leaves the pass
-//    draining. Restoring a saved boolean twice is safe if the initial drain throws.
-// I7 A scheduled wrapper keeps the last live observation separately from the core's
-//    record. It must consume force before submission, even with a request pending.
-//    A retained host job reaches the wrapper only through target.g, cleared on disposal.
+// See ../../docs/signal-semantics.md for the contract and ../../docs/signal-design.md
+// for the design and limits. These invariants explain the shared state in this tier.
+//
+// I1 A pass walks the current source's targets before popping the next pending source.
+//    `held` stays true throughout the pass. Initial calls and batches save and restore
+//    it so nested calls cannot start a second walk. Restoring false drains queued work.
+// I2 Each source has at most one queue entry. Set `q` on insertion and clear it at the
+//    start of the source's turn, even if all targets have gone. A self-write can then
+//    request another turn. Queue length depends on the number of distinct pending sources.
+// I3 Compare each target's record with the source's current value. Subscribers created
+//    mid-batch may have seen different values. Record before calling the subscriber so
+//    a throw still counts as an observation. `trigger` invalidates existing records by
+//    replacing them with the private queue object.
+// I4 Each target is an independent subscription handle. Its `p` points to a newer target
+//    or the source. Both expose `s`, so unlinking needs no special head case. Disposal
+//    clears the target's references. A disposed handle cannot affect a later subscription.
+// I5 `walk.n` holds the next target across a callback. Disposing that target advances
+//    the cursor before clearing its links. Update the cursor even on a matching record
+//    so a completed walk retains no target.
+// I6 A pass catches callback failures, finishes draining, then rethrows an encountered
+//    error. Using the private queue as the no-error sentinel lets us rethrow even `undefined`.
+//    If the initial call or its at-rest drain throws, `sub` disposes the new subscription
+//    because the caller receives no handle.
+// I7 A scheduled wrapper keeps the last value delivered to user code in `last`.
+//    On every notification the walk sets `forced = target.v === queue` before replacing
+//    the target's record with the current value. An idle or pending wrapper copies
+//    the sentinel to `last` if forced, even when no new request is needed. This happens
+//    before any user code runs. Initial calls and live commits ignore `forced`, so
+//    nested calls need no save and restore.
+//    A host job reaches the wrapper only through `target.g`, cleared on disposal.
 
 // oxlint-disable id-length no-use-before-define no-multi-assign no-param-reassign max-depth
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
@@ -145,6 +161,7 @@ export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effe
     leave(wasHeld);
   } catch (error) {
     dispose(target as unknown as Effect);
+    // If the drain threw, this second leave safely restores the same saved boolean.
     leave(wasHeld);
     throw error;
   }

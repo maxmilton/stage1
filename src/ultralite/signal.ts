@@ -1,14 +1,20 @@
-// Ultralite calls its single subscriber directly. See ../../docs/signal-semantics.md.
-// There is no queue, batch, scheduler or module-level delivery state.
+// Ultralite is a mutable value with one optional callback. Subscribing allocates no
+// additional object. Fan-out belongs inside the callback. There is no queue, batch,
+// scheduler, or module-level delivery state.
 //
-// I1 The signal is its own subscription handle. A stale handle would stop a replacement.
-//    A failed initial call clears the slot, including any replacement installed by that call.
-// I2 Every signal has the same two fields. Keep an empty callback slot undefined. A no-op
-//    function makes the call site polymorphic. A boolean saved no gzip bytes and made
-//    subscribed writes 14–20% slower in the V8 5.1 baseline compiler on older TVs.
+// A differing write stores the value and calls any subscriber immediately. Errors
+// propagate to the writer. Each nested delivery consumes stack space, so long chains
+// can overflow. Writing a list's items from its own callbacks can reenter reconciliation,
+// which is unsupported and throws in development.
 //
-// A write inside a callback recurses immediately, one frame per write. In particular,
-// writing a list's items from its own callbacks would reenter reconciliation.
+// See ../../docs/signal-semantics.md for the contract and ../../docs/signal-design.md
+// for the design and limits.
+//
+// I1 The signal is its own subscription handle. Disposing an old handle stops the
+//    current subscription. A failed initial call clears the slot, including any
+//    replacement installed by that call.
+// I2 Every signal has the same two fields, the value `v` and callback `g`. Keep the
+//    empty slot undefined. A no-op function makes the call site polymorphic on V8.
 
 // oxlint-disable id-length node/no-process-env no-use-before-define
 
@@ -18,6 +24,8 @@ import { checkNaN, report, valueName } from "../dev.ts";
 interface Source {
   /** The current value. */
   v: unknown;
+  // Using false for the empty slot saved no gzip bytes and made subscribed writes
+  // 14–20% slower in the V8 5.1 baseline compiler on older TVs.
   /** The subscription's callback; undefined while there is none. */
   g: ((value: unknown) => void) | undefined;
 }
