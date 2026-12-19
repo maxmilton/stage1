@@ -48,14 +48,13 @@
 //     starting a live pass.
 
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
-// Short names, `=== undefined` tests and chained assignments are deliberate (bytes; V8 speed), and
-// dev checks read process.env.
+// Short fields, explicit undefined checks and chained assignments help size and speed.
 // oxlint-disable id-length no-continue no-multi-assign no-negated-condition no-shadow
 // oxlint-disable node/no-process-env unicorn/no-negated-condition unicorn/no-useless-undefined
 // oxlint-disable typescript/explicit-member-accessibility
 // oxlint-disable typescript/non-nullable-type-assertion-style typescript/no-unsafe-call
 // oxlint-disable typescript/prefer-optional-chain
-// The const enums are plain bit flags and numbers:
+// Both const enums compile to numbers.
 // oxlint-disable oxc/bad-bitwise-operator
 
 import {
@@ -69,21 +68,20 @@ import {
   valueName,
 } from "./dev.ts";
 
-/** Encodes node kinds and states. */
 // oxlint-disable typescript/prefer-literal-enum-member unicorn/prefer-math-trunc
 const enum F {
-  Signal = 0, // signal: no bits; test kinds with !(f & (F.Computed | F.Runner | F.Persistent))
+  Signal = 0, // No kind bits. Test the kind separately from state flags.
   Computed = 1 << 0,
-  Runner = 1 << 1, // effect or subscription
-  Persistent = 1 << 2, // scope or cleanup; with F.Runner: subscription or scheduled effect between live runs
-  Marked = 1 << 3, // a dependency may have changed since the last run or evaluation
+  Runner = 1 << 1, // Effect or subscription.
+  Persistent = 1 << 2, // Scope, cleanup, subscription or scheduled effect between live runs.
+  Marked = 1 << 3, // New computed or possible dependency change.
   Disposed = 1 << 4,
-  Thrown = 1 << 5, // computed: its getter threw; `v` is a box `{ v }` of the error
-  Check = 1 << 6, // scheduled subscription outside its live pass
-  Requested = 1 << 7, // the host owes this runner a check
-  Evaluating = 1 << 8, // dev builds only: a computed in evaluation or validation
+  Thrown = 1 << 5, // The computed's `v` holds a box containing the thrown payload.
+  Check = 1 << 6, // Scheduled subscription outside its live pass.
+  Requested = 1 << 7, // The host owes this runner a check.
+  Evaluating = 1 << 8, // Development only. A computed in evaluation or validation.
 } // oxlint-enable typescript/prefer-literal-enum-member unicorn/prefer-math-trunc
-/** Run ids wrap below 2^30 to stay small integers; None is no run's. */
+/** Run IDs wrap below 2^30 to stay small integers. Negative stamps never name a run (LIMIT-04). */
 const enum Id {
   Mask = 0x3fffffff,
   None = -1,
@@ -91,27 +89,27 @@ const enum Id {
 }
 
 /**
- * An object literal, made in one place (`track`) in this field order: with a class, a GC after the
- * last Link died deoptimized every function that used one (V8).
+ * Keep one literal shape in `track`. With a class, V8 deoptimised callers after GC collected
+ * the last link.
  */
 interface Link {
   S: Node; // source (dependency)
   T: Node; // target (subscriber)
-  v: unknown; // the value the target read from the source (I2)
-  d: Link | undefined; // next dependency of T (continues T's `d`)
-  p: Link | undefined; // previous (newer) subscriber link of S
-  n: Link | undefined; // next (older) subscriber link of S (named apart from Node.s: sharing it stops JSC inlining run)
+  v: unknown; // Observed outcome (including a failure box) or the private queue after a trigger.
+  d: Link | undefined; // Next dependency of T, in read order.
+  p: Link | undefined; // Newer subscriber link of S.
+  n: Link | undefined; // Older link of S. Naming it `s` like Node.s blocked JSC inlining of `run`.
 }
 
 class Node {
-  declare f: F; // bit flags
-  declare v: unknown; // signal/computed: value (or error, F.Thrown); runner: its cleanup; running: cursor (I5)
-  declare g: (() => unknown) | undefined; // computed getter; runner fn; scope fn (body only)
-  declare d: Link | undefined; // dependency links, in read order
-  declare s: Link | Node | undefined; // source: subscriber links; owner: children
-  declare o: Node | number | undefined; // source: stamp (I4); runner/scope: nearest ancestor runner (I3)
-  declare n: Node | undefined; // older sibling
-  declare p: Node | undefined; // newer sibling, or the owner (I3)
+  declare f: F; // Node kind and state.
+  declare v: unknown; // Source outcome, cleanup or dependency cursor during tracking (I5).
+  declare g: (() => unknown) | undefined; // Computed getter, runner body or one-shot scope body.
+  declare d: Link | undefined; // Dependencies in read order.
+  declare s: Link | Node | undefined; // Subscriber links on sources, children on owners.
+  declare o: Node | number | undefined; // Source stamp (I4) or nearest ancestor runner (I3).
+  declare n: Node | undefined; // Older sibling.
+  declare p: Node | undefined; // Newer sibling or owner (I3).
   constructor(f: F, g: (() => unknown) | undefined, v: unknown, p: Node | undefined) {
     this.f = f;
     this.v = v;
@@ -135,68 +133,68 @@ export interface ReadonlySignal<out T> {
   readonly [brand]: "signal";
 }
 
-/** A writable signal view: T bounds what can be read, and W what can be written. */
+/** A writable signal view. `T` bounds reads and `W` bounds writes. By default `W` is `never`. */
 export interface AnySignal<out T = unknown, in W extends T = never> extends ReadonlySignal<T> {
   readonly [writable]: (value: W) => void;
 }
 
 /** A writable signal, invariant in its value type. */
 export interface Signal<in out T> extends ReadonlySignal<T> {
-  /** Type only: writable aliases cannot widen the value type. */
+  /** Type only. A writable alias cannot widen the value type. */
   readonly [writable]: (value: T) => void;
 }
 
-/** An opaque handle to a computed outcome. */
+/** An opaque handle to a computed outcome. Read it with `get`. */
 export interface Computed<out T> {
   readonly [brand]: "computed";
   readonly [valueType]: T;
 }
 
+/** A handle for disposing an effect or subscription, including scheduled runners. */
 export interface Effect {
   readonly [brand]: "effect";
 }
 
+/** A handle for disposing a scope and everything it owns. */
 export interface Scope {
   readonly [brand]: "scope";
 }
 
-/** The owner of what is created now. */
+/** Current owner for newly created resources. */
 let owner: Node | undefined;
 /** The target whose reads are being tracked. */
 let tracker: Node | undefined;
-/** The running target's id (I4). */
+/** ID of the current tracking frame (I4). */
 let runId = 0;
-/** The last run id handed out. */
+/** Nested runs restore `runId` but never roll back this counter. */
 let lastRunId = 0;
-/** Batches, flushes, first runs and disposals in progress: runners wait while above 0 (I7). */
+/** Batches, flushes, initial runner calls and disposals block nested flushes (I7). */
 let depth = 0;
-/** Runners to execute (a stack: the flush pops the newest entry); also a value no node holds (I2). */
+/** Candidate stack. The array itself doubles as the private force and no-error sentinel. */
 const queue: (Node | undefined)[] = [];
 let tail = 0;
-/** Walk stack (links), shared by mark and changed; each walk pops back to where it started. */
+/** Nested graph walks share this stack. Each stops at its own starting depth. */
 const stack: (Link | undefined)[] = [];
 let sp = 0;
 
+/** Creates a writable signal. Read it with `get` or `.v` and write it with `set`. */
 export const signal = <T>(value: T): Signal<T> =>
   new Node(F.Signal, undefined, value, undefined) as unknown as Signal<T>;
 
-/** A new node, the newest child of the current owner (I3). */
 const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
   const o = owner;
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) {
       report("critical", "effect, sub, computed, scope, or defer inside a computed");
     }
-    // The owner disposed itself in this run: its end disposes what the rest creates, so only a
-    // cleanup (it then runs) is meaningful. A subscription's call is exempt, however deep the owner: it may
-    // be a list's reconcile that cannot stop when a row's cleanup or effect disposed the subscription; the
-    // ends of the runs in progress dispose what the rest made, silently (an owner disposed during
-    // `within` may have no such end: `within` checks it when fn returns)
+    // An active owner drains late cleanups on exit. A subscription may also need to finish
+    // reconciling rows after a child disposed it. Suppress this diagnostic throughout that
+    // call. `within` checks for surviving children separately (LIMIT-02).
     if (o !== undefined && o.f & F.Disposed && subDepth === 0 && g !== undefined) {
       report("critical", "effect, sub, computed, or scope under a disposed owner");
     }
-    // Unscoped: made straight under a re-running wiring (an effect or subscription), and not a scope
-    // (F.Persistent with a fn; a subscription, F.Runner|F.Persistent, and a cleanup node, F.Persistent with none, are not)
+    // Only a scope has exactly F.Persistent and a body. A deferred cleanup has no body,
+    // and a subscription also has F.Runner. Neither gives the row its own lifetime.
     checkRow(
       o,
       o !== undefined && (o.f & F.Runner) !== 0 && (f !== F.Persistent || g === undefined),
@@ -215,25 +213,25 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
 };
 
 /**
- * A lazy memo of `fn`: valid cached reads preserve its value, including object identity. Reads
- * through `get` track dependencies; untracked reads are snapshots taken when the getter evaluates.
- * See ../docs/signal-semantics.md (COMP-01) for getter restrictions and cache validity.
+ * Caches the result or thrown value of `fn` on demand. Tracked reads determine when the
+ * cache needs validation. A valid cache preserves object identity and untracked samples.
+ * Getters must not write or trigger signals, create runners, computeds or scopes, dispose
+ * resources, register cleanups or access ownership or context.
  */
 export const computed = <T>(fn: () => T): Computed<T> =>
   create(F.Computed | F.Marked, fn, undefined) as unknown as Computed<T>;
 
 /**
- * First run of a new effect, subscription or scope: no teardown or trim (a first run only appends
- * links), and the tracker, owner and run id given back. An effect or subscription holds the flush
- * during its initial call, like a batch (a scope's body does not: I7); if the run or the flush
- * after it throws, the node is disposed.
+ * A first run only appends links. Hold delivery for runners, but let a scope's writes drain
+ * immediately unless already held. If creation or its drain throws, the caller gets no handle,
+ * so dispose the node before propagating the error.
  */
 const init = (n: Node): Node => {
   const po = owner;
   const pt = tracker;
   const pr = runId;
   const d = depth;
-  // Nearest ancestor runner (I3): its owner if that is a runner, else its owner's ancestor runner
+  // Skip scopes when recording the nearest runner that gets priority during delivery (I3).
   n.o = po === undefined || po.f & F.Runner ? po : po.o;
   owner = n;
   if (n.f & F.Runner) {
@@ -247,11 +245,11 @@ const init = (n: Node): Node => {
     tracker = pt;
     runId = pr;
     if (process.env.NODE_ENV !== "production") checkReturn(n);
-    // Disposed during its run: dispose what the rest of it linked and made, and its cleanup
+    // An active body can finish after disposal and leave new links, children or a cleanup.
     if (n.f & F.Disposed) destroy(n);
     else if (n.f & F.Marked) repair(n);
     if (n.f & F.Runner) leave();
-    // A scope never runs again: it lets its fn (and what that holds) go
+    // Release the one-shot scope body and its captures.
     else n.g = undefined;
   } catch (error) {
     owner = po;
@@ -265,17 +263,18 @@ const init = (n: Node): Node => {
 };
 
 /**
- * Runs now and tracks synchronous reads. A live rerun replaces owned resources and the
- * returned cleanup. Writes during this run do not by themselves cause another run (RUN-02).
+ * Runs now and tracks synchronous reads. Before a live rerun, dispose owned resources and
+ * call the previous cleanup untracked. Writes during teardown or execution do not by
+ * themselves cause another run.
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
 export const effect = (fn: () => void | (() => void)): Effect =>
   init(create(F.Runner, fn, undefined)) as unknown as Effect;
 
 /**
- * Observes one source and calls fn untracked. The initial observation is synchronous.
- * Later calls retain owned resources and can converge after a self-write. A failed
- * computed read throws before fn starts.
+ * Calls `fn` untracked with the source's value now and on later changes or triggers.
+ * A failed computed read throws before `fn` starts. Self-writes can cause another call
+ * after `fn` returns. Owned resources survive subsequent calls.
  */
 export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) => void): Effect =>
   init(
@@ -283,7 +282,7 @@ export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) =
       F.Runner | F.Persistent,
       (): void => {
         const value = get(source);
-        // `init` or the flush gives the tracker back
+        // Only the source read belongs to the subscription. The enclosing run restores tracking.
         tracker = undefined;
         if (process.env.NODE_ENV !== "production") {
           subDepth++;
@@ -299,14 +298,14 @@ export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) =
   ) as unknown as Effect;
 
 /**
- * Runs `fn` once, untracked, as the owner of what it creates; a returned function runs when the
- * scope is disposed, after its children.
+ * Runs `fn` once, untracked, without batching its writes. The scope owns resources created
+ * in the call and runs any returned cleanup after its children on disposal.
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
 export const scope = (fn: () => void | (() => void)): Scope =>
   init(create(F.Persistent, fn, undefined)) as unknown as Scope;
 
-/** Calls `fn` when the current owner is disposed or, for an effect, before its next run. */
+/** Registers `fn` on the current owner for untracked cleanup at disposal or before a rerun. */
 export const defer = (fn: () => void): void => {
   if (process.env.NODE_ENV !== "production" && owner === undefined) {
     report("warn", "defer without an owner from effect, sub, or scope; its fn is never called");
@@ -314,11 +313,12 @@ export const defer = (fn: () => void): void => {
   create(F.Persistent, undefined, fn);
 };
 
+/** Reads a signal or computed. A tracked read records the outcome even if the computed throws. */
 export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
   const n = source as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(n, "get", "a signal or computed");
-  // Signals and current computeds take one test; dev builds also send disposed and running ones,
-  // and runners (a cast reaches them: a tracked read would overwrite their ancestor runner, `o`)
+  // Keep successful cached reads on the signal path. Reject runners and scopes in development
+  // before tracking could overwrite their ancestor pointer with a read stamp.
   if (
     n.f
     & (process.env.NODE_ENV !== "production"
@@ -332,7 +332,7 @@ export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
   return n.v as T;
 };
 
-/** `get` of a computed that is marked (or new) or holds an error. */
+/** Track before rethrowing so a reader that catches the failure can observe recovery. */
 const pull = (n: Node): unknown => {
   if (process.env.NODE_ENV !== "production") {
     if (n.f & (F.Runner | F.Persistent)) report("critical", "get of an effect, sub, or scope");
@@ -355,12 +355,11 @@ const track = (source: Node, target: Node): void => {
   const c = target.v as Link | undefined;
   const next = c === undefined ? target.d : c.d;
   if (next !== undefined && next.S === source) {
-    // Read here last run (static re-runs)
     next.v = source.v;
     target.v = next;
     source.o = runId;
   } else if (source.o !== runId) {
-    // Insert before the uncollected suffix. trim removes whatever this run never consumes.
+    // Insert before the unused suffix. Later reads can still reuse it until `trim`.
     source.o = runId;
     const h = source.s as Link | undefined;
     const l: Link = { S: source, T: target, v: source.v, d: next, p: undefined, n: h };
@@ -381,7 +380,7 @@ const unlink = (l: Link | undefined): void => {
   }
 };
 
-/** Trims dependency links after `last`, the final cursor of `target`'s run. */
+/** Drop the unconsumed suffix. An empty run leaves the cursor undefined and drops all links. */
 const trim = (target: Node, last: Link | undefined): void => {
   const at = last ?? target;
   const l = at.d;
@@ -391,23 +390,23 @@ const trim = (target: Node, last: Link | undefined): void => {
   }
 };
 
-/** Brings marked computed `c` up to date: evaluates it if it is new or a dependency's value changed. */
+/** A marked computed without links is new. A dependency-free failure stays cached. */
 const refresh = (c: Node): void => {
   if (c.d === undefined || changed(c)) recompute(c);
   else c.f &= ~F.Marked;
 };
 
 /**
- * Evaluates computed `c` as a run of its own (I4), boxing a throw (F.Thrown): a new box each time,
- * so a throw is a change even from a return, or a throw, of the same value (I2). Then trims its
- * dependencies.
+ * Cache each fresh failure in its own box. Repeated reads compare equal even for a thrown
+ * NaN, while returning the same payload or throwing it again produces a different outcome.
+ * Keep the dependencies read before a throw.
  */
 const recompute = (c: Node): void => {
   const pt = tracker;
   const pr = runId;
   tracker = c;
   runId = lastRunId = (lastRunId + 1) & Id.Mask;
-  // Its value may change: a run in progress that read it reads it again through the slow path
+  // Clear the stamp so an enclosing run can record the new outcome alongside the old one.
   c.o = Id.None;
   c.f &= ~(F.Marked | F.Thrown);
   c.v = undefined;
@@ -433,7 +432,7 @@ const recompute = (c: Node): void => {
   trim(c, last);
 };
 
-/** Release the graph, retaining only stack capacity between walks. */
+/** Clear the slot so unused stack capacity cannot retain a graph. */
 const popLink = (): Link => {
   const link = stack[--sp] as Link;
   stack[sp] = undefined;
@@ -441,25 +440,23 @@ const popLink = (): Link => {
 };
 
 /**
- * Validates `target` (I1, I2): whether a dependency's value differs from the one it read, after
- * re-evaluating the marked computeds on the way (iteratively: chains may be deep).
- * Its caller unmarks the target.
+ * One mismatch is enough. Descend through marked computeds without using the native stack,
+ * then compare each refreshed outcome with its subscriber's observation (I1, I2).
  */
 const changed = (target: Node): boolean => {
   const base = sp;
   let l = target.d;
   for (;;) {
     if (l === undefined) {
-      // The target's dependencies are all as it read them; back to the link of its subscriber
       if (sp === base) return false;
+      // This computed can reuse its cache. Resume at the subscriber's link.
       l = popLink();
       if (process.env.NODE_ENV !== "production") l.S.f &= ~F.Evaluating;
     } else {
       const source = l.S;
       if (source.f & F.Marked) {
         source.f &= ~F.Marked;
-        // Dev builds: a computed being validated counts as evaluating, so a getter run below that
-        // reads it (a cycle closed after the first read) is reported
+        // A getter deeper in the walk can close a cycle by reading the computed under validation.
         if (process.env.NODE_ENV !== "production") source.f |= F.Evaluating;
         stack[sp++] = l;
         l = source.d;
@@ -469,6 +466,7 @@ const changed = (target: Node): boolean => {
         l = l.d;
       } else {
         if (sp === base) return true;
+        // The mismatch belongs to a computed. Its output may still satisfy the subscriber.
         recompute(l.T);
         l = popLink();
         if (process.env.NODE_ENV !== "production") l.S.f &= ~F.Evaluating;
@@ -477,7 +475,7 @@ const changed = (target: Node): boolean => {
   }
 };
 
-/** Marks the targets of `l` and older subscriber links, and downstream targets (I1); queues runners. */
+/** Follow newly marked computeds downstream, saving sibling links only at branches (I1). */
 const mark = (l: Link): void => {
   const base = sp;
   for (;;) {
@@ -499,6 +497,11 @@ const mark = (l: Link): void => {
   }
 };
 
+/**
+ * Skips writes equal under `===`. Otherwise updates storage immediately. Delivery waits for
+ * runner callbacks, batches and disposal. At rest, `set` drains synchronous work before
+ * returning or propagating a delivery error.
+ */
 export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void => {
   const s = signal as unknown as Node;
   if (process.env.NODE_ENV !== "production") {
@@ -511,17 +514,16 @@ export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void =
     const l = s.s as Link | undefined;
     if (l !== undefined) {
       if (depth !== 0) {
-        // I4: no new observation or completed validation needs another walk yet.
+        // Skip only the walk if an earlier held write already marked these paths.
         if (s.o === Id.Propagated) return;
         mark(l);
-        // A run in progress that read it reads it again through the slow path (I4)
+        // Replace the read stamp so a later tracked read records the new value (I4).
         s.o = Id.Propagated;
       } else notify(l, value);
     }
   }
 };
 
-/** At rest, check a sole runner directly or mark the reachable candidates and drain. */
 const notify = (l: Link, value: unknown): void => {
   // A sole subscriber can have other dependencies. Restoring this value proves nothing
   // about observations left stale by a self-write (OBS-02).
@@ -533,21 +535,20 @@ const notify = (l: Link, value: unknown): void => {
   }
 };
 
-/** Leaves a batch, first run or disposal: the outermost one runs what was queued. */
 const leave = (): void => {
   if (--depth === 0 && tail !== 0) flush();
 };
 
 /**
- * Executes `runner` if supplied, then every queued runner, newest entry first (siblings
- * in creation order). A throw does not stop it: every entry runs, then one error reaches the caller
- * (dev builds: past a million runs, each entry left throws instead of running: `run`).
+ * The optional direct runner has already passed validation. Drain queued candidates even
+ * after a failure, then rethrow one error. Entries can outlive their marks after disposal,
+ * self-write repair or an ancestor taking its turn early.
  */
 const flush = (runner?: Node): void => {
-  // Runs leave their tracker and owner set: the flush gives back the owner it found (a scope's
-  // body that wrote stays the owner) and no tracker (I7)
+  // Restore the caller's owner once per flush. A scope or `within` may be active,
+  // but no supported write starts a flush with tracking active (I7).
   const po = owner;
-  // No error yet: a private object, so a thrown undefined is rethrown too
+  // Using a private sentinel lets us rethrow even `undefined`.
   let error: unknown = queue;
   depth = 1;
   if (process.env.NODE_ENV !== "production") attempts = 0;
@@ -557,16 +558,16 @@ const flush = (runner?: Node): void => {
       while (tail !== 0) {
         const queued = queue[--tail] as Node;
         queue[tail] = undefined;
-        // Unmarked before any call: a stack overflow from here on leaves no popped runner marked
+        // Clear before the call so even a stack overflow on entry leaves this runner unmarked.
         if (queued.f & F.Marked) {
           queued.f &= ~F.Marked;
           update(queued);
         }
       }
       break;
-      // `error` is the flush's result above
       // oxlint-disable-next-line unicorn/catch-error-name
     } catch (thrown) {
+      // Resume the queue without retrying a failed direct call.
       runner = undefined;
       error = thrown;
     }
@@ -578,9 +579,9 @@ const flush = (runner?: Node): void => {
 };
 
 /**
- * Validate the topmost marked ancestor first. Requeue displaced runners before any user call:
- * an effect can replace its descendants, a subscription keeps them and either may throw. Each
- * retry of the flush consumes an entry or unmarks a runner, even on stack overflow.
+ * Give the highest marked ancestor the first chance to replace its descendants. Requeue each
+ * displaced runner before user code can throw. A subscription keeps its children, and an
+ * effect may validate as current.
  */
 const update = (runner: Node): void => {
   for (
@@ -599,35 +600,30 @@ const update = (runner: Node): void => {
 };
 
 /**
- * Re-runs `runner` from a flush, as its tracker and owner (I7: nothing to give back; its teardown's
- * cleanups run as its own too): its teardown, if it has children or a cleanup (a subscription keeps
- * them), then its fn. A live effect drops the dependencies it did not read again; a subscription
- * has one fixed dependency and a scheduled effect's check preserves every dependency (I10).
+ * Only a live effect tears down resources and trims dependencies. Subscriptions keep their
+ * children and fixed source link. A scheduled effect's check preserves its last live state (I10).
  */
 const run = (runner: Node): void => {
-  // Dev builds: an endless write loop throws (the bound is far above any loop that settles); the
-  // flush's catch then drains the queue, each run left throwing here too
+  // Bound development flushes by attempts. The guard can also stop a large finite cascade.
   if (process.env.NODE_ENV !== "production") {
     checkCycle(++attempts, "cycle: a flush made a million runner calls");
   }
   owner = tracker = runner;
   if ((runner.s !== undefined || runner.v !== undefined) && !(runner.f & F.Persistent)) {
     teardown(runner);
-    // A cleanup disposed it
     if (runner.f & F.Disposed) return;
   }
   runId = lastRunId = (lastRunId + 1) & Id.Mask;
-  // A scheduled check keeps the previous cleanup; live effects reset it.
+  // Keep the last live cleanup even if scheduler submission throws.
   let cleanup: unknown = runner.v;
   try {
     cleanup = (runner.g as () => unknown)();
   } finally {
     const last = runner.v as Link | undefined;
     runner.v = cleanup;
-    // Disposed during its run: dispose what the rest of it linked and made, and its cleanup
+    // Finish disposal even if the body threw after collecting new links.
     if (runner.f & F.Disposed) destroy(runner);
     else {
-      // Subscriptions have one fixed dependency; scheduled effect checks preserve their entire live set.
       if (!(runner.f & F.Persistent)) trim(runner, last);
       if (runner.f & F.Marked) repair(runner);
     }
@@ -636,9 +632,9 @@ const run = (runner: Node): void => {
 };
 
 /**
- * A write during `runner`'s run reached it (I6): validates its marked dependencies and unmarks an
- * effect (its queue entry does nothing). A subscription (F.Persistent) stays marked: its entry
- * calls fn again if the value moved.
+ * Clear an effect's mark first so its own write cannot redeliver it. Leave a subscription
+ * eligible to converge. Reopen propagation and refresh marked computeds without replacing
+ * what the runner actually observed (I6).
  */
 const repair = (runner: Node): void => {
   if (!(runner.f & F.Persistent)) runner.f &= ~F.Marked;
@@ -648,16 +644,18 @@ const repair = (runner: Node): void => {
   }
 };
 
-/** Disposes `n`'s children and cleanup nodes, newest first, then calls its cleanup (I8, I9). */
+/** Tear down children and deferred cleanups newest first, then run the owner's cleanup (I8). */
 const teardown = (n: Node): void => {
   while (n.s !== undefined) destroy(n.s as Node);
   const cleanup = n.v;
   n.v = undefined;
-  // Not a function: undefined, or the cursor of a node disposed during its run
+  // Clear before invoking user code. Reentrant disposal must not call the cleanup twice.
+  // During tracking the same slot can hold a link instead of a cleanup.
   if (typeof cleanup === "function") {
     const pt = tracker;
     tracker = undefined;
-    // I9: dropped in production (two copies: a catch binding would cost bytes there)
+    // Cleanup inherits the rerunning effect or the explicit disposer's current owner.
+    // Separate catches avoid a production error binding.
     if (process.env.NODE_ENV !== "production") {
       try {
         cleanup();
@@ -668,9 +666,7 @@ const teardown = (n: Node): void => {
       try {
         cleanup();
       } catch {
-        // dropped
-        // TODO: Consider using reportError. Bad browser coverage but can be polyfilled.
-        // reportError(error);
+        // Cleanup failures must not interrupt teardown or replacement (I9).
       }
     }
     tracker = pt;
@@ -678,8 +674,8 @@ const teardown = (n: Node): void => {
 };
 
 /**
- * Disposes `n` and what it owns. Again (a cleanup below disposing an ancestor, or the end of a
- * run that disposed it), it finishes the teardown in progress and drops what was linked since.
+ * Reentrant disposal can finish an ancestor's teardown. Calling `destroy` again at run
+ * completion also releases anything collected after disposal.
  */
 const destroy = (n: Node): void => {
   n.f = (n.f & ~F.Marked) | F.Disposed;
@@ -691,7 +687,7 @@ const destroy = (n: Node): void => {
     // Clearing the outcome then would manufacture a change on an unrelated restoration.
     if (n.s === undefined) n.v = undefined;
   } else teardown(n);
-  // Leaves its owner's list after its teardown, once (I8)
+  // Stay linked through teardown. Reentrant disposal may have detached this node already (I8).
   const p = n.p;
   if (p !== undefined) {
     const older = n.n;
@@ -703,10 +699,10 @@ const destroy = (n: Node): void => {
 };
 
 /**
- * Disposes `handle` and what it owns: children first, then its cleanup. Idempotent. Cleanup
- * exceptions do not interrupt teardown; notifications caused by cleanup writes may throw when
- * this call delivers them. A body already running continues; its remaining disposal work is
- * finished when that run ends (LIFE-01 in ../docs/signal-semantics.md).
+ * Stops future delivery and disposes owned resources newest first, then runs the returned
+ * cleanup. Repeated disposal is harmless. An active body may finish. Cleanups run untracked
+ * under the caller's current owner. Cleanup failures do not interrupt teardown, but delivery
+ * caused by cleanup writes can throw when disposal releases the hold.
  */
 export const dispose = (handle: Effect | Scope | Computed<unknown>): void => {
   const n = handle as unknown as Node;
@@ -723,6 +719,11 @@ export const dispose = (handle: Effect | Scope | Computed<unknown>): void => {
   leave();
 };
 
+/**
+ * Runs `fn` and returns its result. Writes update storage immediately and initial callbacks
+ * run synchronously. Deferred notifications drain when the outermost hold ends, even on a
+ * throw. The batch ends before any async continuation.
+ */
 export const batch = <T>(fn: () => T): T => {
   depth++;
   try {
@@ -732,7 +733,7 @@ export const batch = <T>(fn: () => T): T => {
   }
 };
 
-/** Runs `fn` without subscribing; the owner stays. */
+/** Runs `fn` without tracking its reads in the enclosing target. Preserves ownership. */
 export const untracked = <T>(fn: () => T): T => {
   const prev = tracker;
   tracker = undefined;
@@ -743,10 +744,7 @@ export const untracked = <T>(fn: () => T): T => {
   }
 };
 
-/**
- * The current owner's handle, if any (from `effect`, `sub`, their scheduled variants or `scope`):
- * keep it to create under that owner later (an event, timer or promise callback) with `within`.
- */
+/** Returns the current owner, if any. Capture it to enter the same owner later with `within`. */
 const getOwner = (): Effect | Scope | undefined => {
   if (process.env.NODE_ENV !== "production" && inComputed()) {
     report("critical", "owner inside a computed");
@@ -756,26 +754,22 @@ const getOwner = (): Effect | Scope | undefined => {
 export { getOwner as owner };
 
 /**
- * The owner of `handle` (from `effect`, `sub`, their scheduled variants, `scope` or `computed`),
- * if any: undefined for a root, and for a node disposed and detached. Teardown keeps it linked
- * until detachment, which reentrant disposal may finish before an outer cleanup returns. Unlike
- * the ancestor runner (`o`, I3), this includes scopes. Walks the newer siblings (I3: the owner
- * is the `p` whose newest child is the node walked from), so it takes one step for its owner's
- * newest child and one more per newer sibling, however they were made.
+ * Returns the immediate owner, including scopes, or `undefined` for a root or detached node.
+ * Ownership remains visible through teardown until detachment. Reentrant disposal can finish
+ * detaching a node before its cleanup returns.
  */
 export const ownerOf = (handle: Effect | Scope | Computed<unknown>): Effect | Scope | undefined => {
   let n = handle as unknown as Node;
   let p = n.p;
+  // `o` skips scopes. Follow newer siblings until `p` points to the owner of the newest child.
   while (p !== undefined && p.s !== n) p = (n = p).p;
   return p as unknown as Effect | Scope | undefined;
 };
 
 /**
- * Runs `fn` untracked as the owner identified by `handle`: what it creates belongs to that owner,
- * as if its run had created it (an effect disposes it before its next run). Not batched, as a
- * scope's body. Gives back the owner and tracker it found, even if `fn` throws, and returns what
- * `fn` returns. A disposed owner: does not call `fn` and returns undefined. Only `fn`'s synchronous
- * part runs as the owner: after an `await`, nothing owns.
+ * Runs `fn` synchronously under `handle`, untracked and without starting a batch. Returns its
+ * result, or `undefined` without calling it if the owner is already disposed. The previous
+ * owner and tracker are restored on return or throw. Ownership does not cross `await`.
  */
 export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined => {
   if (process.env.NODE_ENV !== "production") {
@@ -792,10 +786,10 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
   tracker = undefined;
   try {
     if (process.env.NODE_ENV !== "production") {
-      // Its caller chose the owner: no list's row check applies to what fn makes
+      // An explicit owner overrides the list's row ownership check.
       const value = unwatched(fn);
-      // Disposed during fn, which made something under it after: unless a run of it (or of an
-      // owner above it) is open, nothing disposes that; the check does not tell the cases apart
+      // `within` has no completion teardown. Diagnose surviving children even if an
+      // active outer run might eventually dispose them (LIMIT-02).
       if (
         (handle as unknown as Node).f & F.Disposed
         && (handle as unknown as Node).s !== undefined
@@ -815,43 +809,42 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
 };
 
 /**
- * Forces existing direct observations after an in-place change. A computed still compares
- * its own output normally. Use a new array for list items.
+ * Invalidates existing direct observations after an in-place change. Later writes and
+ * rereads in the same run do not cancel the force. Computed outputs still compare normally.
+ * Use a new array for list items.
  */
 export const trigger = <T>(signal: AnySignal<T>): void => {
   const s = signal as unknown as Node;
-  // Before any write: a computed boxes this throw, and the signal must keep its value and its
-  // subscribers' links the values they read
+  // Check before touching storage or links. A computed can cache the diagnostic as a failure.
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "trigger inside a computed");
     checkSignal(s, "trigger");
   }
   const value = s.v;
-  // The private queue cannot be a user outcome. Void the observations, then make set
-  // restore storage before it can deliver. Force survives replacement until a live run.
+  // The private queue cannot match a user value. Put it in storage too so `set` takes the
+  // changed-write path and restores the real value before any callback.
   for (let l = s.s as Link | undefined; l !== undefined; l = l.n) l.v = queue;
   s.v = queue;
   set(signal as Signal<T>, value as T);
 };
 
 /**
- * For each accepted request, calls `run` at most once, later, outside every batch, run and
- * computed: `queueMicrotask`, `requestAnimationFrame`, `setTimeout`, or a queue drained from one of
- * those. Calling back before returning or repeating an old request is unsupported (dev checks catch
- * calls during reactive execution). Callback identity may be reused across requests. Submission
- * must not throw or perform reactive work; it runs inside the runner's check. Return values and
- * callback arguments are ignored.
+ * Invoke `run` at most once per request, later, outside batches, reactive callbacks and
+ * computed getters. Submission must not throw or perform reactive work. Callback identity
+ * can be reused, so never replay an old request. Disposed jobs may be abandoned. Return
+ * values and callback arguments are ignored.
  */
 export type Scheduler = (run: () => void) => unknown;
 
 /**
- * Keep only the runner and its mode bit in the host callback. Disposal clears its body,
- * including the user callback and scheduler. A dead runner has no dependencies to validate.
- * A live effect clears Persistent for replacement. A live subscription clears Check alone.
+ * Capture only the runner and its mode bit so disposal releases user code even if the host
+ * keeps the callback. Live effects clear Persistent for replacement. Subscriptions clear Check
+ * and keep Persistent throughout the drain.
  */
 const commitFor = (n: Node, toggle: F.Check | F.Persistent) => (): void => {
   if (process.env.NODE_ENV !== "production") checkCallback();
   if (!(n.f & F.Requested)) return;
+  // Clear the request even when restoration cancels delivery. Disposed runners have no links.
   n.f &= ~F.Requested;
   if (changed(n)) {
     n.f ^= toggle;
@@ -864,9 +857,9 @@ const commitFor = (n: Node, toggle: F.Check | F.Persistent) => (): void => {
 };
 
 /**
- * Starts as an ordinary effect. Between live passes, coalesces invalidations into a
- * request and keeps the previous resources until replacement or disposal. The host
- * callback rechecks all outstanding observations before live delivery (SCHED-01).
+ * Runs immediately as an effect. Later changes share a pending request (`queueMicrotask`
+ * by default). The effect keeps its resources until disposal or a live rerun. The host
+ * callback skips the rerun if all observations match again.
  */
 export const scheduledEffect = (
   // oxlint-disable-next-line typescript/no-invalid-void-type
@@ -892,9 +885,9 @@ export const scheduledEffect = (
 };
 
 /**
- * Observes the source now, as sub does. Later requests coalesce until commit. Restoring
- * the last live observation suppresses delivery unless it was forced. Owned resources
- * survive across calls. During a live pass, self-writes can cause further calls (SCHED-01).
+ * Starts like `sub`. Later changes share a pending request (`queueMicrotask` by default).
+ * Restoring the last live observation suppresses delivery unless forced. Self-writes can
+ * cause further calls during a live pass. Owned resources survive across calls.
  */
 export const scheduledSub = <T>(
   source: ReadonlySignal<T> | Computed<T>,
@@ -906,7 +899,6 @@ export const scheduledSub = <T>(
     () => {
       if (!(n.f & F.Check)) {
         const value = get(source);
-        // `init` or the flush gives the tracker back
         tracker = undefined;
         if (process.env.NODE_ENV !== "production") {
           subDepth++;
@@ -931,37 +923,30 @@ export const scheduledSub = <T>(
 };
 
 // ── Context ──────────────────────────────────────────────────────────────────
-// A value found by ownership position rather than passed down: `provide` registers it on the
-// current owner, `inject` returns the one of the nearest owner, from the current one up
-// (`ownerOf`). Not reactive: `inject` subscribes nothing, and a `provide` reaches only later
-// `inject` calls (pass a signal to `provide` for a value that changes). A key is a WeakMap from
-// owner to a box `{ v }`: an explicit undefined shadows, and a replace (a subscription's later
-// call) is a field write that adds no cleanup. The first `provide` on an owner registers the
-// deletion with `defer`: an effect's before its re-run, a scope's or subscription's at disposal.
-// Weak: a key keeps no owner alive.
+// Each key maps owners weakly to boxes. A box distinguishes a missing registration from an
+// explicit `undefined` and lets a subscription replace the value without adding another cleanup.
 
-/** A context key: `provide` registers a `T` by it, `inject` finds one. */
+/** An independent key for providing and looking up a value by owner. */
 export interface Context<in out T> {
   readonly [brand]: "context";
-  /** Type only: `T` is written and read, so a key is invariant in it. */
+  /** Type only. The key is invariant in `T` because `provide` writes it and `inject` reads it. */
   readonly [valueType]: (value: T) => T;
 }
 
 type Registry = WeakMap<Node, { v: unknown }>;
 
-/** A new context key: two keys never share registrations, whatever their `T`. */
+/** Creates a distinct key even when other keys have the same value type. */
 export const context = <T>(): Context<T> => new WeakMap() as unknown as Context<T>;
 
 /**
- * Registers `value` for `key` on the current owner, for it and what it owns (the nearest one wins);
- * again on the same owner, replaces it for later `inject` calls. An explicit undefined shadows an
- * ancestor's value. Goes with the owner's disposal (an effect's: before its re-run). Makes no
- * owner.
+ * Registers `value` on the current owner. Providing again replaces it for later lookups.
+ * An explicit `undefined` shadows outer registrations. Removal follows cleanup order, so
+ * provide a value before creating children that need it during teardown.
  */
 export const provide = <T>(key: Context<T>, value: NoInfer<T>): void => {
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) report("critical", "provide inside a computed");
-    // Production builds throw too: the WeakMap's TypeError for an undefined key
+    // Without an owner the production WeakMap write also throws.
     if (owner === undefined)
       report("critical", "provide without an owner from effect, sub, or scope");
   }
@@ -970,7 +955,7 @@ export const provide = <T>(key: Context<T>, value: NoInfer<T>): void => {
   const e = m.get(o);
   if (e !== undefined) e.v = value;
   else {
-    // Before `m.set`: a `defer` call that throws leaves nothing registered
+    // Register removal first so a failed `defer` cannot leave a value behind.
     defer(() => {
       m.delete(o);
     });
@@ -979,15 +964,15 @@ export const provide = <T>(key: Context<T>, value: NoInfer<T>): void => {
 };
 
 /**
- * The value of `key` the current owner or the nearest owner above it registered, or undefined if
- * none did (or nothing owns). Subscribes nothing: resolve once, while the owner is built, and keep
- * the result. One WeakMap get per owner climbed, plus ownerOf's steps over newer siblings.
+ * Searches from the current owner outward for the nearest registration. Returns `undefined`
+ * if none exists. Lookup is untracked. Provide a signal to share a changing value.
  */
 export const inject = <T>(key: Context<T>): T | undefined => {
   if (process.env.NODE_ENV !== "production" && inComputed()) {
     report("critical", "inject inside a computed");
   }
   const m = key as unknown as Registry;
+  // Each step to the next owner also walks the current node's newer siblings.
   for (
     let n = owner;
     n !== undefined;
@@ -1001,25 +986,15 @@ export const inject = <T>(key: Context<T>): T | undefined => {
 
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
-// The core's own dev state; the checks it shares with the other tiers are in ./dev.ts.
-
-/** Dev builds only: getters running (untracked inside one does not hide them). */
+/** Count active getters independently of the tracker so `untracked` cannot hide one. */
 let evaluating = 0;
 const inComputed = (): boolean => evaluating !== 0;
-/**
- * Dev builds only: subscription calls in progress (creating under a disposed owner is allowed
- * there).
- */
+/** Subscription nesting depth for the reconciliation exception in `create`. */
 let subDepth = 0;
-/** Dev builds only: run attempts in the current flush (an endless write loop throws: `run`). */
+/** Runner attempts in the current flush, including scheduler checks. */
 let attempts = 0;
 
-/**
- * Dev builds only: throws unless `n` is a node of this core, which `op` takes as `kind` (its kinds
- * are checked after). A lite tier's signal, and a node of another copy of this module (a second
- * install, another realm), are not: their reads and writes would reach neither this core's tracker
- * nor its queue.
- */
+/** Check module identity before checking the kind. Another copy has its own tracker and queue. */
 const checkNode = (n: unknown, op: string, kind: string): void => {
   if (!(n instanceof Node)) {
     report(
@@ -1029,7 +1004,6 @@ const checkNode = (n: unknown, op: string, kind: string): void => {
   }
 };
 
-/** Dev builds only, `set` and `trigger` (`op`): throws unless `n` is a signal of this core. */
 const checkSignal = (n: Node, op: string): void => {
   checkNode(n, op, "a signal");
   if (n.f & (F.Computed | F.Runner | F.Persistent)) {
@@ -1037,7 +1011,6 @@ const checkSignal = (n: Node, op: string): void => {
   }
 };
 
-/** Dev builds only: a scheduler's callback (a scheduled runner's commit) must run at rest. */
 const checkCallback = (): void => {
   if (depth !== 0 || inComputed()) {
     report("critical", "a scheduler called back inside a batch, run, or computed");

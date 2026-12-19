@@ -20,13 +20,10 @@
 
 import { checkNaN, report, valueName } from "../dev.ts";
 
-/** A source stores both the signal's value and its one subscription's callback. */
 interface Source {
-  /** The current value. */
   v: unknown;
   // Using false for the empty slot saved no gzip bytes and made subscribed writes
   // 14–20% slower in the V8 5.1 baseline compiler on older TVs.
-  /** The subscription's callback; undefined while there is none. */
   g: ((value: unknown) => void) | undefined;
 }
 
@@ -40,38 +37,37 @@ export interface ReadonlySignal<out T> {
   readonly [brand]: "signal";
 }
 
-/** A writable signal view: T bounds what can be read, and W what can be written. */
+/** A writable signal view. `T` bounds reads and `W` bounds writes. By default `W` is `never`. */
 export interface AnySignal<out T = unknown, in W extends T = never> extends ReadonlySignal<T> {
   readonly [writable]: (value: W) => void;
 }
 
 /** A writable signal, invariant in its value type. */
 export interface Signal<in out T> extends ReadonlySignal<T> {
-  /** Type only: writable aliases cannot widen the value type. */
+  /** Type only. A writable alias cannot widen the value type. */
   readonly [writable]: (value: T) => void;
 }
 
-/** A subscription's handle: what `sub()` returns, for `dispose` (its signal). */
+/** A subscription handle. At runtime it is the signal itself. */
 export interface Effect {
   readonly [brand]: "effect";
 }
 
 // Annotated exports let their bodies take internal shapes without per-call aliases.
 
-/** A writable value, with no subscription yet. */
+/** Creates a writable signal. Read it with `get` or `.v` and write it with `set`. */
 export const signal = <T>(value: T): Signal<T> =>
   ({ v: value, g: undefined }) satisfies Source as unknown as Signal<T>;
 
-/** Reads a signal; same as `.v`. */
+/** Reads the current value, just like `.v`. */
 export const get: <T>(source: ReadonlySignal<T>) => T = ((s: Source): unknown => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "get");
   return s.v;
 }) as never;
 
 /**
- * Stores `value` when it differs (===) from the signal's value, then calls the signal's
- * subscription with it before returning; its error reaches the caller. Inside a callback too: a
- * write there nests.
+ * Skips writes equal under `===`. Otherwise stores `value` and immediately calls any
+ * subscriber. A write inside the callback can reenter it. Errors propagate to the writer.
  */
 export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void = ((
   s: Source,
@@ -88,9 +84,9 @@ export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void 
 }) as never;
 
 /**
- * Calls `fn` with the signal's value now and after each change, until disposed. A signal holds one
- * subscription: dev builds throw when it has one; production replaces it. If the first call throws,
- * the signal is left with no subscription and the error rethrown.
+ * Calls `fn` immediately and on each differing write. Dispose the previous subscription
+ * first. A second subscription throws in development and replaces the first in production.
+ * If the initial call throws, the slot is cleared even if that call installed a replacement.
  */
 export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effect = ((
   s: Source,
@@ -113,11 +109,11 @@ export const sub: <T>(source: ReadonlySignal<T>, fn: (value: T) => void) => Effe
 }) as never;
 
 /**
- * Stops the subscription the handle's signal holds. Idempotent until the signal gets a new
- * subscription.
+ * Stops the signal's current subscription. An old handle also stops a replacement because
+ * `sub` returns the signal itself.
  */
-// An expression body, the dev check in a sequence: a block body costs production 2 B (Bun keeps
-// its braces once the check is gone)
+// Bun kept the braces of a block body after removing the development check, costing 2 B.
+// Use an expression body so the production build keeps only the assignment.
 export const dispose: (handle: Effect) => void = ((s: Source): void =>
   // oxlint-disable-next-line no-sequences -- see above
   (process.env.NODE_ENV !== "production" && checkSignal(s, "dispose"), (s.g = undefined))) as never;
@@ -125,9 +121,8 @@ export const dispose: (handle: Effect) => void = ((s: Source): void =>
 // ── Dev Builds ───────────────────────────────────────────────────────────────
 
 /**
- * Dev builds only: throws unless `s` is a signal of this tier (`sub` returns the signal as its
- * handle). Of the tiers with a `g` field, full and semilite have `f`, and lite targets have `s`.
- * A signal of another copy of this module passes (a shape check cannot tell copies apart).
+ * Among nodes with `g`, full and semilite carry `f` and lite targets carry `s`.
+ * This shape check cannot distinguish module copies.
  */
 const checkSignal = (s: unknown, op: string): void => {
   if (typeof s !== "object" || s === null || !("g" in s) || "s" in s || "f" in s) {
