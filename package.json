@@ -77,15 +77,15 @@
   "devDependencies": {
     "@maxmilton/oxlint-config": "0.0.26",
     "@maxmilton/test-utils": "0.0.18",
-    "@playwright/test": "1.65.2",
-    "@types/bun": "1.4.5",
+    "@playwright/test": "1.66.0",
+    "@types/bun": "1.5.0",
     "happy-dom": "21.0.4",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "reactive-framework-test-suite": "0.2.0",
-    "rolldown": "1.4.0",
-    "rolldown-plugin-dts": "0.30.4",
+    "rolldown": "1.5.0",
+    "rolldown-plugin-dts": "0.31.0",
     "typescript": "7.0.2"
   }
 }
