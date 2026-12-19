@@ -624,7 +624,7 @@ describe("leaseScope", () => {
     });
 
     test.if(!DEV)(
-      "Characterization (production): a computed of a disposed generation keeps its last value",
+      "Characterization (production, LIMIT-05): a released generation drops its unobserved outcome",
       () => {
         expect.assertions(1);
         const source = signal(1);
@@ -639,7 +639,7 @@ describe("leaseScope", () => {
         );
         acquire()();
         set(source, 5);
-        expect(get(made[0])).toBe(2);
+        expect(get(made[0])).toBeUndefined();
       },
     );
   });

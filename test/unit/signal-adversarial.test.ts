@@ -30,6 +30,33 @@ interface Mutation {
 
 const mutations: readonly Mutation[] = [
   {
+    name: "deliver an accepted request without checking for restoration",
+    witness: "SCHED-renew",
+    transform: (source) => replaceOnce(source, "if (changed(n)) {", "{"),
+  },
+  {
+    name: "leave a restored runner waiting for a consumed request",
+    witness: "SCHED-renew",
+    transform: (source) =>
+      replaceOnce(
+        source,
+        "n.f &= ~F.Requested;\n  if (changed(n)) {",
+        "if (changed(n)) {\n    n.f &= ~F.Requested;",
+      ),
+  },
+  {
+    name: "stop at a computed whose new outcome equals its last cache",
+    witness: "COMP-equal-path",
+    transform: (source) =>
+      replaceOnce(
+        source,
+        "  if (changed(runner)) run(runner);",
+        `  const first = runner.d?.S;
+  const previous = first?.v;
+  if (changed(runner) && !(first?.f & F.Computed && previous === first.v)) run(runner);`,
+      ),
+  },
+  {
     name: "skip propagation after validating a restored computed",
     witness: "COMP-next-write",
     transform: (source) =>

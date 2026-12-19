@@ -293,3 +293,73 @@ describe.each(cores)("history model: %s", (_name, api) => {
     });
   }
 });
+
+// This second model follows one scheduled effect through parity changes and self-writes.
+// A relevant write can request a check. Only live execution changes the observed pair.
+type Graph = Pick<
+  typeof full,
+  "signal" | "computed" | "get" | "set" | "scheduledEffect" | "dispose"
+>;
+const graphs = [
+  ["full source", full],
+  ["semilite source", semilite],
+  ["full minified production", fullProduction],
+  ["semilite minified production", semiliteProduction],
+] as unknown as readonly (readonly [string, Graph])[];
+
+describe.each(graphs)("scheduled history: %s", (_name, api) => {
+  test.each([false, true])("[OBS-02, COMP-01, SCHED-01] initial self-write %s", (stale) => {
+    expect.assertions(1);
+    const histories = [];
+    const expected = [];
+    for (const first of [0, 1, 2]) {
+      for (const second of [0, 1, 2]) {
+        const input = api.signal(0);
+        const other = api.signal(0);
+        const unrelated = api.signal(0);
+        const parity = api.computed(() => api.get(input) % 2);
+        const jobs: (() => void)[] = [];
+        const seen: number[][] = [];
+        const handle = api.scheduledEffect(
+          () => {
+            seen.push([api.get(parity), api.get(other)]);
+            if (stale) api.set(other, 1);
+          },
+          (commit) => jobs.push(commit),
+        );
+        try {
+          api.set(unrelated, 1);
+          const idle = jobs.length;
+          api.set(input, first);
+          const requests = jobs.length;
+          api.set(input, second);
+          const pending = jobs.length;
+          jobs.shift()?.();
+          histories.push({ first, second, idle, requests, pending, seen });
+
+          const needsCheck = (value: number): boolean => value !== 0 && (stale || value % 2 !== 0);
+          const requested = needsCheck(first);
+          const accepted = requested || needsCheck(second);
+          const live = accepted && (stale || second % 2 !== 0);
+          expected.push({
+            first,
+            second,
+            idle: 0,
+            requests: Number(requested),
+            pending: Number(accepted),
+            seen: live
+              ? [
+                  [0, 0],
+                  [second % 2, Number(stale)],
+                ]
+              : [[0, 0]],
+          });
+        } finally {
+          api.dispose(handle);
+          api.dispose(parity);
+        }
+      }
+    }
+    expect(histories).toEqual(expected);
+  });
+});

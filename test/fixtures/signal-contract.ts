@@ -302,6 +302,69 @@ export const sharedCases: readonly ContractCase<SharedAPI>[] = [
 
 export const fullCases: readonly ContractCase<FullAPI>[] = [
   witness(
+    "COMP-equal-path",
+    (api: FullAPI) =>
+      (["memo", "before", "after", "indirect", "scheduled"] as const).map((mode) =>
+        withOwner(api, () => {
+          const input = api.signal(0);
+          const other = api.signal(0);
+          const unrelated = api.signal(0);
+          const parity = api.computed(() => api.get(input) % 2);
+          const source = mode === "indirect" ? api.computed(() => api.get(parity)) : parity;
+          const jobs: (() => void)[] = [];
+          const seen: number[] = [];
+          const render = (): void => {
+            if (mode === "before") seen.push(api.get(other));
+            const value = api.get(source);
+            if (mode !== "before") seen.push(mode === "memo" ? value : api.get(other));
+            if (seen.length === 1) api.set(mode === "memo" ? input : other, 1);
+          };
+          if (mode === "scheduled") api.scheduledEffect(render, (commit) => jobs.push(commit));
+          else api.effect(render);
+          if (mode === "indirect") {
+            // A current direct reader cannot certify readers behind another computed.
+            api.effect(() => {
+              api.get(parity);
+            });
+          }
+          // Pin the previous cache independently of when self-write repair refreshed it.
+          const cached = api.get(parity);
+          api.set(unrelated, 1);
+          const idle = [seen.length, jobs.length];
+          api.set(input, input.v + 2);
+          const beforeCommit = [seen.length, jobs.length];
+          jobs.shift()?.();
+          api.set(input, input.v + 2);
+          return { cached, idle, beforeCommit, seen, pending: jobs.length };
+        }),
+      ),
+    (observations) => {
+      const current = { cached: 0, idle: [1, 0], beforeCommit: [2, 0], seen: [0, 1], pending: 0 };
+      expect(observations).toEqual([
+        { ...current, cached: 1 },
+        current,
+        current,
+        current,
+        { ...current, beforeCommit: [1, 1] },
+      ]);
+    },
+  ),
+  witness(
+    "COMP-signed-zero",
+    (api: FullAPI) =>
+      withOwner(api, () => {
+        const negative = api.signal(false);
+        const zero = api.computed(() => (api.get(negative) ? -0 : 0));
+        const inverse = api.computed(() => 1 / api.get(zero));
+        const initial = api.get(inverse);
+        api.set(negative, true);
+        return [initial, api.get(inverse), 1 / api.get(zero)];
+      }),
+    (values) => {
+      expect(values).toEqual([Infinity, Infinity, -Infinity]);
+    },
+  ),
+  witness(
     "OBS-restored-eligibility",
     (api: FullAPI) =>
       (["sole", "repeat", "observer", "batch"] as const).flatMap((arrangement) =>
@@ -1044,6 +1107,49 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
       }),
     (value) => {
       expect(value).toEqual({ payload: true, runs: 1, childRuns: 1, cleanups: 1 });
+    },
+  ),
+  witness(
+    "SCHED-renew",
+    (api: FullAPI) =>
+      withOwner(api, () => {
+        const input = api.signal(0);
+        const parity = api.computed(() => api.get(input) % 2);
+        const force = api.signal(0);
+        const jobs: (() => void)[] = [];
+        const seen: number[] = [];
+        api.scheduledEffect(
+          () => {
+            seen.push(api.get(parity));
+            api.get(force);
+          },
+          (job) => jobs.push(job),
+        );
+        const commits: number[][] = [];
+        const commit = (): void => {
+          const pending = jobs.length;
+          jobs.shift()?.();
+          commits.push([pending, seen.length]);
+        };
+        for (const next of [1, 3]) {
+          api.set(input, next);
+          api.set(input, next + 1);
+          if (next === 3) api.trigger(force);
+          commit();
+        }
+        api.set(input, 5);
+        commit();
+        return { commits, seen };
+      }),
+    (result) => {
+      expect(result).toEqual({
+        commits: [
+          [1, 1],
+          [1, 2],
+          [1, 3],
+        ],
+        seen: [0, 0, 1],
+      });
     },
   ),
   witness(

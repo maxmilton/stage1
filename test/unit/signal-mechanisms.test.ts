@@ -10,6 +10,7 @@
 // with test.failing; its failure is a known limitation, not a required runtime behavior.
 
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
+import * as semilite from "../../src/semilite/signal.ts";
 import {
   batch,
   type Computed,
@@ -531,7 +532,7 @@ describe("ownership", () => {
     expect(childRuns).toBe(1);
   });
 
-  // Accepted tradeoff: a disposed computed's value freezes in production (dev throws on read)
+  // During teardown the retiring effect still has a link to the computed (LIMIT-05).
   test.skipIf(!PROD)("a computed an effect created is disposed when the effect re-runs", () => {
     expect.assertions(1);
     const s = signal(0);
@@ -548,16 +549,19 @@ describe("ownership", () => {
     expect([get(made[0]), get(made[1])]).toEqual([0, 1]);
   });
 
-  // Accepted tradeoff: reading a disposed computed is unsupported; the production build freezes it
-  test.skipIf(!PROD)("a disposed computed keeps its last value in production", () => {
-    expect.assertions(1);
-    const t = signal(1);
-    const c = computed(() => get(t));
-    get(c);
-    dispose(c);
-    set(t, 2);
-    expect(get(c)).toBe(1);
-  });
+  // LIMIT-05 changed this unsupported read when no subscriber needs the outcome.
+  test.skipIf(!PROD)(
+    "Characterization: an unobserved disposed computed drops its value in production",
+    () => {
+      expect.assertions(1);
+      const t = signal(1);
+      const c = computed(() => get(t));
+      get(c);
+      dispose(c);
+      set(t, 2);
+      expect(get(c)).toBeUndefined();
+    },
+  );
 
   test("disposing the newest child twice, with a newer sibling made in between, leaves it owned", () => {
     expect.assertions(1);
@@ -1431,6 +1435,49 @@ interface RawLink {
   n: RawLink | undefined;
 }
 const raw = (node: unknown): Raw => node as Raw;
+
+describe.each([
+  ["full", { signal, computed, get, set, effect, batch, dispose }],
+  ["semilite", semilite as unknown as typeof Core],
+] as const)("Implementation: disposed computeds in %s", (_tier, api) => {
+  test("a retained handle releases the cached failure and getter when no readers remain", () => {
+    expect.assertions(3);
+    const error = new Error("cached");
+    const memo = api.computed(() => {
+      throw error;
+    });
+    expect(() => api.get(memo)).toThrow(error);
+    api.dispose(memo);
+    expect(raw(memo).g).toBeUndefined();
+    expect(raw(memo).v).toBeUndefined();
+  });
+
+  test.serial(
+    "disposing a computed with a live reader does not invalidate an unrelated restoration",
+    () => {
+      expect.assertions(1);
+      using warning = spyOn(console, "warn");
+      warning.mockImplementation(() => {});
+      const other = api.signal(0);
+      const memo = api.computed(() => ({}));
+      let runs = 0;
+      const handle = api.effect(() => {
+        api.get(other);
+        if (runs++ === 0) api.get(memo);
+      });
+      try {
+        api.dispose(memo);
+        api.batch(() => {
+          api.set(other, 1);
+          api.set(other, 0);
+        });
+        expect(runs).toBe(1);
+      } finally {
+        api.dispose(handle);
+      }
+    },
+  );
+});
 /** Whether `node` has flag `bit` set. */
 // oxlint-disable-next-line no-bitwise
 const flagged = (node: unknown, bit: number): boolean => (raw(node).f & bit) !== 0;
@@ -1972,23 +2019,19 @@ describe("Implementation: mechanisms", () => {
       expect(order).toEqual(["B", "C", "A", "O", "Z"]);
     });
 
-    test.skipIf(!PROD)(
-      "a computed disposed while marked keeps its last value in production",
-      () => {
-        expect.assertions(2);
-        const s = signal(1);
-        const c = computed(() => get(s) * 10);
-        expect(get(c)).toBe(10);
-        // Marks c (it stays linked until disposed); disposal clears the mark, so nothing re-evaluates it
-        set(s, 2);
-        dispose(c);
-        expect(get(c)).toBe(10);
-      },
-    );
+    test.skipIf(!PROD)("a computed disposed while marked releases the obsolete outcome", () => {
+      expect.assertions(2);
+      const s = signal(1);
+      const c = computed(() => get(s) * 10);
+      expect(get(c)).toBe(10);
+      // Marks c (it stays linked until disposed); disposal clears the mark, so nothing re-evaluates it
+      set(s, 2);
+      dispose(c);
+      expect(raw(c).v).toBeUndefined();
+    });
 
-    // V8 recompiles a computed's getter when its `g` is written after creation; a runner's fn is
-    // let go
-    test("dispose keeps a computed's getter and clears an effect's or scope's fn", () => {
+    // LIMIT-05. A retained handle must no longer keep a user function alive.
+    test("dispose clears the body on computeds, effects and scopes", () => {
       expect.assertions(3);
       const s = signal(1);
       const getter = (): number => get(s);
@@ -1999,7 +2042,7 @@ describe("Implementation: mechanisms", () => {
       dispose(c);
       dispose(e);
       dispose(sc);
-      expect(raw(c).g).toBe(getter);
+      expect(raw(c).g).toBeUndefined();
       expect(raw(e).g).toBeUndefined();
       expect(raw(sc).g).toBeUndefined();
     });

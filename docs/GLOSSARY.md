@@ -35,7 +35,10 @@ Code that reads a **Source**, whether tracked or untracked.
 A stored or returned value, or the thrown payload of a failed evaluation. For a **Load** returning a thenable, this is its fulfilled value or rejection reason.
 
 **Observation**:
-A recorded **Outcome** of a tracked read or value observed by a **Subscription**.
+An **Outcome** retained by a **Target** from a tracked read or from observing a **Subscription**'s source.
+
+**Satisfied observation**:
+An **Observation** whose **Source** still supplies a matching **Outcome** and which has no outstanding force.
 
 ## Execution and lifetime
 
@@ -44,14 +47,20 @@ An **Effect** or **Subscription**, including their scheduled forms.
 _Avoid_: Effect when referring to both effects and subscriptions.
 
 **Effect**:
-A **Runner** that tracks its reads and, before each rerun, disposes its owned resources and calls its **Cleanup** (full and semilite).
+A **Runner** that tracks its reads and calls its **Cleanup** before each live rerun. In full it also replaces its owned resources.
 
 **Subscription**:
 A **Runner** created by `sub()` or `scheduledSub()` that follows one explicitly chosen **Source**. Its callback receives the source's value and does not track reads.
 _Avoid_: Sub as a noun.
 
 **Invalidation**:
-A change or force that makes retained **Observations** candidates for **Validation** or **Delivery**.
+A change or force that makes affected **Targets** candidates for **Validation**.
+
+**Candidate**:
+A **Target** reached by **Invalidation**. Its retained **Observations** determine whether it needs to run.
+
+**Live execution**:
+An execution that collects fresh **Observations**. A scheduler request leaves the previous live execution's **Observations** intact.
 
 **Validation**:
 Determining whether a **Target**'s retained **Observations** are still satisfied.

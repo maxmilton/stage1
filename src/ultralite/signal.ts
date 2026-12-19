@@ -1,49 +1,14 @@
-// The ultralite tier's signals: lite's subscriptions (no graph, no owners) with at most one
-// subscriber per signal, as in list wiring; fan-out goes inside that subscription. Its yardstick
-// is a hand-written callback beside a mutable value, not lite: a signal is two fields, its
-// subscription allocates nothing, and the module holds no state (no batch, queue or scheduler).
+// Ultralite calls its single subscriber directly. See ../../docs/signal-semantics.md.
+// There is no queue, batch, scheduler or module-level delivery state.
 //
-// Public contract and tier profiles: ../../docs/signal-semantics.md.
-// Design rationale and testing policy: ../../docs/signal-design.md. Ultralite has a distinct
-// execution and handle-lifetime profile; sharing export names does not make it a lite substitute.
+// I1 The signal is its own subscription handle. A stale handle would stop a replacement.
+//    A failed initial call clears the slot, including any replacement installed by that call.
+// I2 Every signal has the same two fields. Keep an empty callback slot undefined. A no-op
+//    function makes the call site polymorphic. A boolean saved no gzip bytes and made
+//    subscribed writes 14–20% slower in the V8 5.1 baseline compiler on older TVs.
 //
-// A signal holds its value `v` and its subscription's callback `g` (undefined while it has none).
-// `sub()` returns the signal as its handle, so `dispose(h)` stops whichever subscription it holds.
-//
-// A write that changes the value stores it, then calls the subscriber with it before `set` returns;
-// the callback's error reaches the writer as thrown. Every write does so, inside a callback too: a
-// callback that writes its own signal is re-entered with the new value, and a chain of such writes
-// recurses once per link (propagation is not stack-safe). lite instead delivers a write made in a
-// callback after that callback returns. So a write to a list's items from that list's callbacks
-// re-enters its reconcile, which list does not support (../lite/reconcile.ts; a dev build throws).
-//
-// A first call that throws leaves the signal with no subscription, and `sub()` rethrows.
-//
-// The dev checks sit behind `process.env.NODE_ENV !== "production"`: a production build (which must
-// define it, e.g. `define: { "process.env.NODE_ENV": '"production"' }` in Bun.build) drops them
-// whole.
-//
-// Implementation invariants (the representation, not requirements for another implementation):
-// - I1 One subscription: `g` is undefined or the subscriber's callback. Dev builds throw when
-//   `sub()` finds a callback there; production replaces it (the old callback is never called again).
-// - I2 Shape: `signal` makes every signal `{ v, g }` and nothing adds a field, so `set` and `sub`
-//   see one shape. No subscription means no call: a no-op callback in `g` would make `set`'s call site
-//   polymorphic on V8.
-//
-// Unsupported use and handle-lifetime boundaries:
-// - Endless write loops (a subscription writing NaN to its own signal included) overflow the stack.
-// - Disposing a handle after its signal got a new subscription disposes the replacement. A
-//   first call that throws after replacing its own subscription (dispose, then `sub()` on the
-//   same signal) leaves the signal with no subscriber.
-//   Do not use an old handle after registering a replacement subscription.
-//
-// Execution freedom (FREEDOM-01): callback receivers are unspecified; do not depend on `this`.
-//
-// Values compare with === (NaN counts as changed; dev builds warn once per signal of NaN set over
-// NaN). Property names are short because minifiers keep them. No subscription is `undefined`, not `false`
-// (`!1`: 16 B less minified, none gzipped): V8 5.1's baseline compiler (Chrome 51-58 cold code, as
-// on older TVs) inlines a compare with undefined but sends one with a boolean through a compare
-// stub, so writes that call a subscription measured 14-20% slower there.
+// A write inside a callback recurses immediately, one frame per write. In particular,
+// writing a list's items from its own callbacks would reenter reconciliation.
 
 // oxlint-disable id-length node/no-process-env no-use-before-define
 

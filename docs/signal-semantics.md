@@ -1,113 +1,107 @@
 # Signal semantics
 
-This is the public contract for the current signal tiers. **Must** describes required behavior
-within the stated scope; **unspecified** leaves implementations free to choose. Source comments
-describe implementation invariants, not additional public guarantees. Known limitations and
-proposed changes are recorded in [Signal design](signal-design.md#known-limitations-and-proposed-changes).
+A write changes storage immediately. A runner observes a source only when it reads it.
+Delivery depends on what the runner observed, which writes reached it and when it can run.
 
-| Capability                              | Full | Semilite | Lite | Ultralite                            |
-| --------------------------------------- | ---- | -------- | ---- | ------------------------------------ |
-| Signals, immediate initial subscription | Yes  | Yes      | Yes  | Yes                                  |
-| Multiple independent subscriptions      | Yes  | Yes      | Yes  | No: one live subscription per signal |
-| Batched, non-reentrant write delivery   | Yes  | Yes      | Yes  | No: delivery recurses synchronously  |
-| Computeds, tracked effects              | Yes  | Yes      | No   | No                                   |
-| Ownership, context                      | Yes  | No       | No   | No                                   |
-| `trigger`, scheduled subscriptions      | Yes  | Yes      | Yes  | No                                   |
-| Scheduled effects                       | Yes  | Yes      | No   | No                                   |
+This document defines the public contract. **Must** identifies an obligation within the
+supported domain. **Unspecified** leaves a choice to the implementation. See
+[Signal design](signal-design.md) for the reasoning, tests and
+[known limitations](signal-design.md#known-limitations-and-proposed-changes).
 
-Compatibility means satisfying the applicable rules, not producing identical callback traces.
-Semilite applies the rules for computeds, effects and subscriptions without ownership; its
-differences are stated in the clauses. Ultralite is a deliberately different delivery model. A
-compiler implementation must establish which rules and observable operations its supported programs
-preserve; this document does not assert blanket Stage2 conformance.
+| Capability                                  | Full                  | Semilite              | Lite                  | Ultralite |
+| ------------------------------------------- | --------------------- | --------------------- | --------------------- | --------- |
+| Signals and immediate initial subscriptions | Yes                   | Yes                   | Yes                   | Yes       |
+| Independent subscriptions per signal        | Many                  | Many                  | Many                  | One       |
+| Write delivery                              | Held during callbacks | Held during callbacks | Held during callbacks | Recursive |
+| Batches, `trigger`, scheduled subscriptions | Yes                   | Yes                   | Yes                   | No        |
+| Computeds, effects and scheduled effects    | Yes                   | Yes                   | No                    | No        |
+| Ownership, scopes and context               | Yes                   | No                    | No                    | No        |
+
+The [glossary](GLOSSARY.md) defines the shared terms. A **source** is a signal or computed.
+A **target** is a computed or runner. A **runner** is an effect or subscription, including
+its scheduled form. The rules below apply wherever the tier provides the operation, with
+ultralite's separate delivery and lifetime rules stated explicitly.
 
 ## DOMAIN-01
 
-**Supported usage — all tiers.**
+**Supported programs.** Use public operations with the corresponding handles from the same
+tier and module instance. Write signals through `set`. The `.v` property is read-only.
+`provide` and `defer` require a current owner.
 
-Use public operations with their documented kinds and handles from the same tier and module
-instance. `defer` and `provide` require a current owner. Write signals through `set`; `.v` is
-readonly. `Signal<T>` is invariant in its value type. A covariant `ReadonlySignal<T>` view permits
-reads and subscriptions but not writes or forced invalidation. `AnySignal<T, W>` is covariant in
-the readable type `T` and contravariant in the writable type `W`, which must extend `T`. Writes
-through `set` (including a transaction's `set`) must conform to `W`. When `W` is omitted it
-defaults to `never`, so no replacement value is known to be safe; forced invalidation remains
-available where supported. `Computed<T>` is covariant in its outcome type; `Context<T>`
-is invariant in the value type it identifies. Both are opaque handles. These are type-only
-capabilities, not runtime access controls. Callback receivers (`this`), private fields, object
-layouts and handle allocation strategies are not contracts.
+| Type                | Capability                                                                                      |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `Signal<T>`         | Read and write `T`. Invariant in `T`.                                                           |
+| `ReadonlySignal<T>` | Read and subscribe. Covariant in `T`. No writes or forced invalidation.                         |
+| `AnySignal<T, W>`   | Read `T`, write `W extends T`, trigger where supported. Covariant in `T`, contravariant in `W`. |
+| `Computed<T>`       | Opaque handle, covariant in the result type.                                                    |
+| `Context<T>`        | Opaque key, invariant in its value type.                                                        |
 
-The callbacks passed to `effect`, `scheduledEffect` and `scope` return nothing or a cleanup
-function; an async callback returning a promise is unsupported. Return values from `sub` and
-`scheduledSub` callbacks are ignored. Values stored in signals or returned by computeds may
-themselves be promises, but the runtime does not await them or track reads made by their
-asynchronous continuations.
+The default `W` is `never`. No replacement value is then known to be safe. The same write
+bound applies to a transaction's `set`. These capabilities are checked by TypeScript.
 
-Full and semilite `computed` getters must not call `set`, `trigger`, `dispose`, `effect`, `sub`,
-`computed`, `scope`, `defer`, `owner`, `within`, `provide` or `inject` (those their tier exports),
-including the scheduled variants of `effect` and `sub`. `untracked` does not make those operations
-valid.
-This restriction is not a claim of general JavaScript purity: getters may allocate objects or
-sample untracked values.
+An effect or scope body returns nothing or a cleanup function. An async body returning a
+promise is unsupported. Subscription callback results are ignored. Signals and computeds
+may supply promises as values. Tracking, ownership and batching cover synchronous execution
+only. They end on return or throw, even when the return value is a promise. A later
+rejection is outside synchronous error delivery.
 
-Tracking, ownership and batching cover synchronous execution only. A returned promise does not
-extend those contexts or make later rejection a synchronous reactive error. Cyclic computeds,
-non-converging writes and reading disposed computeds are outside the supported domain. General
-creation under an already disposed owner is unsupported; LIFE-01 covers limited active-run
-continuation. See the design notes for other disposal cases, counter wraparound and native
-resource exhaustion. Development diagnostics may reject misuse; production
-need not validate it. Diagnostic wording and thresholds are not
-public guarantees.
+Computed getters may read sources, allocate and sample untracked state. They must not write,
+trigger, dispose, create reactive runners, computeds or scopes, register cleanups, enter an
+owner or access ambient ownership or context. This excludes `set`, `trigger`, `dispose`,
+`effect`, `sub`, their scheduled forms, `computed`, `scope`, `defer`, `within`, `owner`,
+`provide` and `inject`, even inside `untracked`. Getter timing can vary as described in
+[COMP-01](#comp-01).
+
+Cyclic computeds, non-converging writes, reading a disposed computed and creation under a
+dead owner outside [LIFE-01](#life-01) are unsupported. Development diagnostics may reject
+misuse. Their wording and thresholds are unspecified. See the design notes for native
+resource limits and tracking identifier reuse.
 
 ## VAL-01
 
-**Values and equality — all tiers.**
+**Storage and equality.** On every tier, `signal(value)` stores the supplied value.
+`get(signal)` and `.v` return its current value. Function values are stored as supplied.
+Object contents are never compared deeply.
 
-`signal(value)` stores the supplied value. `get(signal)` and `.v` return its current value.
-`set(signal, value)` uses strict equality: an equal write changes neither stored value nor
-notifications. Thus writing `-0` over `+0` retains `+0`. Function values are stored, not invoked
-as updater functions. Objects are compared by identity; their contents are not observed deeply.
+`set(signal, value)` compares with `===`. An equal write leaves both storage and delivery
+unchanged. Writing `-0` over `+0` therefore retains `+0`. A differing write replaces storage
+immediately and invalidates observers. `NaN` differs from itself. Its invalidation must
+survive, but exact duplicate notification counts are unspecified.
 
-A differing write updates storage immediately. `NaN` differs from itself: invalidation must not
-be lost, but exact NaN notification counts and deduplication are unspecified.
+**Force.** In full, semilite and lite, `trigger(signal)` leaves storage unchanged and
+invalidates existing direct observations even when the value compares equal. Force belongs
+to those observations. A later subscriber starts with a fresh observation. Replacing or
+restoring the value, checking eligibility or submitting a scheduler request cannot erase
+outstanding force.
 
-**Full, semilite, and lite:** `trigger(signal)` leaves the value intact and invalidates existing
-direct subscribers despite equality. This force belongs to those subscribers' existing observations,
-not to the source value: a newly created subscriber does not inherit an earlier trigger. Replacing
-or restoring the value does not erase a still-outstanding force. A live execution replaces its
-previous observations with fresh reads, or drops dependencies no longer read. A trigger during that
-execution can invalidate reads already made; reading again does not erase those earlier
-observations. RUN-02 still suppresses an effect's immediate self-redelivery.
-
-Force is shallow: a computed that directly subscribes to the signal may need evaluation, but an
-equal result can stop propagation to its subscribers. It does not force every transitive callback.
-A trigger of a temporary value followed by restoration may therefore cause redundant direct delivery.
+A live run replaces the previous run's observations. A trigger during that run can invalidate
+observations already collected. Reading again in the same run leaves those earlier obligations
+intact. [RUN-02](#run-02) still applies. Force is shallow. A computed may reevaluate without
+forcing any observation of its own output.
 
 ## OBS-01
 
-**Synchronous dynamic tracking — full and semilite.**
+**Dependency locality.** In full and semilite, effects and computed getters track synchronous
+`get` calls. A nested tracked execution collects its own dependencies. Returning or throwing
+restores the enclosing tracking context. Repeated reads must preserve the dependency.
 
-An effect or computed tracks the `get` calls made by its synchronous execution. Nested tracked
-executions collect their own dependencies and restore the enclosing tracking context. A new run
-replaces dependencies no longer read; repeated reads must not lose a dependency.
-
-`.v` and `untracked(fn)` do not subscribe the surrounding execution. `untracked` preserves the owner
-(full), restores tracking even on a throw, and returns `fn`'s result. A nested effect still tracks
-its own reads. A subscription tracks its source only; its user callback runs untracked.
+Reading `.v` or calling `untracked(fn)` does not subscribe the surrounding target.
+`untracked` returns the result, preserves the current owner in full and restores tracking on
+exit. A nested effect still tracks. A subscription observes only its chosen source. Its user
+callback runs untracked.
 
 ## OBS-02
 
-**Historical observations — full, semilite, and lite.**
+**Retained observations.** Full, semilite and lite compare each candidate with its own history.
+An effect or computed retains the outcomes of its tracked reads, including computed failures.
+A subscription observes its source before invoking the callback. Each live execution replaces
+the previous observations with those it actually made, even if it throws partway through.
+Dependencies omitted from the new execution cease to affect it.
 
-Eligibility depends on each target's retained observations, not merely whether a source was
-written. In full and semilite a tracked read records its outcome, including a computed failure.
-A subscription observes its source before invoking its callback. A live execution replaces
-the previous execution's observations with the reads it actually made, including an executed
-portion that throws (ERR-01).
-
-For values other than `NaN`, without `trigger` or further callback writes, restoring a source to
-a subscriber's last delivered value before delivery suppresses that delivery. Subscribers
-created between writes have their own histories:
+An observation is satisfied when it has no outstanding force and its source's current outcome
+matches under [VAL-01](#val-01) or [COMP-01](#comp-01). Suppressing a candidate as current
+requires **all** its observations to be satisfied. One unsatisfied observation is sufficient
+to establish that a candidate needs work. It cannot initiate a notification by itself.
 
 ```ts
 const s = signal(0);
@@ -116,273 +110,227 @@ batch(() => {
   set(s, 1);
   sub(s, (v) => log("B", v)); // B 1
   set(s, 0);
-}); // B 0; A does not run again
+}); // B 0
 ```
 
-On an otherwise-triggered validation, an observation is satisfied when the dependency's current
-outcome matches it under COMP-01 and it has no outstanding force. Computed dependencies are
-refreshed as needed before comparison. All retained observations must be satisfied to suppress
-execution on that basis.
-
-In particular, a run that reads two unequal ordinary values of one source retains an unsatisfied
-history for its next check, even when its last read matches the current value. For example,
-reading `s` as `0`, self-writing `1`, then reading `1` does not become current merely by keeping
-the last read. A later restored write to another dependency can provoke a check and rerun that
-effect. This does not prescribe a physical record per read. An unsatisfied history alone does
-not create a new notification; RUN-02 can suppress the original self-invalidation.
+Restoring `0` satisfies A alone. The same rule applies within one execution. If an effect
+reads `0`, writes `1` and reads `1`, no current value satisfies both observations. A later
+invalidation can require another run even if the latest read still matches. Writing `1`
+and restoring `0` **between** two reads of `0` records no observation of `1`.
 
 ## COMP-01
 
-**Computed caching, consistency and outcomes — full and semilite.**
+**Demand and caching.** In full and semilite, creating a computed never evaluates its getter.
+Demand starts with a read or validation of an invalidated live runner. It includes scheduled
+checks and run completion after a self-write. Demand can follow dependencies still recorded
+on that path. A write alone cannot evaluate an unobserved computed.
 
-`computed(fn)` does not evaluate the getter on creation. Demand starts with an explicit read or
-validation of an actually invalidated live runner, including scheduled checks and RUN-02's run
-completion.
-It can extend through the still-recorded computed dependencies on that path. Such dependencies
-may be validated in any order, including refreshing an invalid computed before discovering
-that its subscriber's next run will drop that dependency.
-Validation need not use the source code's read order or stop at the first changed dependency.
+A clean cache has no outstanding invalidation to check. Reads must reuse its outcome,
+including object identity, thrown payloads and untracked samples. Removing the last subscriber
+does not invalidate the cache. A getter that reads no dependencies keeps its first outcome,
+including a failure. A `NaN` dependency cannot spontaneously invalidate a clean cache.
 
-This permission is bounded. A clean cache must be reused. A candidate whose observations are
-all satisfied must also reuse its cache. An evaluated outcome is cached until further
-invalidation; one demand does not permit arbitrary repeated evaluation. A source write alone
-does not evaluate an unobserved computed without a read or demand from a subscriber's validation.
-Losing the last subscriber does not discard a clean cache. RUN-02 may suppress a runner's callback
-while still permitting validation of the dependencies its own write invalidated.
+On demand, refresh invalid dependencies as needed. If every observation is satisfied, reuse
+the cache. Otherwise evaluate the getter and cache its outcome until a new invalidation.
+One demand cannot justify arbitrary repeated evaluation.
 
-**Clean** means that no new invalidation requires checking the cached outcome, not that every
-stored value is reflexively equal. Repeated reads of a clean computed reuse its object identity
-and untracked samples even when a dependency is `NaN`. NaN does not spontaneously refresh it.
-After invalidation, NaN comparisons can prevent deduplication. Restoring satisfied, unforced
-observations before validation preserves the cache without reevaluation.
+| Observed and current outcomes                      | Comparison                     |
+| -------------------------------------------------- | ------------------------------ |
+| Returned values                                    | Match under `===`              |
+| Return and throw, even with the same payload       | Different                      |
+| Same cached failure                                | Match, even for a thrown `NaN` |
+| Fresh failure with a different payload under `!==` | Different                      |
+| Fresh failure with the same payload under `===`    | Deduplication is unspecified   |
 
-Computed outcomes distinguish returning a value from throwing a payload; no particular outcome
-representation is required:
+A failed read throws the original payload. Equal output satisfies a matching downstream
+observation. It says nothing about an earlier, different observation of that computed or
+about the target's other dependencies.
 
-| Recorded and current outcomes                            | Comparison during validation                                        |
-| -------------------------------------------------------- | ------------------------------------------------------------------- |
-| Returned values `a`, `b`                                 | Satisfied when `a === b`, unless forced                             |
-| Return versus throw, even of the same payload            | Different                                                           |
-| The same cached failure read again                       | Same failure outcome; do not manufacture another                    |
-| Fresh failed evaluation with a different payload (`!==`) | Different                                                           |
-| Fresh failed evaluation with the same payload (`===`)    | May count as changed; repeated-failure deduplication is unspecified |
+Reads across an acyclic computed graph must be consistent with tracked inputs, equality
+boundaries and cached samples. This provides no snapshot across writes or atomicity across
+imperative runners. For example, a getter can switch from returning `+0` to returning `-0`
+while a downstream reciprocal retains its cached `Infinity`. The two zeros compare equal.
 
-A cached failure rethrows its original payload. Equal computed outcomes suppress downstream
-execution based solely on that outcome. Reads through acyclic computed graphs must be
-consistent with their tracked dependencies and cached samples; this is not snapshot isolation
-across writes or atomicity across imperative runners.
-
-Permitted validation order can change when an invalid computed samples untracked state, even
-when total getter counts match. Both sampling times in the
-[hide/change/show example](signal-design.md#validation-demand-decisions) are permitted. This
-does not permit resampling a clean cache or evaluating without the demand described above.
-
-An evaluation that reads no dependencies keeps its outcome, including a failure, across reads.
+Validation may visit dependencies in any order, including evaluating an invalid computed
+before discovering that the next run will drop it. It may continue beyond a known difference
+within the admitted demand. This can change [when untracked inputs are sampled](signal-design.md#validation-demand-decisions).
 
 ## RUN-01
 
-**Initial execution and delivery boundaries — full, semilite and lite.**
+**Initial execution and delivery.** In full, semilite and lite, creating a runner starts its
+first live execution synchronously, even inside another callback or batch. Explicit creation
+can nest. A subscription whose computed source throws fails before its callback starts.
 
-`effect` and `sub`, including their scheduled variants, execute their user callback immediately
-on creation. Explicit creation can therefore nest callbacks. Writes made during a callback do
-not start write-driven notification inside that callback; delivery waits for its return and any
-enclosing batch. A write at rest drains eligible synchronous work before returning or throwing.
-Initial runner execution also holds delivery. In full and semilite, explicit disposal holds
-delivery until cleanup finishes, including when the cleanup writes several signals.
+A differing write or force makes existing subscribers and targets reachable through their
+recorded computed dependencies candidates for validation. A candidate remains accountable
+for its own observations even if an intermediate computed returns the same result as before.
+An implementation may skip any work it proves unnecessary.
 
-A differing write or trigger makes its existing subscribers and affected downstream targets
-candidates for validation; that is not itself permission to invoke every callback. At a delivery
-boundary, a live runner candidate with an unsatisfied observation requires delivery, subject to
-ownership ordering, RUN-02 suppression and SCHED-01's scheduling boundary. Satisfied candidates
-are skipped; disposed candidates are cancelled. Scheduled checks can submit work without a live
-user callback. An invalidated computed can remain unevaluated until COMP-01 demand reaches it.
-These are semantic obligations, not requirements for flags, links or queue entries.
+At a delivery boundary, apply these rules in combination.
 
-For callbacks that return and a finite, converging cascade, the outer boundary must finish the
-required synchronous validation, ordinary delivery and scheduler submissions, including work
-caused by those callbacks, subject to documented limits. Completion does not imply every effect
-observed the final state or that scheduled work ran. A stale observation without a new candidate
-check is not permission to poll or rerun continuously.
+1. Cancel disposed runners. Give invalidated ancestors their opportunity to replace descendants
+   under [OWN-01](#own-01).
+2. Respect self-write suppression under [RUN-02](#run-02). Skip candidates whose observations
+   are all satisfied.
+3. Deliver eligible ordinary runners. For scheduled runners apply [SCHED-01](#sched-01).
+   A scheduler submission leaves live observations intact.
 
-**Ultralite:** initial execution is immediate, and each differing write invokes the current
-subscriber synchronously, including recursively inside another callback. It has no delivery
-queue or batching guarantee.
+Writes during a runner's callback wait for its return and any enclosing hold. In full and
+semilite, explicit disposal also holds delivery through cleanup. At rest a write drains
+synchronous work before returning or throwing. For a finite, converging cascade, the outer
+boundary must finish required validation, ordinary delivery and scheduler submissions,
+including work caused by callbacks. Stale observations alone do not justify polling.
+Completion need not leave every effect observing the final state.
+
+**Ultralite** calls its single subscriber immediately at creation and on each differing
+write, including recursively inside callbacks. It has no batch or delivery queue.
 
 ## RUN-02
 
-**Self-writes — full and semilite effects; full, semilite, and lite subscriptions.**
+**Self-writes.** A full or semilite effect suppresses immediate redelivery for writes reaching
+it during its own execution, preceding teardown or synchronously created children's initial
+execution. Its history still describes what it read. A later relevant invalidation can expose
+any stale observation.
 
-A full or semilite effect does not execute again solely for writes reaching it during its own
-execution, its preceding teardown or synchronously created children's initial execution.
-Suppression must not replace its actual dependency observations with values it never read:
-later external invalidation can still require a rerun.
-
-A subscription that changes its source can receive another call after its current callback returns,
-until its source stabilises. Delivery records describe values passed to callbacks, including
-callbacks that throw; failure is not a negative acknowledgement requesting automatic retry.
-Exact interleaving of subsequent writes and competing callbacks is unspecified.
+A subscription in full, semilite or lite can change its source and receive another call after
+returning, until the source stabilises. A callback that throws still observed its argument.
+An exception alone never requests a retry.
 
 ## BATCH-01
 
-**Batching — full, semilite, and lite.**
+**Nested batches.** In full, semilite and lite, `batch(fn)` returns the result of `fn`. Storage
+updates immediately. Computeds refresh on demand. Initial callbacks remain synchronous.
+Ordinary delivery waits for the outermost hold, including an enclosing runner or batch.
 
-`batch(fn)` returns `fn`'s result. Writes are immediately readable inside the batch; ordinary
-notifications wait until the outermost holding boundary ends. Nested batches do not release an
-enclosing callback or batch. Calls to `sub` and `effect`, including their scheduled variants,
-still execute their initial callbacks immediately.
-Full and semilite computed reads inside a batch still refresh on demand.
-
-A thrown body does not roll back writes. The batch releases its hold and delivers eligible
-work on exit, including exceptional exit. If the body and delivery both throw, error selection
-is unspecified. An `async` body does not hold a batch across `await`.
+Exceptional exit releases the hold and drains eligible work without rolling back writes.
+If the body and delivery both throw, error selection is unspecified. A batch ends before
+an async continuation resumes.
 
 ## OWN-01
 
-**Ownership and explicit context — full.**
+**Ownership locality.** Full effects, subscriptions and scopes own the computeds, runners,
+scopes and deferred cleanups created under them. Signals have independent lifetimes.
+Effects replace their resources before each rerun. Subscriptions retain theirs across calls.
+A scope runs once, untracked, and retains resources until disposal.
 
-Effects, subscriptions and scopes own the computeds, runners, scopes and deferred cleanups created under
-them. Signals are not owned. Effects replace their owned resources before rerunning; subscriptions retain
-theirs across calls. Scope bodies execute once, untracked, and retain resources until disposal.
-Their reads do not subscribe an enclosing effect; nested effects and computeds still track their
-own reads.
+`owner()` returns the current owner or `undefined`. `within(handle, fn)` runs synchronously
+under that owner, untracked, returns the result and restores owner and tracking on exit,
+including a throw. If the owner is already disposed, it skips the call and returns
+`undefined`. Neither a scope body nor `within` implicitly batches writes. Nested tracked
+executions still track.
 
-`owner()` returns the current owner's handle (from `effect`, `sub`, their scheduled variants,
-or `scope`), or `undefined` if there is no owner. `within(handle, fn)` executes untracked under
-the owner identified by `handle`, restores owner and tracker on return or throw, and returns
-the result.
-It does not invoke `fn` for an already disposed owner and returns `undefined` instead. Neither
-`within` nor a scope implicitly batches; their writes at rest can deliver immediately. The owner
-dying during `within` is subject to the documented limitation.
-
-A descendant may begin write-driven execution only after invalidated reactive ancestors have
-had their turn to replace it. A rerunning effect disposes its old descendant before that
-descendant could execute. A subscription retains its children. A pending request for a
-scheduled ancestor leaves the existing children active until a live rerun.
+A descendant may begin write-driven execution only once invalidated reactive ancestors have
+had their required opportunity to replace it. An effect's old children cannot execute just
+before that effect replaces them. A pending scheduled ancestor leaves its children live
+until actual replacement. A subscription retains its children.
 
 ## LIFE-01
 
-**Disposal and teardown — full, semilite, and lite, with full ownership rules.**
+**Disposal.** Disposing a runner cancels future delivery, including queued work. Repeated
+disposal is harmless for independent handles. An invocation already running may finish.
+Disposal does not undo writes.
 
-Disposing a subscription prevents further delivery to it, including queued delivery. Repeated
-disposal is harmless and must not dispose a different subscription. It does not abort a
-callback already executing or roll back its writes.
+**Full teardown** begins cleanup of owned resources newest first, interleaving children and
+deferred cleanups in reverse creation order. The owner's returned cleanup runs last. Each
+registration and each returned cleanup is invoked at most once. Registering the same function
+twice creates two obligations. Nested disposal can finish other teardown before the current
+cleanup returns. The ordering rule concerns invocation starts.
 
-Full teardown visits owned children and deferred cleanups newest first, in their shared
-creation order, then invokes the owner's returned cleanup. A cleanup may explicitly dispose
-another node and cause nested teardown. Ordering describes when cleanup invocations begin, not
-when such nested invocations finish. Each `defer` registration and each run's returned cleanup
-is invoked at most once. Registering the same function more than once creates separate cleanup
-obligations.
+Cleanup runs untracked under the rerunning effect during replacement or the disposing
+caller's ambient owner during explicit disposal. Registering a cleanup does not make its
+owner current at teardown. An active run that is disposed drains late `defer` registrations
+and its returned cleanup at completion. An active subscription also drains late resources
+created during its callback, including during reconciliation. These exceptions do not extend
+to arbitrary creation under an owner that dies inside `within`.
 
-Cleanup reads do not subscribe the disposer. Cleanup runs under the rerunning effect during its
-teardown, or the disposing caller's ambient owner during explicit disposal; it does not acquire
-the disposed node as owner merely because that node registered it. Cleanup failures do not
-prevent remaining teardown; development reports them and production suppresses them.
-`dispose` can nevertheless throw an ordinary delivery error when teardown
-writes cause other runners to execute at its boundary.
+**Semilite** has independent handles. Disposing a computed drops its dependencies. Disposing
+a runner ends only that runner. An effect's returned cleanup runs once, untracked, before
+replacement or on disposal, including at completion after self-disposal.
 
-Disposal during an active run prevents later delivery, but that invocation may finish. Deferred
-cleanups registered afterward and its returned cleanup are disposed at run completion. Full
-also drains resources created by a still-running subscription callback after self-disposal, as required
-by reconciliation. This does not generally permit new children under dead owners, including an
-owner disposed during `within`. No immediate garbage-collection or zero-retention
-guarantee is implied.
+In both graph tiers, cleanup failures leave remaining teardown and replacement in force.
+Development reports cleanup failures and production suppresses them. Delivery caused by
+cleanup writes can still throw at the disposal boundary. Disposal promises no collection
+deadline.
 
-**Semilite:** nothing is owned: a runner or computed lives until it is disposed, wherever it was
-created, and disposing a runner ends only that runner. Its cleanup is the function its last run
-returned, invoked once, untracked, before the next run or on disposal (at run completion when the
-run disposed it). As in full, a cleanup failure does not cancel that rerun. Disposing a computed
-drops its dependencies. Reading it afterwards is outside DOMAIN-01.
-
-**Ultralite:** `sub` returns the signal itself as a handle to its current subscription. Disposal
-is idempotent only until a new subscription is installed. Do not reuse an old handle to dispose an earlier
-subscription after resubscription; independent subscription lifetimes are not provided.
+**Ultralite** returns the signal itself as its subscription handle. Disposal is idempotent
+only until a replacement subscription is installed. An old handle would dispose the current
+subscription.
 
 ## ERR-01
 
-**Ordinary exceptions — full, semilite, and lite.**
+**Exceptions.** In full, semilite and lite, an ordinary callback failure leaves other eligible
+synchronous work to drain. The caller then receives an encountered error. A single failure
+preserves its payload, including `undefined` and an application-thrown `RangeError`.
+Native stack exhaustion is a separate limit.
 
-An ordinary callback exception does not stop other eligible synchronous work from being drained;
-an encountered error is then rethrown. With only one failure its payload is preserved, including
-`undefined` or an explicitly thrown `RangeError`. Native stack exhaustion is a separate limit.
+If creation of a runner or scope throws, including from the drain before its handle returns,
+dispose the new node and its owned resources. Later live failures keep the runner and the
+observations and resources collected before failure, subject to ordinary lifetime rules.
+They neither roll back writes nor reinstate resources from a previous run.
 
-If a call to `effect`, `sub`, their scheduled variants or `scope` throws after creating a node,
-it disposes that node and, in full, its owned resources.
-Later live execution failures do not automatically dispose the runner, roll back writes or restore
-the previous execution's resources. Full retains dependencies and resources from the executed
-portion subject to ordinary lifecycle rules; semilite retains the dependencies. Cleanup failures
-follow LIFE-01; computed failures follow COMP-01; scheduler submission must not throw (SCHED-01).
-
-**Ultralite:** a callback error propagates directly to its caller. A failing initial callback
-removes the subscription. There is no remaining queue to drain.
+In ultralite, a callback failure propagates directly to its caller. A failed initial call
+removes the subscription.
 
 ## SCHED-01
 
-**Scheduler protocol and live execution — full, semilite and lite.**
+**Scheduled runners.** Full and semilite provide scheduled effects and subscriptions.
+Lite provides scheduled subscriptions. The default scheduler is `queueMicrotask`.
 
-A scheduler must arrange at most one invocation per accepted request, later and outside every
-batch, reactive callback and computed evaluation. Repeated or stale invocation is unsupported.
-Submission must perform no reactive operations. Its return value is ignored; the runtime does
-not cancel a host timer or frame by its returned identifier. Progress of a live runner depends
-on the scheduler eventually invoking its accepted request; the runtime provides no elapsed-time
-deadline. The scheduler may abandon an outstanding request after disposal. The default scheduler
-is `queueMicrotask`.
+| Phase              | Required behavior                                                                                                 |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Creation           | Run synchronously. Stay live through any drain completed before creation returns.                                 |
+| Later invalidation | Check eligibility against the last live execution. Submit one request when needed and coalesce while pending.     |
+| Pending            | Keep the previous observations, cleanup and owned resources. Disposal makes the host callback inert.              |
+| Host callback      | Revalidate. Skip live execution only if disposed or current. Force survives ordinary replacement and restoration. |
+| Live delivery      | Apply ordinary rules throughout the pass, including self-writes, teardown and partial execution on failure.       |
 
-After the initial synchronous execution, successful requests coalesce pending changes. At the
-callback, eligibility is checked against the last live execution, not intermediate scheduling
-checks. Restoring values other than `NaN`, without forced invalidation, suppresses live execution.
-Full retains the last live run's children and cleanup while pending; semilite retains its
-cleanup. Disposal makes an outstanding callback inert.
+A pending request covers subsequent invalidations of that runner until the host calls back.
+The runtime may defer further validation for it. Other readers still see current computed
+outcomes. As in [COMP-01](#comp-01), an intermediate evaluation can affect an untracked
+sample or object identity. Once the callback checks the runner, a later change can request
+delivery again, even if restoration made the callback skip live execution.
 
-During the delivery pass initiated by its callback, a scheduled runner behaves as its ordinary
-effect or subscription counterpart. Further writes can therefore produce additional live executions in
-that pass; this is not an exactly-once-per-frame guarantee.
+For example, a scheduled subscription that writes its own source during creation can converge
+before `scheduledSub` returns at rest. Inside a batch, creation returns before the enclosing
+drain. A still-required follow-up then requests a callback. A live pass can deliver several
+times. There is no once-per-frame guarantee.
 
-Submission must not throw, even before retaining its callback. Development builds diagnose a
-synchronous submission exception with its original cause. Production does not recover failed
-requests; subsequent delivery is unsupported in either mode. If a custom scheduler can fail,
-handle that internally and arrange an asynchronous fallback only when the failed attempt did
-not retain the callback. A scheduler's returned promise is ignored, as are other return values.
+A scheduler accepts at most one later invocation per request, outside every batch, reactive
+callback and computed evaluation. Submission must perform no reactive work and must not
+throw. Synchronous, repeated or stale invocation is unsupported. Callback identity may be
+reused. Progress depends on the scheduler eventually invoking an accepted request for a
+live runner. There is no elapsed-time guarantee. A disposed runner's request may be abandoned.
 
-A later live callback that throws follows ERR-01's partial-execution rules; it does not restore
-the resources of a preceding live execution.
-
-Forced invalidation from `trigger` survives scheduled validation, including ordinary value
-replacement and restoration. It is consumed by live execution or disposal.
+The runtime ignores submission results, including promises and timer IDs. It does not cancel
+host work through those results. Development diagnoses a submission exception with its cause.
+Continued delivery after submission failure is unsupported in either mode. Use an asynchronous
+fallback only if the failed attempt did not retain the callback. Errors from a later live run
+follow [ERR-01](#err-01).
 
 ## CTX-01
 
-**Owner inspection and context — full.**
+**Owner inspection and context.** In full, `ownerOf(handle)` returns the immediate owner,
+including scopes, or `undefined` for a root or detached node. Ownership remains inspectable
+until teardown detaches the node. Reentrant disposal may finish detachment before an outer
+cleanup returns.
 
-`ownerOf(handle)` returns its immediate owner, including scopes, or `undefined` for a root. The
-owner remains inspectable until teardown detaches the node; after detachment it is `undefined`.
-Reentrant disposal can finish that detachment before an outer cleanup invocation returns.
+Each `context()` key is independent. `provide(key, value)` registers or replaces a value on
+the current owner. `inject(key)` searches outward for the nearest registration, returning
+`undefined` if absent. An explicit `undefined` shadows ancestor registrations.
 
-Each `context()` key is independent. `provide(key, value)` registers on the current owner;
-another `provide` there replaces the value for later lookups. `inject(key)` searches from the
-current owner outward and returns the nearest registration, or `undefined` if absent. An
-explicit `undefined` registration shadows an ancestor.
-
-Lookup does not subscribe and later registration does not update earlier results. Registrations
-are owned cleanup resources: an effect's registrations end before its next run, a scope's or subscription's
-on disposal.
-Their relative teardown position follows LIFE-01; values needed throughout child cleanup
-should be registered with `provide` before creating those children.
+Lookup does not subscribe. Later registration affects subsequent lookups only. Registrations
+follow the owner's cleanup order. Provide values needed throughout child teardown before
+creating those children, and ensure cleanup runs with access to the intended owner.
 
 ## FREEDOM-01
 
-**Allowed variation — all applicable tiers.**
+**Allowed variation.** Sibling order, interleaving across sources, superseded intermediate
+values, callback receivers and selection among competing errors are unspecified. A
+subscription observes its argument before the call. The source can change during that call.
+Programs with competing writers can have different valid final states.
 
-Relative sibling order, interleaving across sources, intermediate values superseded before
-delivery, and selection among competing errors are unspecified. A subscription's argument is
-current when read for its invocation; it need not remain current during that invocation.
-Programs with competing imperative writers can have different valid final states.
-
-These freedoms do not waive ownership ordering, disposal, historical validation or required
-delivery. Nor do they permit arbitrary extra ordinary callbacks. Exact internal getter/check
-counts and validation order are constrained by COMP-01's demand and cache rules. Graph
-representation, physical dependency records, callback receiver and queue layout are not portable
-promises.
-
-For rule-linked tests, characterization, implementation invariants and performance evidence,
-see [Signal design](signal-design.md).
+These choices preserve required delivery, historical validation, ownership and cancellation.
+They cannot justify extra ordinary callbacks. Getter timing and counts remain subject to
+[COMP-01](#comp-01). Node layout, physical dependency records, handle allocation and queue
+structure are private. A compiler must preserve the observations of its admitted programs.
+See [Signal design](signal-design.md#compiled-implementations) for proof obligations.

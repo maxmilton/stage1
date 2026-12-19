@@ -492,7 +492,7 @@ describe("computed", () => {
   });
 
   // Reading a disposed computed is outside the supported domain (DOMAIN-01)
-  test("Characterization: a disposed computed keeps its last value without evaluating again", () => {
+  test("Characterization (LIMIT-05): an unobserved disposed computed releases its cached value", () => {
     expect.assertions(2);
     const a = signal(1);
     let runs = 0;
@@ -503,7 +503,7 @@ describe("computed", () => {
     get(c);
     set(a, 2);
     dispose(c);
-    expect(get(c)).toBe(1);
+    expect(get(c)).toBeUndefined();
     expect(runs).toBe(1);
   });
 });

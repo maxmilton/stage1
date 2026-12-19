@@ -1,146 +1,22 @@
-// The lite tier's signals: subscriptions without dependency tracking or ownership. A differing
-// write updates its value immediately. At rest it delivers synchronous work before returning;
-// inside a callback or batch it queues notification. `sub` and `scheduledSub` still call their
-// callbacks immediately. Write-driven delivery never re-enters a callback, and finite cascades
-// drain iteratively.
+// Lite subscriptions. See ../../docs/signal-semantics.md and ../../docs/signal-design.md.
+// Each source has a list of independent targets. A pass walks the current source before
+// popping the next one. The following invariants explain the shared mutable state.
 //
-// Public contract and tier profiles: ../../docs/signal-semantics.md.
-// Design rationale, testing policy and runtime limits: ../../docs/signal-design.md.
-// The I-numbers below describe this implementation, not requirements on other representations.
-// Scheduled force survives coalesced trigger/set/restores (SCHED-01).
-//
-// A Source stores its current value v, newest target s and pending-membership boolean q.
-// Every subscription, including the first, allocates an independent Target that is also its handle.
-// Targets store the last delivered value v, older neighbour s, callback g and newer neighbour p;
-// the newest target's p is its source. There is no embedded callback or record and no promotion.
-// Sources can become empty and accept new subscriptions without reviving any disposed handle.
-//
-// A generic pass walks targets newest first, compares each record with the current source value,
-// records before calling, then pops pending sources until the queue is empty. One entry per
-// distinct pending source coalesces held writes. A source's q is cleared before its turn so a
-// callback can enqueue it again. The current source finishes before another source is popped.
-// Initial calls and batch bodies save held and restore it through leave; restoring false drains.
-//
-// Every notified write uses the same flush walk, including a singleton at rest. The walk
-// holds delivery for its complete source traversal and pending-source drain. Development
-// uses that same path for scheduled commits so the pass bound counts their first attempt.
-//
-// Disposal unlinks and clears callback, last value and both graph links immediately. One cursor
-// walk.n carries the continuation across user code; disposal repairs it before clearing a target
-// it names. Equal-record iterations also advance the cursor, so a skipped suffix cannot retain
-// a source graph. No retired-node list or deferred disposal drain is needed.
-//
-// Generic delivery catches each callback independently, drains, then rethrows an encountered
-// error. A failed initial call is disposed before its writes drain. A failing at-rest drain
-// also disposes the new subscription because the caller receives no handle. A subscription
-// successfully returned inside a held frame remains live if only that frame's later drain throws.
-//
-// Development checks sit behind process.env.NODE_ENV comparisons: define it as production at
-// build time to eliminate diagnostics and their dependencies. Bun, terser and swc production
-// builds are checked separately; optional exports should remain removable where practical.
-//
-// Implementation invariants, at the phases described (native stack exhaustion excluded):
-// - I1 Held: at ordinary rest held is false, the queue is empty and walk.n is undefined. Flush
-//   holds its complete walk and queue drain. `sub()` and `batch()` save held, set it, then restore their
-//   saved boolean with leave. Only restoration to false starts a drain. Nested initial calls
-//   and batch bodies remain synchronous, but their writes stay queued under the outer hold.
-//   No user code runs between restoration and flush, so there is only one notification walk.
-// - I2 Pending: q is true from insertion until the popped source's turn begins. A held differing
-//   write pushes an observed source only when q is false. Further writes change its value but
-//   neither add entries nor move its pending position. Flush clears q before callbacks, allowing
-//   self-writes to request a later turn. An empty queued source still clears q; removing or adding
-//   targets does not change membership. Queue storage is O(distinct pending sources), not O(writes).
-//   At ordinary rest every q is false. No dirty flag, retired list or disposal entry is required.
-// - I3 Records: each candidate target reads the current source value, and every delivery records
-//   that value before user code, including when the callback throws. A restored non-NaN value
-//   skips subscribers that last received it but reaches one created at an intermediate value.
-//   More generally all non-NaN values compare under ===. Self-writes queue another source turn
-//   for already visited targets. New targets record their synchronous initial call and prepend ahead
-//   of an existing walk's suffix. A completed ordinary pass leaves each live non-NaN record current.
-//   Trigger invalidates every existing target's record with private queue, temporarily does the
-//   same to source v, then restores through set. A new target does not inherit an earlier invalidation.
-// - I4 Handles: p names a newer target or source exactly while the target is live; undefined p means
-//   disposed. Dispose reads p once, repairs previous.s and the older target's p, repairs walk.n,
-//   then clears v, s, g and p. Both neighbour kinds have s. A retained disposed handle reaches no
-//   source, neighbour, callback closure or historical value through its fields. Repeated disposal
-//   cannot affect a replacement; every later subscription gets its own target. Source s may be
-//   undefined before any subscription, after disposal, or while the now-empty source is still pending.
-// - I5 Cursor: before testing each target's record, assign walk.n = target.s. After its callback,
-//   resume at that shared cursor because user code may have disposed it or a later target. Disposing
-//   the target named by walk.n advances it before clearing its links; repeated removals keep
-//   advancing it. Other removals repair only the ordinary links. Prepending targets cannot move
-//   the continuation ahead of its suffix. Equal-record iterations make the same cursor update,
-//   so normal termination implies walk.n is undefined even after an all-equal suffix. An empty
-//   source inherits that state. Immediate clearing therefore cannot interrupt a valid traversal.
-// - I6 Errors: private queue is also the no-error sentinel, so any ordinary thrown payload,
-//   including undefined or a user-created RangeError, is representable. Generic delivery keeps
-//   draining after callback errors, restores held, then throws the last caught payload. `sub()`'s
-//   catch disposes before leave, and includes both its initial call and its at-rest drain. A
-//   second leave after a failed drain safely restores a saved boolean rather than decrementing
-//   depth. Batch uses leave in finally, so exceptional bodies also drain. Native stack exhaustion
-//   may interrupt a call, loop or finally and leave records, held, q or the cursor unfinished;
-//   delivery and automatic recovery after that resource failure are not promised.
-// - I7 Scheduled: state is 0 idle, 1 pending, 2 live. State 2 calls fn during initial execution,
-//   that call's at-rest drain, and a scheduled commit including its drain. States 0/1 only submit
-//   or coalesce later work. The variable last records fn's last value, or private queue after
-//   a forced scheduling check.
-//   Before each core notification overwrites its target's record, forced captures record === queue.
-//   Both true and false are assigned, including for ordinary subscriptions. A scheduled wrapper consumes
-//   the flag while idle/pending before submitting to schedule, preserving trigger force even
-//   when a coalesced set changes the value and a later set restores the last live value.
-//   State 2 ignores the flag and records its fresh live value before fn. Nested initial calls
-//   have state 2, so they cannot consume a surrounding notification's flag. A live commit also
-//   enters state 2 before batch(call). Thus no save/restore is needed: every use of the
-//   flag has a preceding publication with no intervening user code. This is a same-module
-//   protocol under DOMAIN-01, not an interoperability guarantee between runtime copies.
-//   The zero-argument wrapper reads source v just before fn; the core's record assignment and
-//   this read have no intervening user code. Production commit compares last with s.v and uses
-//   batch(call), without a per-commit closure or synthetic source. State remains live through
-//   that entire drain, so self-writes may call fn again. Development uses one private source
-//   with a permanent private target so the first attempt shares the generic pass bound. Neither
-//   object escapes, making its nonempty-list assertion independent of ordinary source emptiness.
-//   Undefined h.p cancels the accepted job independently of source reuse. Commit setup and its
-//   first delivery are O(1) in source fan-out, excluding cascading writes. Trigger needs no token,
-//   generation counter, scheduled-only source property or per-trigger identity allocation.
-//
-// Execution choices (FREEDOM-01; implementation choices rather than promises):
-// - Targets run newest first. Pending sources run newest first by their first queued write. A
-//   source finishes its suffix before another is popped. Order-sensitive imperative callbacks
-//   may observe different intermediate values or settle differently under another valid order.
-// - The last caught generic error wins. A drain error may replace an initial-call or batch-body
-//   error. Callback receivers are unspecified; this source uses detached function calls.
-// - NaN compares changed under ===. Pending writes still coalesce, but a later source walk may
-//   notify a target that already received NaN. No exact NaN duplicate count is promised.
-//
-// Supported boundaries and runtime limits:
-// - A scheduler accepts at most one later invocation per request, outside callbacks and batches;
-//   submission performs no reactive operations. Its return value is ignored. It can abandon a
-//   disposed job. Submission must not throw; synchronous, duplicate or stale invocation is
-//   outside SCHED-01. Development diagnoses submission exceptions with their original cause.
-// - Trigger followed by restoration can still notify because it invalidates existing records,
-//   not an event count. Repeated held triggers coalesce. Triggering one's own source on every
-//   callback is an endless loop. Prefer the documented tick recipe on performance-sensitive paths.
-// - Development warns once per source on NaN-over-NaN sets and bounds a pass at a million callback
-//   attempts. Attempts beyond that bound throw before changing records and the pass drains;
-//   a later equal set does not retry the skipped attempts. Larger legitimate passes also throw.
-//   Production endless cascades do not terminate. Native stack-exhaustion recovery is outside I6.
-// - Queue length is bounded by simultaneously pending distinct sources. An engine may retain
-//   the array's peak backing capacity after pop, but no popped element remains a queue entry.
-//   Disposal clears the target's references before returning; an externally retained scheduler
-//   callback can still retain its closure and source. Collection timing is not promised.
-//
-// Layout and code shape:
-// - Sources initialize three fields; each independent target initializes four. Generic delivery
-//   visits one target shape. Previous links may name either a target or source, both exposing s.
-//   Short property names survive ordinary minification without relying on property mangling.
-// - Strict undefined and boolean comparisons describe fixed internal domains. One constant box
-//   holds the repaired cursor. The forced flag is a boolean only and cannot retain a user graph.
-// - Leave shares outer-boundary draining without coupling batch to disposal. Test queue length
-//   before pop so the common empty boundary performs no queue removal. Scheduled invalidation
-//   reuses the existing record sentinel; each delivered notification publishes one boolean.
-// - The uniform target and distinct-source queue avoid retained dead slots and duplicate pending
-//   walks, at the cost of an allocation per subscription and slower isolated V8 dispatch.
-//   The trade-off is measured in production consumer bundles and mixed UI workloads.
+// I1 A single hold covers the entire pass. Restoring the outermost hold starts a drain.
+//    Initial callbacks can nest but cannot start a second notification walk.
+// I2 Queue membership q lasts until the source's turn starts. Clear it before user code
+//    so a self-write can request another turn. Space scales with distinct pending sources.
+// I3 Record the delivered value before calling the subscriber, including on a throw.
+//    A trigger replaces existing records with the private queue sentinel.
+// I4 Each target's p points to its newer neighbour or the source. Both expose s, so
+//    unlink needs no head case. Clearing p permanently cancels this handle.
+// I5 The shared continuation walk.n survives user code. Disposal repairs it before
+//    clearing a target, including when several successive targets disappear.
+// I6 The queue doubles as the no-error sentinel. An ordinary throw leaves the pass
+//    draining. Restoring a saved boolean twice is safe if the initial drain throws.
+// I7 A scheduled wrapper keeps the last live observation separately from the core's
+//    record. It must consume force before submission, even with a request pending.
+//    A retained host job reaches the wrapper only through target.g, cleared on disposal.
 
 // oxlint-disable id-length no-use-before-define no-multi-assign no-param-reassign max-depth
 // oxlint-disable typescript/no-non-null-assertion node/no-process-env
@@ -320,6 +196,8 @@ const flush = (source: Source): void => {
       if (target.v !== source.v) {
         try {
           if (process.env.NODE_ENV !== "production") checkPass();
+          // Publish on every call. Only an idle or pending wrapper consumes this flag,
+          // before any user code. Nested initial calls and live commits ignore it (I7).
           forced = target.v === queue;
           (void 0, target.g!)((target.v = source.v));
         } catch (error_) {
@@ -336,7 +214,7 @@ const flush = (source: Source): void => {
 
 /**
  * Notifies subscribers of a signal whose value was mutated in place (`s.v.push(1); trigger(s)`).
- * Lists need a new array. Prefer the documented tick recipe for speed and size.
+ * Lists need a new array. A separate revision signal can represent mutable data explicitly.
  */
 export const trigger: <T>(signal: AnySignal<T>) => void = ((s: Source): void => {
   if (process.env.NODE_ENV !== "production") checkSignal(s, "trigger");
@@ -352,6 +230,15 @@ export const trigger: <T>(signal: AnySignal<T>) => void = ((s: Source): void => 
  * disposed job may be abandoned. Duplicate/stale invocation is outside SCHED-01.
  */
 export type Scheduler = (run: () => void) => unknown;
+
+// A host job holds only its target. Disposal clears g, releasing the wrapper and its captures.
+const commitFor = (h: Target) => (): void => {
+  if (process.env.NODE_ENV !== "production" && held === true) {
+    report("critical", "a scheduler called back inside a callback or batch");
+  }
+
+  (h.g as (Target["g"] & { c: () => void }) | undefined)?.c();
+};
 
 /**
  * Calls fn now as `sub()` does; later changes request schedule (queueMicrotask by default).
@@ -399,29 +286,24 @@ export const scheduledSub: <T>(
     // Neither private object escapes, so this target cannot be disposed or removed by user code.
     commitSource.s = { v: undefined, s: undefined, g: call, p: commitSource };
   }
-  const commit = (): void => {
-    if (process.env.NODE_ENV !== "production" && held === true) {
-      report("critical", "a scheduler called back inside a callback or batch");
-    }
-
-    // Read after `sub()` returned. Clearing this handle's p cancels its job independently
-    // of any later subscription. Keep state live through batch/flush, including its queued writes.
-    if (h.p !== undefined) {
-      state = 2;
-      try {
-        if (process.env.NODE_ENV === "production") {
-          if (last !== s.v) batch(call);
-        } else {
-          commitSource!.s!.v = last;
-          commitSource!.v = s.v;
-          flush(commitSource!);
-        }
-      } finally {
-        state = 0;
+  // Keep the wrapper live throughout the drain, including any writes from fn.
+  call.c = (): void => {
+    state = 2;
+    try {
+      if (process.env.NODE_ENV === "production") {
+        if (last !== s.v) batch(call);
+      } else {
+        commitSource!.s!.v = last;
+        commitSource!.v = s.v;
+        flush(commitSource!);
       }
+    } finally {
+      state = 0;
     }
   };
   const h = sub(s as unknown as ReadonlySignal<unknown>, call) as unknown as Target;
+  // The initial call and synchronous drain stay live until sub returns.
+  const commit = commitFor(h);
   state = 0;
   return h;
 }) as never;

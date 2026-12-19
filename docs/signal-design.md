@@ -1,93 +1,117 @@
 # Signal design and verification
 
-This document is informative. [Signal semantics](signal-semantics.md) defines the public contract;
-the source headers describe each implementation's invariants. A description of the current
-algorithm, a benchmark result, or a characterization test does not extend the public contract.
-
-## What each kind of statement protects
-
-| Kind                     | Purpose                                                       | Where it belongs                                         | When it changes                                                                     |
-| ------------------------ | ------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Contract                 | Observations supported application code may rely on           | Semantic reference, API JSDoc, public-API tests          | Review compatibility and update every applicable tier                               |
-| Implementation invariant | Conditions this algorithm needs to satisfy the contract       | Source comments, mechanism tests, development assertions | Replace with the algorithm; preserve its public obligations                         |
-| Quality requirement      | Acceptable allocation, retention, complexity, size, and speed | Memory/depth tests, bundle fixtures, benchmarks          | Measure the tradeoff on the relevant workloads and engines                          |
-| Characterization         | Current behavior that is deliberately not promised            | Explicitly labelled tests and notes                      | Review the difference; a different allowed result is not automatically a regression |
-| Guidance                 | Why the design exists and how to use it effectively           | README, examples, design notes                           | Keep examples correct without freezing incidental execution traces                  |
-
-A **known limitation** records a restriction or defect under review. An expected-failure test
-(`test.failing`) can state the intended acceptance condition without claiming the implementation
-already meets it. A characterization instead asserts the current result; a replacement
-implementation need not reproduce that result. When fixing a limitation, turn its acceptance
-test into an ordinary regression test, or replace its characterization with one, and update its
-status here. Keep the reproduction narrow so an unrelated failure cannot stand in for the defect.
-For expected failures, collect observations in a `beforeEach` hook and put only the acceptance
-assertion in `test.failing`: setup errors then fail normally, and test repetitions repeat the
-scenario. Validate test-only source transformations before running the failing assertion.
+[Signal semantics](signal-semantics.md) defines the contract. This guide explains why it
+takes that form, which implementation choices can change and how to check a replacement.
 
 ## Separate dependencies, ownership, and delivery
 
-Dependencies determine which observations might have changed. Ownership determines which
-resources share a lifetime. Delivery determines when eligible runners execute. The full runtime connects all three systems where necessary, without
-making them the same graph:
+Start with two questions. **Which targets did the write reach? Which of those targets still
+need to run?** Answering only the first reruns effects that are already current. Answering
+only the second can deliver unrelated work after a suppressed self-write.
 
-- A computed can depend on sources outside its owner's tree.
-- A child effect's reads do not subscribe its parent.
-- An invalidated parent must get the opportunity to replace its owned subtree before an old child
-  receives an update.
-- A pending scheduled effect keeps its existing resources; its children can continue running.
+| Concept        | Information needed                                                                |
+| -------------- | --------------------------------------------------------------------------------- |
+| Storage        | The value a read returns now                                                      |
+| Observation    | The outcome a target read and whether a force invalidated it                      |
+| Invalidation   | Which existing observations a write can affect, including paths through computeds |
+| Validation     | Whether demand requires refresh and whether the target's history still matches    |
+| Live execution | The new observations and resources collected up to return or throw                |
+| Lifetime       | Which resources a replacement or disposal must retire first                       |
+| Scheduling     | Whether a request is pending and when to check the last live observations again   |
 
-An effect is useful as a resource scope rebuilt in response to observations. A subscription is a persistent
-runner: its later calls retain what earlier calls created. A computed supplies a cached value
-and an equality boundary, rather than a lifecycle callback. These distinctions are useful API
-choices, not requirements to use a particular node class or flag layout.
+These distinctions need no particular set of fields. A source may feed many targets owned
+by unrelated scopes. A nested effect owns its observations even when its parent owns its
+lifetime. An equal write creates no candidate. A write that changes storage can create
+many candidates and cause no callbacks.
 
-Historical observations explain why a source-wide version alone is insufficient. In one batch,
-an existing subscriber can have seen `0`, a newly created subscriber can see `1`, and the final
-value can be `0`. Only the latter subscriber needs another ordinary delivery. Full also retains
-the information from reads at different values within one run. Link allocation, cursor reuse,
-and stamps are ways to represent those observations, not the contract itself.
-
-Computed consistency does not imply atomicity across arbitrary imperative runners. Use `computed`
-for a derived value. If imperative work must happen in a particular sequence, compose it
-explicitly. Neither creation order nor a presently observed queue order is an ordering API.
-
-## Validation demand decisions
-
-The contract distinguishes a cached outcome, an invalidation candidate, validation, and live
-execution. These are conceptual states, not proposed fields. Comparing every recorded value
-against its source on every read would break caching on `NaN`; keeping only each source's last
-observation would lose mixed-observation history. A source-wide force bit without target
-history can give a newly created subscriber an obligation that belongs to older subscribers instead.
-
-| Situation                                                   | Contract decision                                                                                               |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Two reads of a clean computed depending on `NaN`            | Reuse the cached object/error outcome; no spontaneous evaluation                                                |
-| Candidate with satisfied, unforced observations             | Validate without rerunning its getter/body                                                                      |
-| One run read a source as both `0` and `1`                   | The next otherwise-triggered check finds unsatisfied history, even if the last read matches                     |
-| A direct subscriber's source is triggered, then restored    | Retain its force until fresh live observations supersede it; an equal computed result still filters downstream  |
-| Invalid old dependency of a target about to change branches | May validate it before discovering the changed branch                                                           |
-| Same cached failure versus a fresh failed evaluation        | Reuse the former; a different payload in the latter must propagate; repeated identical payloads may deduplicate |
+For an eligible live candidate, one mismatch proves that work is required. To skip it as
+current, account for every observation. This asymmetry permits short-circuit validation,
+sharing and pruning. It also explains why replacing observation history with a revision
+counter loses information.
 
 ### Restoring one source
 
-One unsatisfied observation establishes that a candidate's history is not current; proving it
-current requires all its observations to be satisfied. An effect can retain reads of
-`s = 0, t = 0` after self-writing both sources to `1`. A later `set(s, 0)` changes storage and makes
-that effect a candidate: its retained `t = 0` still requires delivery against `t = 1`.
+Suppose an effect reads `s = 0` and `t = 0`, then writes both to `1`. The effect does not
+immediately rerun. A later `set(s, 0)` reaches the effect. Its observation of `s` matches,
+but its observation of `t` still requires a run. A second `set(s, 0)` changes nothing.
 
-Full's one-link notification shortcut can therefore deliver immediately when the triggering
-observation differs. When it matches, that comparison alone cannot justify skipping delivery.
-The current implementation validates the runner's retained history on this matching path.
-An equal-storage write remains a complete no-op under VAL-01.
+The same source can satisfy one subscriber and leave another stale. A subscription created
+halfway through a batch observes the intermediate value. A final restoration can therefore
+require delivery only to that new subscriber. See [OBS-02](signal-semantics.md#obs-02).
 
-The [contract fixtures](../test/fixtures/signal-contract.ts) cover this obligation with
-`OBS-restored-eligibility`, `COMP-restored-validation`, `FORCE-restored-eligibility` and
-`RUN-restored-boundaries`: ordinary history, computed outcomes, retained force, scheduling and
-error delivery. The observations follow OBS-02/RUN-01; the shortcut is an implementation choice.
+### Equality at a computed boundary
+
+```ts
+const input = signal(0);
+const parity = computed(() => get(input) % 2);
+const seen: number[] = [];
+const handle = effect(() => {
+  seen.push(get(parity));
+  if (seen.length === 1) set(input, 1);
+});
+
+get(parity); // cache is 1, effect observed 0
+set(input, 3); // cache is still 1, seen is [0, 1]
+set(input, 5); // seen stays [0, 1]
+dispose(handle);
+dispose(parity);
+```
+
+Comparing successive cached outputs would miss the first delivery. Even if the effect's
+observation of `parity` matches, it can have a stale observation of another source.
+An unrelated write cannot initiate either repair. A trigger reaches the same paths, but
+forces only its direct subscribers.
+
+An optimization can omit a runner with a single, satisfied observation after refreshing
+its source on valid demand. It must also preserve other paths, outstanding force, pending
+requests and future invalidations. A computed with no reader demanding it must stay lazy.
+The [equal-path witness](../test/fixtures/signal-contract.ts) checks both reasons for delivery
+and the matching case after repair.
+
+### Multiple reads in one run
+
+Reading different values can leave different pieces of imperative output inconsistent.
+The runtime cannot tell which read contributed to output. Retaining only the first read
+loses the later observation after restoration. Retaining only the last loses the earlier
+one after normalization. A later candidate check can repair the output, but suppression of
+self-writes means no such check is guaranteed.
+
+When only the normalized value matters, track that value explicitly.
+
+```ts
+effect(() => {
+  set(quantity, Math.max(0, quantity.v));
+  updateInput(get(quantity));
+});
+```
+
+Here `quantity.v` samples the intermediate input. Replacing it with `get(quantity)` also
+retains the negative value. The next relevant check would then find an unsatisfied history
+even after restoring another input.
+
+Two unequal ordinary observations cannot both match the same value. A single marker can
+represent that fact for eligibility. Detecting the conflict still costs work. It requires
+evidence of a second read, since a write followed by restoration between reads creates no
+conflict. Any representation must also preserve source membership, force, dynamic removal,
+partial execution, pending checks and the distinction between return and throw. Development
+diagnostics in [task](../src/composables/task.ts) inspect the latest read in the active
+prefix, so losing that information can produce false self-write warnings.
+
+## Validation demand decisions
+
+A computed can be clean, invalidated but still current, or in need of evaluation. Clean reads
+reuse cached identity and untracked samples. This matters even for `NaN`, which fails strict
+equality against itself. After actual invalidation, validation may find a mismatch and permit
+evaluation. All outcomes, including dependency-free failures, are cached.
+
+Full and semilite currently store a successful value directly and box a fresh failure.
+A computed returning `undefined` and one throwing `undefined` therefore compare differently.
+Repeated reads of a cached failure reuse its box. Fresh failures with the same payload may
+deduplicate under [COMP-01](signal-semantics.md#comp-01). No application can rely on the box.
 
 ### Hide/change/show witness
 
-This example makes validation timing observable without changing the number of getter calls:
+This example makes validation timing observable without changing the number of getter calls.
 
 ```ts
 const on = signal(true);
@@ -115,243 +139,220 @@ dispose(value);
 | Discover `on` changed before demanding `value`; the hidden branch drops it    | `[[0, 0], [1, 10]]` |
 | Refresh the invalid, still-recorded `value` first, then discover `on` changed | `[[0, 0], [1, 0]]`  |
 
-Both evaluate the getter twice. The second caches the earlier untracked sample, which the later
-show reuses. The contract permits both; it does not freeze dependency-check order or require
-minimal short-circuit validation. This is different from evaluating an entirely unobserved
-computed on each source write, or refreshing a clean cache to take a newer sample: neither has
-the required demand. Code that needs a value to invalidate a computation must track that value;
-an untracked read samples it at an admitted evaluation time.
+Both executions evaluate the getter twice. Which value the second evaluation samples depends
+on validation order. A later read must reuse the resulting clean cache. Track an input when
+changes to it should cause evaluation.
 
-## Evidence and test classification
+## Execution and lifetime
 
-Tests use semantic clause IDs in selected names or comments. The IDs identify obligations, not
-the storage representation. The files remain grouped by subject; a file can contain more than
-one category. Prefixes such as `Characterization`, `Known limitation`, and `Implementation`, and
-the existing memory/depth/dev groups identify assertions that are not portable conformance rules.
+An effect rebuilds a resource scope. An unnecessary invocation can tear down a DOM subtree,
+cancel requests and recreate listeners even when the rendered text would stay the same.
+A subscription retains resources and follows one source. Its callback can converge by
+writing that source. These costs and lifetimes make firing every candidate a poor shortcut.
 
-| Clause     | Representative coverage                                                                                                                                                                                                                         |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DOMAIN-01  | [Signal type contracts](../test/unit/signal-types.test.ts), [semilite type contracts](../test/unit/semilite-signal-types.test.ts), [lite type contracts](../test/unit/lite-signal-types.test.ts), development checks in the tier suites         |
-| VAL-01     | [Shared tier contract](../test/unit/lite-contract.test.ts): stored values, equality, subscription delivery                                                                                                                                      |
-| OBS-01     | [Full signal tests](../test/unit/signal.test.ts) and [semilite signal tests](../test/unit/semilite-signal.test.ts): dynamic reads, nested tracking, `untracked`                                                                                 |
-| OBS-02     | [Shared tier contract](../test/unit/lite-contract.test.ts) and [full signal tests](../test/unit/signal.test.ts): restoration and subscribers created inside batches                                                                             |
-| COMP-01    | [Full signal tests](../test/unit/signal.test.ts), [mechanism tests](../test/unit/signal-mechanisms.test.ts) and [semilite signal tests](../test/unit/semilite-signal.test.ts): caching, diamonds, output equality, returned/thrown outcomes     |
-| RUN-01     | [Shared tier contract](../test/unit/lite-contract.test.ts): immediate creation and non-reentrant writes on full, semilite and lite                                                                                                              |
-| RUN-02     | [Full signal tests](../test/unit/signal.test.ts), [mechanism tests](../test/unit/signal-mechanisms.test.ts), [scheduled tests](../test/unit/signal-scheduled.test.ts): effect suppression and subscription convergence                          |
-| BATCH-01   | [Shared tier contract](../test/unit/lite-contract.test.ts) and [full signal tests](../test/unit/signal.test.ts): nesting, reads, restoration, returns and throws                                                                                |
-| OWN-01     | [Full signal tests](../test/unit/signal.test.ts): owner scopes, ancestor priority, `within`, synchronous context restoration                                                                                                                    |
-| LIFE-01    | [Full signal tests](../test/unit/signal.test.ts): LIFO teardown, reentrant disposal, active-run completion; [semilite signal tests](../test/unit/semilite-signal.test.ts): cleanups without owners; shared tests for cancellation               |
-| ERR-01     | [Full signal tests](../test/unit/signal.test.ts), [semilite signal tests](../test/unit/semilite-signal.test.ts) and [shared tier contract](../test/unit/lite-contract.test.ts): ordinary errors, failed creation, cleanup and delivery failures |
-| SCHED-01   | [Scheduled tests](../test/unit/signal-scheduled.test.ts): manual scheduler, pending resources, submission diagnostics, restored values, live flushes and disposal                                                                               |
-| CTX-01     | [Context tests](../test/unit/context.test.ts): immediate owner, shadowing, replacement, lifetime, nonreactivity                                                                                                                                 |
-| FREEDOM-01 | Per-target assertions and both write orders in the above suites; external conformance probes ([full](../test/unit/signal-conformance.test.ts), [semilite](../test/unit/semilite-conformance.test.ts)) explicitly characterize current choices   |
+Full checks marked ancestors before a descendant can begin write-driven execution.
+Replacement can dispose an entire queued subtree. A subscription that runs first retains
+that subtree. A scheduled parent's pending request also leaves its children active.
+[OWN-01](signal-semantics.md#own-01) constrains this relationship without ordering siblings.
 
-The external reactive-framework suite is useful comparative coverage, not Stage1's specification.
-Its behavior probes characterize choices such as sibling order. Cases outside DOMAIN-01 do not
-become supported merely because an external suite happens to accept their current result.
+During teardown, distinguish the owner being destroyed from the ambient owner. For example,
+if scope B disposes scope A, a cleanup of A can see B's context and create resources under
+B. Capture needed values at registration, or enter an explicit live owner with `within`.
+Simply clearing the ambient owner would silently turn nested creation into root creation.
 
-Type tests protect public input/output relationships, including `NoInfer` and context-key type
-invariance. They do not make the runtime shape of branded handles public. A white-box test that
-finds a `WeakMap` or a particular link object protects the present mechanism instead.
-
-### Executable adversarial evidence
-
-The additional contract harness separates the public adapter, allowed observations, and
-deliberately faulty implementations:
-
-- [Contract fixtures](../test/fixtures/signal-contract.ts) define the public API surface and
-  distinguishing witnesses without exposing node fields or queue internals.
-- [Portable tests](../test/unit/signal-portable.test.ts) check those observations through the
-  public adapter, including the admitted validation-order choices.
-- [Adversarial tests](../test/unit/signal-adversarial.test.ts) check that named witnesses reject
-  plausible semantic mutants, while limited positive controls remain admitted. A syntax/import
-  failure is not evidence that a witness detects the intended semantic fault.
-- [History tests](../test/unit/signal-history.test.ts) compare bounded action sequences against
-  an independent observation model. Their admitted operations and bounds live beside the model;
-  the model does not stand in for arbitrary JavaScript callbacks or every ownership/scheduling
-  interaction.
-
-These tests supply bounded evidence, not a general proof or a claim of Stage2 equivalence. A
-mutant failing one witness does not make the witness complete, and a positive control passing
-these cases does not certify that implementation for all programs. Each witness should decide
-its expected observations from the contract rather than copy the current runtime's trace.
-Known-limit acceptance tests remain separate from this supported-behavior evidence.
-
-### Assertions that preserve implementation freedom
-
-Use exact sequences where the contract orders events, such as ordinary LIFO teardown. For
-unrelated runners, assert each runner's observations and the required relationships between
-events. For example:
-
-- A callback exits before a write it made causes later delivery. Explicit construction of a new
-  runner is a separate synchronous event and may nest an initial call.
-- An old child's teardown precedes its parent's next body invocation.
-- A disposed handle has no subsequent delivery start; an already active invocation may finish.
-- Deferred ordinary delivery completes before the enclosing outer boundary returns or throws.
-- If two subscriptions dispose each other on delivery, exactly one executes, without requiring which one.
-
-Record invocation and completion separately when testing reentrant teardown. A cleanup may
-explicitly dispose another owner and nest its cleanup. Sorting a trace loses these relationships.
-
-Compare exact full/lite traces only on a matching supported subset whose callbacks do not make
-the result depend on unspecified scheduling. For arbitrary imperative cascades, check each trace
-against the contract. Competing writers can produce different permitted final states; equal final
-state alone can also hide extra callbacks, stale reads, or delivery after disposal.
-
-Start ordering variations with fixtures: reverse independent creation or write order and insert
-unrelated targets. Revalidate each run rather than assuming order-sensitive programs have the
-same answer. A future alternate executor must choose only eligible work. Arbitrarily shuffling
-the production queue can violate the algorithm's bookkeeping before it tests any public rule.
-
-Generate valid operations for property tests. Invalid lifetime use and unsupported scheduler
-calls belong in diagnostics or robustness tests. Keep a failing seed and a reduced operation
-sequence. A general reference interpreter is optional; small boundary assertions are sufficient
-until a concrete implementation experiment needs more.
-
-## Quality requirements
-
-Quality checks can block a release without becoming promises about the internal representation.
-Record the workload, engine/toolchain, and measured baseline with a budget:
-
-| Goal                                                        | Suitable evidence                                                                                    |
-| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| No growing retention of retired application graphs          | Repeated lifecycle cycles with explicitly retained signals, handles, owners, and scheduler callbacks |
-| Temporary walk storage releases retired graphs              | Inspect strong reachability, then use runtime-specific GC tests after the current job ends           |
-| Static reruns avoid avoidable allocation                    | Allocation measurements or current link-reuse tests                                                  |
-| Established deep dependency graphs use bounded native stack | The existing incrementally evaluated 100k-chain fixtures                                             |
-| Long finite write cascades are iterative                    | Bounded self-writing and multi-source cascade tests                                                  |
-| Tracking survives identifier reuse                          | A test-only reduced identifier mask and cold sources read by new runs                                |
-| Repeated writes have acceptable fan-out cost                | Write-count by subscriber-count benchmarks, including batches                                        |
-| Optional exports remain removable                           | [Distribution fixtures](../test/unit/dist.test.ts) with production defines                           |
-| Size and speed remain acceptable                            | Existing [benchmark tooling](../bench/README.md), with export set and engine pinned                  |
-
-Distinguish retained backing-array capacity from retained objects and payloads. A retained dead
-handle is a different root configuration from dropping the handle itself. GC tests cannot demand
-a portable collection deadline; use controlled jobs/collections and inspect which strong
-references the implementation actually keeps.
-
-O(1) unlinking applies to a dependency edge or an owner-list entry. Disposing a node with `d`
-dependencies and an owned subtree costs work proportional to what it must remove, plus user
-cleanup. A deep established dependency chain does not test arbitrary recursive first evaluation
-or deeply nested ownership teardown.
-
-Preserve measured V8/JSC observations beside the unusual code they explain. They are evidence
-for a design choice on particular engines, not eternal constraints on every implementation.
+A callback already running can outlive its handle. Reconciliation needs to finish even if
+a row disposes its subscription. Full drains the subscription's late resources at completion.
+The same guarantee does not extend to arbitrary `within` bodies. A proposed execution lease
+would need to identify the completion boundary for nested calls, drain late work on a throw
+and keep dead runners disconnected throughout. See LIMIT-02.
 
 ### Repeated writes and renewed demand
 
-Full and semilite reuse the source's tracking stamp while delivery is held. After a write has marked
-its paths, successive writes can update storage without walking those paths again. A tracked
-read replaces the stamp, including when a subscriber joins mid-batch. Validating an unchanged
-dependency reopens the path too. Otherwise reading a restored computed could leave it clean
-through a later write in the same batch. Effect self-write repair similarly allows a later
-write to initiate a new check even if another observation is still stale. A pending scheduler
-request must revalidate before committing. These are implementation invariants (I4, I6, I10).
-The [public witnesses](../test/fixtures/signal-contract.ts) cover renewed demand and restoration
-separately from the [mutations](../test/unit/signal-adversarial.test.ts) that suppress them.
+When delivery is held, full and semilite reuse a signal's tracking stamp to record that its
+current paths have already been marked. For W writes and F direct subscribers, an uninterrupted
+interval can take O(W + F) work at that source. Storage changes on every differing write.
+The first walk still pays for reachable downstream edges and final validation is separate.
 
-Semilite uses separate bits for invalidation and failure in the same field as runner kind.
-A failed computed now remains the dependency of its readers. Its cached failure propagates
-through the usual links, including a subscription's single link. This avoids inspecting the
-prototype of a returned value or copying the failed getter's dependencies into its readers.
-A live effect completes self-write repair even when its body throws. A subscription observes
-through its fixed link, so it must also reopen propagation when it reads the source.
+The interval ends when a path can need another notification.
 
-Between live runs, a scheduled runner in semilite uses the slot reserved for source stamps
-to identify a check. A check leaves the cleanup and dependency list alone. It needs no
-tracking frame or walk to the end of the list. The scheduler callback still validates
-against the last live observations before starting a live flush.
+- A tracked read can add a subscriber or establish an intermediate observation.
+- A matching comparison may have left a computed clean. A later write must invalidate it again.
+- Self-write repair can clear an effect's mark while leaving one of its observations stale.
+- Semilite subscriptions read through a fixed link. They reopen propagation explicitly.
+
+### What a pending request covers
+
+An accepted request gives **one runner** a future check. When a signal changes again, its
+computeds must still become invalid. A synchronous read, a new subscriber or an ordinary
+effect may demand their current values before the host calls back. The scheduled runner
+can wait. Its commit must check the original live observations, including any later force.
+
+For example, let a scheduled effect read a parity computed and a second signal. Change
+the input from 0 to 1 and then 2. The first change requests delivery. At commit the parity
+matches again, so the effect skips execution. Triggering the second signal while that same
+request is pending requires delivery even though parity matches. Either way, the next
+change to 3 can request a new check. See the [renewal witness](../test/fixtures/signal-contract.ts).
+
+This can change what a getter samples. Suppose the getter also reads a clock. An
+intermediate write while a request is pending need not evaluate the getter. A synchronous
+read before commit can establish a new sample, in which case the clean cache must retain
+it. Sampling time is a poor substitute for a tracked input.
+
+Full excludes a requested runner from both the direct delivery shortcut and the queue.
+The request is separate from the mark used to give ancestors priority. A pending parent
+still owns live children. Semilite has no ancestors to check, so it can hold a runner's
+mark while the host owes it a turn. Its direct path also checks the runner's mode. In
+both implementations the commit releases the request before validation, then restores
+the scheduling mode even if the live pass throws.
+
+Lite queues each pending source once and keeps the scheduled subscription's last live
+observation separately. Ultralite has no scheduled delivery.
+
+## What each kind of statement protects
+
+| Kind                     | Example                                                     | Evidence                                        |
+| ------------------------ | ----------------------------------------------------------- | ----------------------------------------------- |
+| Contract                 | Restoration suppresses a satisfied candidate                | Public witnesses and type tests                 |
+| Implementation invariant | A cursor separates collected links from an old suffix       | Source comments and mechanism tests             |
+| Quality requirement      | A walk releases popped references                           | Heap probes, complexity and size checks         |
+| Characterization         | A fresh throw of the same payload currently reruns a reader | Explicitly labelled examples of allowed choices |
+| Guidance                 | Use an untracked read for a temporary normalization input   | Recipes and examples                            |
+
+A known limitation records a defect or unsupported case. Keep the reproduction narrow.
+If a test uses an expected failure, perform setup outside the inverted assertion. On
+resolution, replace the limitation with an ordinary regression test.
+
+## Evidence and test classification
+
+| Obligation                       | Start here                                                                                                                                                                          |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DOMAIN-01, VAL-01                | [Types](../test/unit/signal-types.test.ts), [lite contract](../test/unit/lite-contract.test.ts)                                                                                     |
+| OBS-01, OBS-02, COMP-01          | [Public observations](../test/fixtures/signal-contract.ts), [history models](../test/unit/signal-history.test.ts)                                                                   |
+| RUN-01, RUN-02, BATCH-01, ERR-01 | [Full](../test/unit/signal.test.ts), [semilite](../test/unit/semilite-signal.test.ts), [lite](../test/unit/lite-signal.test.ts), [ultralite](../test/unit/ultralite-signal.test.ts) |
+| OWN-01, LIFE-01, CTX-01          | [Ownership](../test/unit/signal.test.ts), [context](../test/unit/context.test.ts), [reconciliation](../test/unit/reconcile.test.ts)                                                 |
+| SCHED-01                         | [Manual and host schedulers](../test/unit/signal-scheduled.test.ts)                                                                                                                 |
+| FREEDOM-01                       | [Adversarial tests and positive controls](../test/unit/signal-adversarial.test.ts)                                                                                                  |
+
+### Executable adversarial evidence
+
+The [portable suite](../test/unit/signal-portable.test.ts) runs public witnesses against
+source and minified production modules. The fixtures collect results before asserting.
+A mutant must transform, import and finish the scenario before its wrong result counts as
+a detection. Positive controls vary permitted choices such as validation order.
+
+The history tests model direct subscriptions under nested batches and disposal separately
+from scheduled effects behind a computed. Check eligibility and reachability independently.
+For instance, a stale runner must ignore an unrelated write, react on a relevant path and
+suppress the next equivalent candidate once current. Checking the last step alone would
+allow a runtime that never notifies.
+
+### Assertions that preserve implementation freedom
+
+Assert per-runner histories and required order relationships. Record cleanup starts and
+returns separately under reentrant disposal. Reverse independent creation or write order
+and insert unrelated readers. Verify each execution against the contract. Competing writers
+can produce distinct valid final states, and equal final states can hide extra invocations.
+
+[Mechanism tests](../test/unit/signal-mechanisms.test.ts) inspect internal representation.
+Update them when the mechanism changes. External framework suites supply comparisons,
+including behavior outside Stage1's supported domain.
+
+## Quality requirements
+
+- Measure allocations on static reruns and branch changes. A constant-time edge unlink
+  still leaves disposal proportional to dependencies, owned resources and cleanup work.
+- Distinguish retained signals, dead handles, pending host callbacks, and transient traversal
+  storage. Array capacity can remain after graph references are cleared. Check strong paths
+  and use controlled collections after the current job, without imposing a portable deadline.
+- Check deep established graphs separately from recursive first evaluation, branching
+  validation and nested ownership teardown. Full uses iterative walks for established
+  dependencies. Semilite can recurse through validation and branches.
+- Measure a complete batch, including release and any intermediate demand. Count callbacks
+  and getter evaluations independently of traversal work. Check [consumer bundles](../test/unit/dist.test.ts)
+  and [benchmark](../bench/README.md) each affected engine and export set separately.
 
 ## Known limitations and proposed changes
 
-The initial review used `ng` at
-[`bc9aa2547da3442d7a9274d9dc0849aef9c04736`](https://github.com/maxmilton/stage1/commit/bc9aa2547da3442d7a9274d9dc0849aef9c04736).
-The table records current status and later findings. Unresolved limitations and implementation
-choices are not additional guarantees. Keep this table current when an implementation changes.
+These IDs preserve the history of the [initial review](https://github.com/maxmilton/stage1/commit/bc9aa2547da3442d7a9274d9dc0849aef9c04736).
 
-| ID        | Status or implementation choice                                                                                                                                                                                                                             | Decision and acceptance evidence                                                                                                                                                                       |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| LIMIT-01  | **Retired by contract change.** Scheduler submission must not throw.                                                                                                                                                                                        | The former recovery guarantee is deliberately removed; development diagnoses a rejected submission.                                                                                                    |
-| LIMIT-02  | In production, an owner disposed during `within` can acquire children that live until another disposal. Existing dev checks reject this case. Active-run self-disposal has separate completion cleanup and does not fix arbitrary `within` callbacks.       | Decide whether to retain the lifetime precondition or guarantee disposal of late work at an explicit boundary. Exercise reconciliation and reentrant teardown before changing it.                      |
-| LIMIT-03  | **Resolved.** Lite preserves forced invalidation through replacement and restoration for supported schedulers.                                                                                                                                              | [SCHED-01](signal-semantics.md#sched-01) retains force semantics; rejection recovery is no longer promised.                                                                                            |
-| LIMIT-04  | Full and semilite run identifiers wrap after `2^30` runs. A surviving source stamp can collide with a later run and suppress a needed dependency. A reduced-mask copy reproduces the mechanism; it is not a native billion-run endurance test.              | Establish a valid stamp lifetime or rollover strategy. A reduced-width regression should distinguish a new target from an old stamp. Measure hot-path and size costs before adopting a representation. |
-| LIMIT-05  | **Partly resolved.** Full clears popped walk links and detaches older siblings and ancestor runners from disposed handles. A disposed computed still keeps its getter and cached outcome in full, and its outcome in semilite. Both can retain subscribers. | Check externally retained callbacks separately from retained handles. Lite's dead-handle and walk retention paths are resolved.                                                                        |
-| LIMIT-06  | **Resolved.** Full's one-link notification shortcut could suppress a runner after restoring its triggering source, despite an unsatisfied retained observation of another dependency.                                                                       | OBS-02/RUN-01 already require delivery. See [restoring one source](#restoring-one-source) for the shortcut's proof obligation and regression witnesses.                                                |
-| CHOICE-01 | Scheduler callbacks are reused. A stale invocation can consume a later request; an immediate duplicate doing nothing does not establish general stale-call immunity.                                                                                        | SCHED-01 requires at most one invocation per request. Generation-specific callbacks are an optional adapter or future feature, not a required core allocation.                                         |
-| CHOICE-02 | Cleanup inherits the disposing execution's ambient owner, which can differ from the owner being disposed.                                                                                                                                                   | Keep the current rule; recommend capturing dependencies/context before teardown. Rejecting implicit creation during cleanup would be a separate compatibility decision.                                |
-| CHOICE-03 | Repeated identical computed failures currently create new failure outcomes and can rerun subscribers.                                                                                                                                                       | Keep the characterization test. Return-versus-throw distinction remains mandatory; deduplicating repeated failures needs its own decision.                                                             |
-| CHOICE-04 | **Retired.** Semilite now reports cleanup errors in development and suppresses them in production.                                                                                                                                                          | Completing the rerun replaces old observations after teardown. See [LIFE-01](signal-semantics.md#life-01).                                                                                             |
-| CHOICE-05 | **Retired.** Semilite now holds delivery through disposal.                                                                                                                                                                                                  | Cleanup can update several signals without exposing partial teardown to ordinary callbacks. See [RUN-01](signal-semantics.md#run-01).                                                                  |
-| CHOICE-06 | **Retired.** Semilite caches dependency-free failures.                                                                                                                                                                                                      | Returns and throws now have the same cache lifetime. See [COMP-01](signal-semantics.md#comp-01).                                                                                                       |
+| ID       | Open issue                                                                                                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LIMIT-02 | If an owner dies during `within`, later creation under it can survive in production until a second disposal. Development diagnoses unsupported creation.                     |
+| LIMIT-04 | Full and semilite reuse run IDs after 2³⁰ tracking frames. A cold source or a nested execution can leave a matching stamp that hides a needed dependency or subsequent read. |
+| LIMIT-05 | A disposed computed can retain an outcome needed by old links. A retained host callback can still hold a dead runner or subscription handle.                                 |
 
-The scheduled tests retain successful submission, forced invalidation, and live exception
-coverage. Rejection recovery witnesses are superseded by development diagnostics. This avoids
-full's dependency repair and lite's rejection epochs while deliberately not guaranteeing
-continued delivery after a scheduler violates the submission protocol.
+A reduced identifier mask makes collisions testable. Include a new reader, a later
+dependency in an active outer frame and a second read after a nested mutation. Starting a
+counter near its boundary exercises the transition. Neither test is a billion-run soak.
+A wider finite counter still needs a rollover argument.
 
-LIMIT-02 remains an unsupported-lifetime characterization with development diagnostics.
-A disposed scheduled effect's externally retained callback no longer retains its last live
-observation through a saved dependency cursor; a memory-quality test covers this path.
-The same callback can still share a closure environment with the user's function and retain
-its captured resources. This also affects scheduled subscriptions. Discard a cancelled
-request's callback when the scheduler can do so.
-Lite's [memory tests](../test/unit/lite-signal.test.ts) cover its resolved LIMIT-05 paths;
-remaining paths still need retention budgets and corresponding tests.
+Full and semilite clear a disposed computed's getter. If it has no subscribers at disposal,
+they also clear its cached return or failure. A remaining reader may still compare that
+outcome while checking a restored write to another source. Clearing it would manufacture a
+mismatch. If that reader later unlinks, a retained dead handle can still hold the outcome.
+Reading a disposed computed remains unsupported.
 
-Native stack-exhaustion recovery remains a best-effort quality goal, not a semantic requirement.
-Lite does not guarantee recovery. Its optional recovery probes can be run separately with Bun,
-`bun test --path-ignore-patterns="**/*.bak/**" ./test/v8/lite-stack-bun.spec.ts`,
-or Chromium, `bun -b playwright test -c test/v8/quality.config.js`.
-An ordinary application-thrown `RangeError` remains covered by ERR-01.
+Full clears popped walk links and detaches dead siblings and ancestor runners. Lite clears
+retired targets and repairs its active continuation. A retained scheduled callback is a
+separate root from a retained runner handle. All three scheduled tiers create the callback in
+`commitFor`, outside the scope holding the scheduler and user body. The callback reaches
+them through the handle until disposal clears its body. Lite keeps the commit method on
+the subscription wrapper so that the same step releases its last live value too. Check emitted
+consumers too. Inlining can change the scope a JavaScript engine retains.
 
-Cleanup-error reporting, alternative dependency records, source-level marking, and a different
-ownership representation remain design experiments. Record a concrete motivating workload and
-required observations before adding core state. Transactions, explicit cold-resource lifetimes,
-and application schedulers can remain compositions unless evidence justifies changing that split.
+Recovery after native stack exhaustion is best effort. Exhaustion can interrupt a mark,
+leave a hold open, strand a forced value or cache a failure before tracking completes.
+Application-thrown `RangeError` follows [ERR-01](signal-semantics.md#err-01).
+Run the optional Chromium probes with `bun -b playwright test -c test/v8/quality.config.js`.
+
+### Recorded decisions
+
+| IDs                             | Decision                                                                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| LIMIT-01, CHOICE-01             | Submission must succeed. A scheduler may receive the same callback for successive requests. A stale invocation can consume a newer request. |
+| CHOICE-02                       | Cleanup inherits the ambient owner. Making cleanup ownerless requires a separate lifetime decision.                                         |
+| CHOICE-03                       | Fresh failures currently get distinct boxes. Equal-payload deduplication remains permitted.                                                 |
+| CHOICE-04, CHOICE-05, CHOICE-06 | Semilite continues after cleanup failure, holds delivery through disposal and caches dependency-free failures, as full does.                |
+| LIMIT-03                        | Lite preserves scheduled force across ordinary replacement and restoration.                                                                 |
+| LIMIT-06                        | A restored triggering source still requires checking the target's other observations.                                                       |
 
 ## Compiled implementations
 
-Stage2 can eliminate runtime machinery when it preserves the supported program's observations.
-Document each transformation's proof conditions, preserved observations, fallback, and a test
-that would fail if the proof condition were removed.
+Reactive purity prohibits particular reactive operations. Side-effect freedom additionally
+excludes observable effects such as logging. Referential transparency requires equivalent
+observable outcomes for equivalent inputs. A getter can be side-effect free yet allocate a
+new object or sample a clock. None of these labels alone proves a computed can be inlined.
 
-- Inlining a computed into an effect must preserve its output equality boundary, or prove the
-  resulting extra work unobservable.
-- Re-evaluation may resample untracked state, allocate a distinct object, or move an exception.
-  A getter having no reactive writes does not prove it referentially transparent.
-- Removing a scope must preserve its untracked boundary: even a scope that owns no resources can
-  shield reads from an enclosing effect. Also account for cleanup, context, `ownerOf`, and escaped
-  handles.
-- Opaque node storage can disappear; observable identity relationships must still be preserved.
+For example, let `zero = computed(() => get(negative) ? -0 : +0)`. Demand both `zero` and
+`computed(() => 1 / get(zero))` with `negative` false, then set it true. A cached reciprocal
+can remain `Infinity`, while direct division now gives `-Infinity`. Even arithmetic fusion
+needs a proof that downstream operations cannot distinguish equal inputs.
 
-A compiler claims conformance for its admitted subset and correct fallback paths, not for every
-Stage1 program by implication. Full, semilite, lite, and ultralite are applicability profiles
-rather than a requirement to share runtime code. Ultralite's recursive delivery is an intentional
-difference.
+| Transformation             | Required proof and preserved observation                                                           | Distinguishing test                          |
+| -------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Static dependencies        | Every reachable branch and throwing prefix observes the same inputs                                | Throw before the final read                  |
+| Single subscriber          | At most one independent lifetime, including during replacement                                     | Create a second reader in a batch            |
+| Remove handles or scopes   | No identity, owner inspection, cleanup, context or tracking boundary escapes                       | A scope shields a parent from its reads      |
+| Remove self-write handling | No writes through calls, children or cleanup can reach the active runner                           | A child's initial call writes a parent input |
+| Omit exception handling    | No reachable operation can throw, including implicit conversions                                   | A getter throws `undefined`                  |
+| Erase force machinery      | No accessible alias can trigger an observation                                                     | Trigger, replace and restore before commit   |
+| Fuse or propagate directly | Preserve output equality, demand, identity and failure timing                                      | Signed-zero reciprocal or equal parity       |
+| Share, fold or hoist       | Inputs are stable at the new site. Samples, exceptions and allocation identities are equivalent    | Two fresh objects or an untracked sample     |
+| Remove dead computations   | No reachable demand, including validation of old dependencies, can expose the result or evaluation | Hide/change/show above                       |
+| Remove dynamic context     | The same provider wins for the entire lifetime, including teardown                                 | An explicit `undefined` shadows an ancestor  |
+| Remove scheduling          | Neither submission nor delayed lifetime or cancellation is observable                              | Restore before a requested commit            |
+| Fix delivery order         | The order satisfies every eligible ancestor and reentrant write                                    | Parent replaces an invalidated child         |
+
+When any proof is missing, retain the corresponding general operation. A compiler claims
+equivalence only for its admitted subset and fallback paths.
 
 ## Changing the core
 
-1. State whether the change affects a contract clause, an implementation invariant, a
-   characterization, or a quality budget.
-2. For a new guarantee, decide its supported inputs and completion boundary, add a distinguishing
-   test, and implement it before publishing it as supported. Keep unresolved proposals here.
-3. For a new algorithm, replace its local invariants and mechanism tests. Preserve applicable
-   public tests without importing the old representation.
-4. Run the relevant tests in development and production. Include ownership/context and the
-   composables affected by a boundary change, not just isolated signal operations.
-5. Measure changed hot paths, allocation, retention, or bundle output when the change can affect
-   them. Do not broaden benchmarks for a comment-only edit whose production code is unchanged.
+Identify which kind of claim changes. Write a distinguishing witness before changing an
+obligation. Preserve the public tests for implementation changes and replace obsolete
+mechanism checks with evidence for the new invariants. Keep experiments out of the contract
+until a decision is made.
 
-From the repository root, the ordinary checks are:
-
-```sh
-bun install --frozen-lockfile
-bun run build
-bun run lint
-bun test --only-failures
-NODE_ENV=production bun test --only-failures
-```
-
-For focused work, pass the relevant test files to `bun test`; retain the same production run.
-Some tests inspect `dist/`, so build before running the complete suite. Example tests preserve
-the example's useful behavior without making one incidental sibling ordering normative.
+Run `bun run build` before distribution tests, then `bun -b lint`, `bun test` and
+`bun run test:prod`. Include affected composables, context, scheduling and browser tests.
+For documentation-only edits, compare emitted code before attributing any timing change.

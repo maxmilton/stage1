@@ -62,6 +62,8 @@ const ownerless = (api: typeof semilite): FullAPI => {
 
 /** Full's witnesses whose runners create no runner, scope, or context: no owner shows in them. */
 const GRAPH = new Set([
+  "COMP-equal-path",
+  "COMP-signed-zero",
   "OBS-restored-eligibility",
   "COMP-next-write",
   "COMP-restored-validation",
@@ -73,6 +75,7 @@ const GRAPH = new Set([
   "COMP-outcomes",
   "COMP-equality",
   "COMP-demand",
+  "SCHED-renew",
 ]);
 
 describe.each([

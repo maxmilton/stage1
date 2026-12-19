@@ -248,6 +248,42 @@ describe.each(GRAPHS)("scheduledEffect scheduling on %s", (_name, api) => {
 
 describe.each(GRAPHS)("scheduledEffect dependencies on %s", (_name, api) => {
   const { batch, computed, get, scheduledEffect, set, signal } = api;
+  test("[SCHED-01] a pending reader leaves a shared computed current for other readers", () => {
+    expect.assertions(1);
+    const m = manual();
+    const input = signal(0);
+    const value = computed(() => get(input) * 2);
+    const live: number[] = [];
+    const delayed: number[] = [];
+    const ordinary = api.effect(() => {
+      live.push(get(value));
+    });
+    const scheduled = scheduledEffect(() => {
+      delayed.push(get(value));
+    }, m.schedule);
+    try {
+      set(input, 1);
+      batch(() => {
+        set(input, 2);
+        live.push(get(value));
+        set(input, 3);
+      });
+      const { pending } = m;
+      m.flush();
+      set(input, 4);
+      m.flush();
+      expect({ pending, live, delayed }).toEqual({
+        pending: 1,
+        live: [0, 2, 4, 6, 8],
+        delayed: [0, 6, 8],
+      });
+    } finally {
+      api.dispose(scheduled);
+      api.dispose(ordinary);
+      api.dispose(value);
+    }
+  });
+
   test("a change undone before the callback runs nothing", () => {
     expect.assertions(1);
     const m = manual();
@@ -950,6 +986,23 @@ describe.each([
 
 describe.each(GRAPHS)("Quality: scheduledEffect memory on %s", (_name, api) => {
   const { dispose, get, scheduledEffect, set, signal } = api;
+  test("a pending host callback releases the disposed effect body", async () => {
+    expect.assertions(2);
+    const m = manual();
+    const alive = await survivors(() => {
+      const s = signal(0);
+      const body = (): void => {
+        get(s);
+      };
+      const handle = scheduledEffect(body, m.schedule);
+      set(s, 1);
+      dispose(handle);
+      return body;
+    });
+    expect(m.pending).toBe(20);
+    expect(alive).toBeLessThan(10);
+  });
+
   test("a disposed scheduled effect whose callback is pending is collectable once its scheduler lets it go", async () => {
     expect.assertions(1);
     const a = signal(0);
@@ -995,6 +1048,25 @@ const TIERS: readonly (readonly [name: string, tier: Tier, foreign: Tier])[] = [
 ];
 
 describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
+  test("Quality: a pending host callback releases the disposed subscription body", async () => {
+    expect.assertions(3);
+    let calls = 0;
+    const m = manual();
+    const alive = await survivors(() => {
+      const s = t.signal(0);
+      const body = (): void => {
+        calls++;
+      };
+      const handle = t.scheduledSub(s, body, m.schedule);
+      t.set(s, 1);
+      t.dispose(handle);
+      return body;
+    });
+    expect(calls).toBe(20);
+    expect(m.pending).toBe(20);
+    expect(alive).toBeLessThan(10);
+  });
+
   test("calls fn at once with the value", () => {
     expect.assertions(1);
     const m = manual();
@@ -1333,6 +1405,37 @@ describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
     t.set(s, 1);
     m.flush();
     expect([log, m.pending]).toEqual([["0 at depth 1", "1 at depth 1", "2 at depth 1"], 0]);
+  });
+
+  test("[SCHED-01] creation inside a batch schedules the first call's write at batch exit", () => {
+    expect.assertions(1);
+    const m = manual();
+    const s = t.signal(0);
+    const events: number[] = [];
+    const handle = t.batch(() => {
+      const h = t.scheduledSub(
+        s,
+        (value) => {
+          events.push(value);
+          if (value === 0) t.set(s, 1);
+        },
+        m.schedule,
+      );
+      events.push(m.pending);
+      return h;
+    });
+    try {
+      const before = [...events];
+      const { pending } = m;
+      m.flush();
+      expect({ before, pending, events }).toEqual({
+        before: [0, 0],
+        pending: 1,
+        events: [0, 0, 1],
+      });
+    } finally {
+      t.dispose(handle);
+    }
   });
 
   test("a write to the signal in its first call calls fn again before scheduledSub returns", () => {
