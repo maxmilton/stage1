@@ -295,7 +295,7 @@ describe("superseded reads", () => {
     effect(() => {
       runs++;
       const first = get(s);
-      // Child writes between two consecutive reads: 0, then 1 is read, then 0 again
+      // The parent reads 0 and 1. The second child restores 0 after the last read.
       if (runs === 1)
         effect(() => {
           set(s, 1);
@@ -308,7 +308,7 @@ describe("superseded reads", () => {
       get(t);
       seen.push([first, second]);
     });
-    // A restore marks it and changes nothing it read: only the link holding itself (I2) re-runs it
+    // Restoring t creates a candidate. The second observation of s still differs.
     batch(() => {
       set(t, 1);
       set(t, 0);

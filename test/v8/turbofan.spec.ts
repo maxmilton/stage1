@@ -1,4 +1,4 @@
-// On V8's default tiers. e2e-only: JSC (bun test) throws stack overflows only at calls.
+// Exercise V8's default tiers. Loop time is a proxy for reaching TurboFan.
 import { expect, test } from "@playwright/test";
 import { bundle, probe } from "./probe.ts";
 
@@ -15,7 +15,7 @@ test("Characterization: a pass holding its state across its loop wedges", async 
   expect(result.wedged).toBeDefined();
 });
 
-// Its flush holds `depth` across the pass: flip this once it raises `depth` per call
+// An interrupted flush can leave `depth` raised, preventing later writes from draining.
 test("Accepted tradeoff: a full-tier subscription chain cut short by a stack overflow stops later writes", async ({
   browser,
 }) => {

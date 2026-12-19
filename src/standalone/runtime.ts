@@ -120,8 +120,9 @@ export const collect = /*@__NOINLINE__*/ <R extends Refs<R> = Refs>(
 /**
  * Collects node refs from an existing DOM tree.
  *
- * Refs are read from element attributes and comments; text is left alone.
- * Only scan trusted markup.
+ * Scan only trusted markup. Scanning removes ref attributes and clears comment markers.
+ * The walker skips descendant text nodes. The root is checked directly, so a text root
+ * such as `new Text("@name")` can itself be collected and cleared.
  *
  * @param root - Root node.
  * @returns An object mapping ref keys to their nodes.

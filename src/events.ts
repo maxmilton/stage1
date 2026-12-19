@@ -11,25 +11,25 @@ export const ONCLICK: unique symbol = (
 type ClickNode = Node & { [ONCLICK]?: (event: Event) => false | undefined };
 
 /**
- * A click listener for an ancestor of the elements that have an `[ONCLICK]` handler: the document,
- * or a component's own root. Calls the first handler found from `event.target` up its `parentNode`s
- * (only that one, its `this` the element it is on), and returns what it returns. The walk ends at
- * the element listened on (`event.currentTarget`), its own handler included, so call it during the
- * event's dispatch: after it, there is no such element, and the walk goes on to the top.
+ * Walks from `event.target` up `parentNode` and calls only the first
+ * `[ONCLICK]` handler. Its node is `this` and its return value passes through.
+ * The search stops after checking `event.currentTarget` or reaching the end of the chain.
+ * Call `handleClick` during dispatch. Afterwards `currentTarget` is null, so the search
+ * can continue above the intended root. With slotted content the listener can also
+ * fall outside the parent chain during dispatch.
  *
  * ```ts
  * button[ONCLICK] = save;
- * root.onclick = handleClick; // or document.onclick, for the whole page
- * defer(listen(container, "click", handleClick)); // an element that outlives the component
+ * root.onclick = handleClick;
  * ```
  *
- * The `onclick` form can return `false` to prevent default (shorter than `event.preventDefault()`).
- * It is a single slot: where other code may set it, use `listen`, which ignores what a handler
- * returns.
+ * Use `onclick` only if you control that slot. A handler can then return false to prevent
+ * default. Alternatively, use `defer(listen(root, "click", handleClick))` and call
+ * `event.preventDefault()` explicitly because `addEventListener` ignores return values.
  *
- * A click must meet one `handleClick` listener in its tree: a second one on the way up (a root
- * inside a root, a root in a page that listens on its document, a shadow root around slotted
- * content) calls the same handler again. Development builds warn. See README "Delegated clicks".
+ * Use one delegated listener per click path. Nested listeners can call the same handler
+ * twice. Development builds warn when listeners on different targets reach the same
+ * handler node for one event. See README "Delegated clicks".
  */
 // Loose equality is safe on nodes and keeps the bundled code smaller
 // oxlint-disable-next-line typescript/consistent-return
@@ -91,8 +91,7 @@ interface Handler<T, Ev> {
  *   every caller. Pass each caller's own closure, or share one listener with `lease`.
  * - A cleanup removes what matches when it is called, a later registration included. Call it once.
  * - Do not change `options.capture` after the call: the cleanup reads it again.
- * - The handler is not batched, and has the owner and tracker of the code that dispatches the event
- *   (none, for the browser's own).
+ * - `listen` adds no batch, owner or tracker. Synchronous dispatch inherits the caller's context.
  *
  * To type a custom event, declare it on the handler's parameter, or for every handler:
  *

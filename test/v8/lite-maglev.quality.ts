@@ -1,7 +1,5 @@
 // Optional native stack-exhaustion quality probe.
-// On Maglev as the top tier, keeping the interrupt-budget checks at its loops' back-edges: there a
-// batch end's drain meets a back-edge throw on most pages; under TurboFan, rarely.
-// e2e-only: JSC (bun test) throws stack overflows only at calls.
+// Limit V8 to Maglev to exercise back-edge checks that rarely interrupted TurboFan here.
 import { expect, test } from "@playwright/test";
 import { bundle, probe } from "./probe.ts";
 

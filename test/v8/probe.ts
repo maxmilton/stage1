@@ -1,7 +1,6 @@
-// The stack-edge probe for the V8 specs here. V8 throws RangeError at a loop's back-edge or OSR
-// entry, outside every `try`; JSC (bun test) throws only at calls. So whether a pass or batch end
-// cut short there leaves its "calling back" state raised, which queues every later write forever,
-// shows only in Chromium.
+// In the Chromium configurations tested here, stack exhaustion can interrupt a loop at
+// a back-edge or OSR entry and bypass local recovery. Check whether later writes still
+// drain. In Bun's JSC we observed overflows at calls, so run the V8 probes separately.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 // oxlint-disable unicorn/consistent-function-scoping -- the page function is sent as source

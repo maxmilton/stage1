@@ -1,61 +1,32 @@
-// transaction: a synchronous, staged signal-write transaction. Writes staged through its handle
-// reach subscribers only once its callback returns, all together; if the callback throws,
-// none do.
+// Stage signal writes until a synchronous callback succeeds.
 //
-//   const result = transaction((tx) => {
+//   transaction((tx) => {
 //     tx.set(a, 10);
-//     tx.set(b, tx.get(a) * 2); // reads its own staged write: 20
-//     if (tx.get(b) > limit) throw new Error("over the limit"); // a and b stay as they were
-//     return tx.get(b);
+//     tx.set(b, tx.get(a) * 2);
+//     if (tx.get(b) > limit) throw new Error("over the limit");
 //   });
 //
-// - Staging: `tx.set(s, v)` records `v` as the value `s` will get; it writes nothing and runs
-//   nothing. Repeated writes to one signal keep the last, so publishing sets each signal once.
-// - Reading: `tx.get(s)` returns the value staged for `s` (an explicit undefined included), or else
-//   `s.v`. It is untracked: an effect that should follow `s` reads it with `get`. Ordinary `get`,
-//   `.v` and computeds see committed values only: compute derived values from a reader
-//   (`const total = (r: { get: Transaction["get"] }) => r.get(price) * r.get(qty)`), called with
-//   `tx` inside a transaction and with a `{ get }` made once (`const committed = { get }`) outside.
-// - Publishing: when the callback returns, the handle closes and each staged signal is `set` once,
-//   in one `batch`, so delivery follows all the writes (inside a
-//   batch, effect or callback: when that ends, as for any write there). `set`'s own compare skips a
-//   value equal to the committed one. Then `transaction` returns what the callback returned.
-// - Aborting: if the callback throws, the handle closes, nothing is published, and the error
-//   propagates. Nothing ran, so nothing needs undoing.
-// - Nested transactions: `tx.transaction((inner) => …)` establishes a savepoint using the same
-//   handle. On a throw it restores the staged values from before the call, including writes through
-//   either reference; on return the writes remain staged until the outermost transaction publishes.
-//   A standalone `transaction` called within the callback is independent and publishes on return.
+// - `tx.get` reads the last staged value, including undefined, or the current committed
+//   value. It is untracked and takes no snapshot. Ordinary `get`, `.v` and computeds see
+//   committed values only. Pass a reader into shared calculations to choose the view.
+// - `tx.transaction(fn)` opens a savepoint on the same handle. A throw restores the previous
+//   staged values, even for writes through another reference to that handle. A return
+//   leaves the writes staged. A separate call to `transaction` commits independently.
+// - The handle closes when the outer callback returns or throws. Calling any method
+//   after that throws, even if detached earlier.
+// - A throw discards staged writes and propagates. Ordinary writes, in-place mutations,
+//   external work and owned resources survive. Use `transact` to register compensation.
+// - On success, publish the final value of each signal with one `set` in a shared `batch`.
+//   Subscriber errors propagate at the enclosing delivery boundary, which can be after
+//   `transaction` returns. They leave the writes committed. A failure during publication
+//   itself can leave only some signals written.
+// - `Sync` excludes known thenable results. Erasing the return type to void or unknown can
+//   bypass the check. Development builds also reject thenables before publication.
 //
-// What it does not cover:
-// - Writes made any other way: a plain `set` inside the callback is written (and may run subscribers)
-//   at once, and stays when the callback throws. So do changes made in place to a value (stage a
-//   new array instead of pushing to the one `tx.get` returned), DOM changes, requests, and resources
-//   created through `effect`, `sub`, their scheduled variants, `scope` or `computed` in the callback
-//   (they belong to the current owner as usual).
-// - Errors after publishing: a subscriber that throws when the writes are delivered throws out of
-//   `transaction`, but the writes are committed. A failure during publishing itself (a stack
-//   overflow) can leave some signals written.
-// - Isolation from other writers: an unstaged `tx.get` reads the signal's current value, which other
-//   code may change between two reads.
-// - Async callbacks: the callback must finish synchronously. The types reject results with a
-//   statically known callable `then` property; erasing the return type to void or unknown can
-//   bypass that check.
-//   Development builds reject a thenable result before publishing any staged writes. A handle used
-//   after its transaction ends throws.
-//
-// Prefer plain code when it is enough: values that can be computed and validated before any write
-// need only `batch(() => { set(a, nextA); set(b, nextB); })`. A transaction earns its place when the
-// set of writes is dynamic, when code that stages writes is composed from several functions, or for
-// read-your-writes and savepoints. It also collapses repeated writes to one signal into one `set`.
-//
-// Cost: nothing outside a transaction (no core changes: ordinary reads and writes are untouched).
-// Inside one, a handle (one object and three closures), two arrays, linear lookups, and a
-// publication callback on success.
-// Staging n distinct signals is O(n²): fine for the few dozen a transaction usually stages; for
-// hundreds, a `batch` (or values staged in a Map of your own) is faster
-// (bench/suites/transaction). A savepoint copies only the values; keys are appended in
-// first-write order, so rollback restores the old values and truncates the keys to match.
+// A handle and two arrays keep small transactions cheap. Linear lookup makes staging n
+// distinct signals O(n²). For large sets consider a Map or a batch of prevalidated writes
+// (bench/suites/transaction). Savepoints copy only values. Keys follow first-write order,
+// so rollback can truncate the key array to the length of the saved values.
 
 // Short names and casts are deliberate (bytes), as in the core.
 // oxlint-disable id-length no-multi-assign node/no-process-env typescript/non-nullable-type-assertion-style
@@ -68,7 +39,10 @@ import { checkTransactionClosed, checkTransactionResult } from "../dev.ts";
 /** Excludes statically known thenables; transaction callbacks must return synchronously. */
 export type Sync<R> = R extends { then: (...args: never[]) => unknown } ? never : R;
 
-/** A transaction's handle: stages writes and reads them back, untracked. Methods may be detached. */
+/**
+ * Stages writes and reads them back untracked. Methods may be detached. All throw if
+ * called after the outer callback returns or throws.
+ */
 export interface Transaction {
   /** The staged value of `source`, or its current committed value. */
   get: <T>(source: ReadonlySignal<T>) => T;
@@ -78,7 +52,10 @@ export interface Transaction {
   transaction: <R>(fn: (tx: Transaction) => Sync<R>) => R;
 }
 
-/** Publishes the staged writes in one batch if `fn` returns; discards them if it throws. */
+/**
+ * Publishes staged writes in one batch and returns the result of `fn`.
+ * If `fn` throws, discards the staged writes and rethrows the error.
+ */
 export const transaction = <R>(fn: (tx: Transaction) => Sync<R>): R => {
   let k: ReadonlySignal<unknown>[] | undefined = [];
   let v: unknown[] | undefined = [];

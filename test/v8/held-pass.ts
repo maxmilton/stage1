@@ -1,6 +1,5 @@
-// Characterization fixture: the shape the lite tiers avoid. A pass (a write's, or a batch end's
-// drain) holds `held` across its loops, so a RangeError V8 throws at a back-edge or OSR entry leaves
-// it set, and every later write only queues.
+// This fixture holds `held` across the drain. A stack overflow that bypasses the reset
+// leaves later writes queued indefinitely. See probe.ts for the engine configurations.
 // oxlint-disable typescript/no-non-null-assertion no-empty id-length vitest/require-hook
 
 interface Source {

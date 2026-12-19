@@ -1435,7 +1435,6 @@ describe("lite signals", () => {
       );
     });
 
-    // Regression: a stage1/semilite signal has a q field too
     test("get of a stage1/semilite signal throws", () => {
       expect.assertions(1);
       expect(() => get(semilite.signal(0) as never)).toThrow(
@@ -1527,7 +1526,6 @@ describe("lite signals", () => {
       full.dispose(fx);
     });
 
-    // Regression: it was reported as a signal (a stage1/semilite node has a q field too)
     test("dispose of a stage1/semilite effect throws", () => {
       expect.assertions(1);
       const fx = semilite.effect(noop);

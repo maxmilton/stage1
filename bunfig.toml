@@ -15,7 +15,7 @@ minimumReleaseAgeExcludes = [
   "@maxmilton/oxlint-config",
   "@maxmilton/test-utils",
 
-  # TDOO: Remove once 1.5.0 is 7 days old.
+  # TODO: Remove once 1.5.0 is 7 days old.
   "@types/bun",
   "bun-types",
 ]

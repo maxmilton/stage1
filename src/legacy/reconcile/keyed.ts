@@ -63,7 +63,7 @@ const findLIS = (positions: readonly number[], nextStart: number) => {
 // With some fast paths from Surplus implementation:
 // https://github.com/adamhaile/surplus/blob/master/src/runtime/content.ts#L86
 //
-// Matches items directly, without retaining a rows array between calls. Uses DOM sibling
+// Matches items by key without retaining a rows array between calls. Uses DOM sibling
 // and child pointers for the range boundaries, collecting rows only for the remaining diff.
 export const reconcile = <T, N extends Node>(
   key: keyof T,

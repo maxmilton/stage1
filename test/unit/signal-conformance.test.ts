@@ -1,7 +1,6 @@
 // alien-signals' conformance suite (https://github.com/johnsoncodehk/reactive-framework-test-suite)
-// run against stage1's signals (src/signal.ts): from source, whose dev checks follow NODE_ENV, and
-// built for production as dist is, so `bun test` covers both modes. Each case runs through the
-// suite's runCase or runProbe; titles and expected results depend on which table a case is in.
+// runs against src/signal.ts as imported under NODE_ENV and a production bundle built here
+// with Bun. Each case uses runCase or runProbe according to its table.
 // The cycle cases (`mayNotTerminate`) run in-process too: dev builds throw at their bound and
 // production builds reach the suite's guard, both in ms.
 // This external suite is adapter-dependent coverage, not the definition of stage1's contract:
@@ -21,7 +20,7 @@ import * as source from "../../src/signal.ts";
 
 // TODO: Reuse or share code with test/unit/semilite-conformance.test.ts to reduce duplication.
 
-/** src/signal.ts built as dist builds it (production: no dev checks), loaded as a module. */
+/** Bundle the source with development checks disabled for a second run in the same process. */
 const buildProduction = async (): Promise<typeof source> => {
   const out = await Bun.build({
     entrypoints: [`${import.meta.dir}/../../src/signal.ts`],

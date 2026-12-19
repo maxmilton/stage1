@@ -1,15 +1,15 @@
-// Normalizes a thenable result from task or abortable to a promise. Undefined means a plain value,
-// which needs no global Promise (so `then` is looked at before it). Pinned by
-// test/unit/async-outcome.test.ts.
-// - A promise keeps its own reaction schedule: no tick is added.
-// - The `then` of a thenable that is no instance of Promise (another realm's promise is none) is
-//   read once (a getter may give it only once), bound with no `bind` of its own, and called by
-//   Promise.resolve in a job. Nothing else of it is read: what else it has may throw.
-// - The `then` of an instance that Promise.resolve does not pass through (a subclass's, or one with
-//   a constructor of its own) is read twice, here and there: its getter has to give it each time.
-//   With handlers every outcome is asynchronous, so it is read there alone, once.
-// - A `then` that is no function makes a promise a plain value. With handlers that is so only of an
-//   instance that Promise.resolve does not pass through, as in an `await`.
+// For task and abortable without handlers, returning undefined tells the caller to use
+// the result as a plain value. Check for a callable `then` first so plain values need
+// no global Promise. Even a native promise with a non-callable `then` counts as a value.
+// - Promise.resolve passes an ordinary native promise through without adding a job.
+//   Callers use the intrinsic reaction method even if the promise has its own `then`.
+// - For thenables outside this realm's Promise class, preserve the receiver and read
+//   `then` only once. Promise.resolve invokes the bound function in a job.
+// - A Promise instance that Promise.resolve wraps (e.g. a subclass) may expose its `then`
+//   getter twice.
+// With handlers, abortable uses Promise.resolve directly. A native promise that passes
+// through it delivers its outcome even with a non-callable `then`.
+// See test/unit/async-outcome.test.ts.
 
 export const loadPromise = <T>(result: unknown): Promise<T> | undefined => {
   // oxlint-disable-next-line typescript/unbound-method -- bind it to the original receiver below

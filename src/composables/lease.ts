@@ -1,44 +1,26 @@
-// lease: a reference-counted lifetime, with no signals and no owners (every tier exports it).
+// A synchronous reference count available in every tier. Each generation lasts from
+// the first acquisition to the last release. The lease allocates no per-holder token.
 //
 //   const acquire = lease(() => {
 //     const ws = new WebSocket(url);
 //     return () => ws.close();
 //   });
-//   const release = acquire(); // the first acquisition starts it
-//   acquire(); // shares it
-//   release(); // one release per acquisition: the last one stops it
-//   release();
-//   acquire(); // starts a fresh generation
+//   const releaseA = acquire();
+//   const releaseB = acquire(); // shares the socket
+//   releaseA();
+//   releaseB(); // closes it
 //
-// `start` returns the generation's cleanup. Every acquisition returns the same `release`, and
-// neither allocates. Acquiring and releasing are synchronous; the lease schedules nothing.
-//
-// With owners (`stage1`): `acquire` has a scope's callback shape, so `scope(acquire)` holds a lease
-// until that scope is disposed. In an owner that already exists, `defer(acquire())` holds it
-// without a scope of its own; acquire before creating what uses the resource, as owners dispose
-// newest first. An owner calls the release once, however often it is disposed. Work `start`
-// creates belongs to the owner it runs under (the first acquirer's): give the resource an owner of
-// its own with `leaseScope` (./lease-scope.ts).
-//
-// Contract:
-// - Release each acquisition exactly once. A release is not idempotent (an owner makes it so). An
-//   extra release is a misuse: development builds throw; production ones make the count wrong.
-// - `start` throws: the acquisition throws it and the lease stays stopped; acquire again to retry.
-// - The cleanup throws: the release throws it, and the lease is stopped already (an owner drops or
-//   logs the error, as for any cleanup).
-// - The lease clears its cleanup before calling it: a stopped lease holds no generation's state.
-//
-// Reentrancy:
-// - An acquisition during `start` joins the generation being started: a write in `start` at rest
-//   (a scope's body and `within` do not batch) may run, before `start` returns, a subscriber that
-//   acquires this lease. Its release may come during `start` or later, as any other.
-// - `start` throwing while such an acquisition is held is unsupported: that release refers to a
-//   generation that never started. Development builds throw (the error as cause); production ones
-//   keep the lease counted with no cleanup until those releases come (the last throws a TypeError).
-// - An acquisition during the cleanup (the last release) starts a new generation before the old
-//   cleanup returns: the two overlap. A cleanup that throws after that leaves the new one running.
-// - Other leases may be acquired and released from `start` and the cleanup (a resource that uses
-//   another). A cycle (A's generation holds B, B's holds A) is never released, as with any count.
+// - Release exactly once per acquisition. All callers get the same function, so development
+//   checks can detect excess releases only when no outstanding release could be valid.
+// - With owners, use `scope(acquire)` or register `defer(acquire())` before creating consumers
+//   so they are disposed first. Work created in `start` inherits the first caller's owner.
+//   Use `leaseScope` for a producer that must survive that caller.
+// - Count the first acquisition before calling `start`. A synchronous write can cause a
+//   subscriber to acquire the same generation during startup. If `start` throws, the caller
+//   can retry. Throwing while a nested acquisition is still held is unsupported.
+// - Clear the cleanup before calling it. A reentrant acquisition can start a new generation
+//   even while the old one is stopping. A cleanup error propagates to the releaser without
+//   disturbing that new generation. Cyclic leases can keep each other alive indefinitely.
 
 // Dev checks sit behind `process.env.NODE_ENV !== "production"` (../signal.ts): a production build
 // drops them, and this module's import of ../dev.ts with them.
@@ -47,9 +29,8 @@
 import { report } from "../dev.ts";
 
 /**
- * A reference-counted lifetime: the returned `acquire` calls `start` when the count goes from 0 to
- * 1, and the release that brings it back to 0 calls the cleanup `start` returned. Every acquisition
- * returns the same release; release each exactly once.
+ * The first acquisition calls `start`. The last release calls its cleanup.
+ * Every acquisition returns the same release function. Call it once per acquisition.
  */
 export const lease = (start: () => () => void): (() => () => void) => {
   let count = 0;

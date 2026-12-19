@@ -1,70 +1,46 @@
-// leaseScope: a lease (./lease.ts) whose generations are scopes under a provider you choose.
+// Give each lease generation a scope under a stable provider. Consumers hold a count.
+// Disposing the first consumer leaves the producer running for the others.
 //
-// It is `lease` plus four lines; written out, those are the composition this documents.
-//
-//   const provider = scope(() => {}); // made before the consumers: disposed after them
-//   const latest = signal(0); // stable state: it outlives the generations
+//   const provider = scope(() => {}); // create before consumers so it outlives them
+//   const latest = signal(0);
 //   const acquire = leaseScope(provider, () => {
 //     const ws = new WebSocket(url);
 //     ws.onmessage = (event) => set(latest, Number(event.data));
-//     effect(() => …); // producer work: the generation's scope owns it
 //     return () => ws.close();
 //   });
-//   const a = scope(() => {
-//     defer(acquire()); // before what uses it
+//   const consumer = scope(() => {
+//     defer(acquire());
 //     effect(() => show(get(latest)));
 //   });
 //
-// The first acquisition makes a scope under `provider` and runs `init` in it, untracked, as
-// `scope(init)` does; later ones share it, and the last release disposes it (its work, then the
-// cleanup `init` returned). So the resource's effects, subscriptions, computeds, scopes and cleanups belong
-// to it, not to the first acquirer: disposing one consumer leaves it running for the others. The
-// ownership tree is unchanged: consumers hold a count, not an edge.
-//
-// What it keeps from the pieces:
-// - `lease`'s contract: one release per acquisition (an owner makes it idempotent), its reentrancy,
-//   and its errors. `init` throwing disposes what it made (as `scope` does) and leaves the lease
-//   stopped.
-// - `within`'s: `init` runs at rest when the acquisition does (a scope's body and `within` do not
-//   batch), and gives back the owner and tracker it found, so a tracked caller tracks nothing of it.
-// - The provider bounds the resource's life: disposing it disposes the running generation, with
-//   leases still held. Those releases then do nothing, and so does every lease taken after (as
-//   `within` does nothing on a disposed owner): no generation starts again.
-//
-// Rules:
-// - Choose a stable provider: a scope made before the consumers, not the ambient owner (an effect
-//   that re-runs, or a consumer, would bring back the first-acquirer problem). Several resources
-//   may share one provider.
-// - Read generation state (a socket, a computed made in `init`) only while that generation runs.
-//   Keep what consumers read in stable signals made outside `init`, or hand out the generation's
-//   own in a variable its cleanup clears only if it still holds it (`if (current === c) current =
-//   undefined`): a reacquisition during teardown may already have replaced it.
-// - A computed made in `init` is cold by lease: it exists, linked to its sources, only while the
-//   lease is held, and is disposed with its generation (README "Cold computeds, explicitly").
-// - Later callbacks (a message, a timer) keep `owner()` from `init` and create inside
-//   `within(that, fn)`: it does nothing once that generation is disposed. Writes to stable signals
-//   from such callbacks need their own guard (clear a flag in the cleanup).
-// - Teardown is a scope's: the generation's work newest first, then the cleanup `init` returned. So
-//   a teardown that needs another lease the generation holds goes in a cleanup registered with
-//   `defer` after `defer(other())`, not in that returned cleanup (which runs after the release).
-// - The teardown runs under the owner of the code that made the last release, untracked (as any
-//   cleanup does): do not create owned work there.
-// - Acquire in a stable owner, not in an effect that re-runs: each re-run releases before its body
-//   acquires again, so a sole holder stops and restarts the resource.
+// - `init` runs untracked without adding a batch. If it throws, the scope disposes its
+//   work. The reentrancy and error rules of ./lease.ts apply. A sole holder that releases
+//   and reacquires on each effect rerun restarts the resource each time.
+// - Keep shared state outside `init`. A computed inside it links to sources on evaluation
+//   and is disposed with the generation. For later callbacks, capture `owner()` in `init`
+//   and use `within` to limit new work to that generation. Guard late writes to shared state.
+// - The last release or provider disposal ends the scope. Cleanup runs untracked under
+//   the disposing code's ambient owner. Avoid creating owned resources there.
+// - The scope tears down work newest first, then calls the cleanup returned by `init`.
+//   Register cleanup that needs another lease with `defer` after acquiring that lease
+//   so it runs before the release.
+// - An acquisition during the last release's cleanup can start a new generation. Clear
+//   a shared reference only if it still points to the old generation. After provider
+//   disposal, acquisitions and releases still change the count but cannot start a generation.
 
 import { dispose, type Scope, scope, within } from "../signal.ts";
 import { lease } from "./lease.ts";
 
 /**
- * A lease whose generations are scopes under `provider`: the first acquisition runs `init` in
- * a new one (`scope(init)`), and the last release disposes it. Once `provider` is disposed,
- * leases do nothing.
+ * Runs `init` in a child scope of `provider` on the first acquisition. The last release
+ * disposes it. Disposing the provider ends the generation and prevents future starts.
+ * Balance every acquisition with a release even after provider disposal.
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
 export const leaseScope = (provider: Scope, init: () => void | (() => void)): (() => () => void) =>
   lease(() => {
-    // Undefined once the provider is disposed: no generation, and its release does nothing (not
-    // `|| provider`: a release inside the provider's teardown would re-enter it, I8 in ../signal.ts)
+    // A disposed provider yields no scope. Falling back to the provider here could
+    // re-enter its disposal during teardown (I8 in ../signal.ts).
     const handle = within(provider, () => scope(init));
     return () => {
       if (handle) dispose(handle);

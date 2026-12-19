@@ -1,5 +1,5 @@
 // Optional native stack-exhaustion quality probe.
-// On V8's default tiers. e2e-only: JSC (bun test) throws stack overflows only at calls.
+// Exercise V8's default tiers. Loop time is a proxy for reaching TurboFan.
 import { expect, test } from "@playwright/test";
 import { bundle, probe } from "./probe.ts";
 

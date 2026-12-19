@@ -1,215 +1,102 @@
-// task: an async load held in a signal, for loads that follow other signals.
+// A task runs a load in an effect and publishes each state as one record. Readers always
+// see the status, value and error from the same write. See README "Async data" for recipes.
 //
-// Prefer the README "Async data" recipes: written out, they give the most control and clarity.
-//
-//   const user = task(() => fetchUser(get(id))); // reloads when id changes
+//   const user = task(() => {
+//     const key = get(id);
+//     return key === undefined ? IDLE : abortable((abort) => fetchUser(key, abort));
+//   });
 //   effect(() => {
 //     const u = get(user);
-//     if (u.status === TaskStatus.Error) show(`error: ${String(u.error)}`);
+//     if (u.status === TaskStatus.Error) showError(u.error);
 //     else show(u.value?.name ?? "…", u.status === TaskStatus.Pending);
 //   });
 //
-// What it does for you: the latest run wins (the promise of a superseded or disposed run never
-// lands, and neither does its rejection); a plain value lands at once, with no pending state
-// (`IDLE`: nothing to load); a thenable settles as a promise does, once and in a job, so never
-// inside a teardown; a throw from `fn`, or a rejection of what it returned, becomes the error
-// state, never an unhandled rejection; the value is kept while pending and after an error; each
-// state is one record, so no reader sees one state's status with another's value; `fn` may be
-// async.
+// Outcomes
+// - Plain values and synchronous throws land immediately. A thenable puts the task in
+//   Pending unless already pending. Its outcome lands in a promise job only if the run
+//   is still current. A throw or rejection sets Error. Disposing the owner while pending
+//   drops the eventual outcome and leaves the record unchanged.
+// - Pending and Error keep the current value, even across keys. The initial value is the
+//   fallback (undefined by default). Returning IDLE, directly or through a promise, resets
+//   the value to that fallback and clears any error. A plain undefined is a ready value.
+// - Each landing writes a fresh record. Use a computed to subscribe to just the value,
+//   e.g. `sub(computed(() => get(items).value), rows)` with a shared empty array as fallback.
+//   Replace objects when their contents change so the computed can detect the change.
+// - A subscriber error during asynchronous delivery rejects the promise returned by
+//   `then` and can surface as an unhandled rejection. Synchronous delivery errors propagate
+//   through the enclosing delivery boundary. Neither becomes the load's error.
 //
-// Examples: examples/profile.ts (a keyed load with abort and refresh), todos.ts (a list with an
-// optimistic add), posts.ts (one task waiting for another), validate.ts (a debounced check).
+// Tracking and delivery
+// - Synchronous reads in `fn` are tracked. Read inputs before the first await. To exclude
+//   a loader's own reads, capture the key first, then call `untracked(() => load(key))`.
+//   A throw before any tracked read leaves no dependency to start another run.
+//   A lazy thenable can start its work later in a promise job, outside tracking.
+// - Read the task in a separate effect. A tracked read in its creator can recreate it on
+//   every landing. Inside `fn`, calling `get` on the task itself can restart the load
+//   on every landing. Use `.v` for an untracked read once `task` has returned.
+// - Writing an input during the run does not itself restart the load. A later candidate
+//   check still uses the values the run observed. Use `reloadable` for explicit refreshes.
+//   Repeated refreshes can supersede every load before it lands.
+// - A task holds current state. A subscriber that changes an input can start the next load
+//   before another subscriber sees the previous landing. Registration order provides no
+//   guarantee. Use `abortable` with handlers to process individual current outcomes.
+//   Separate promise jobs deliver separately. A scheduled reader can still miss a
+//   pending state that ends before its callback.
 //
-// Rules:
-// - Inputs: what `fn` reads before it returns its promise (before its first `await`) is tracked;
-//   nothing after an `await` is, and nothing owns what it creates there (a cleanup registered
-//   with `defer` there never runs). Call the loader `untracked` only if it reads signals itself
-//   (`fetch` reads none):
-//   `task(() => { const k = get(id); return untracked(() => load(k)); })`.
-// - Reading: read the task in an effect of its own, never in the effect that makes it (that effect
-//   runs again on every landing and makes a new task each time). In `fn`, read it only with `.v` (a
-//   tracked read reloads it on every landing), and not on its first run: `task` has not returned,
-//   so `user.v` throws there, which becomes the error state.
-// - Keys: the value is kept across keys, under the next key's pending or error state. A subscriber
-//   to both the key and the task can run before the task does (one made before it, say), with the new
-//   key and the old record, a ready one included. Where that matters, compare a key the value
-//   carries (an error carries none), or give each key a scope for the task and its subscribers,
-//   using `sub` on the key (README "Async data"; an effect misses a write of the key by what
-//   it makes).
-// - Lifetime: like an effect, it belongs to the current owner until that owner is disposed (a load
-//   in flight then never lands: a pending task stays pending and its subscribers are told nothing)
-//   or, for an effect, runs again (its next run makes a new task). Make it in a scope you dispose (for
-//   a list row, in `drop`): made in a `sub` or `scheduledSub` callback or a list's `create`, it
-//   outlives the call that made it, and made at top level it lives on. From an event handler or
-//   a later callback, make it inside `within(parent, …)`. The returned signal is not accepted by
-//   `dispose`: disposing a signal throws in development builds and, when it has subscribers,
-//   never returns in production ones.
-// - Records: every landing writes a new record, so it notifies subscribers even when the value
-//   is the same.
-//   A reader of the value alone goes through a computed, `computed(() => get(user).value)`, and so
-//   does a list, whose rows function takes arrays: `sub(computed(() => get(items).value), rows)`
-//   with a fallback (below), or `?? NONE` (one shared empty array) without one.
-// - Writes: a `set` of the returned signal is an ordinary write: the load in flight lands over it
-//   (an error keeps its value), and with none in flight it stays until the next run, a pending
-//   record put back late too. So keep an optimistic value in a signal of its own, and combine the
-//   two in a computed (todos.ts). An async `fn` may set its task after an `await` (progress), to a
-//   pending record; once its run is over that is a write over the newer run's state: ask the
-//   abort's signal. To drop a load, have `fn` read a signal, and return `IDLE` for it.
-// - What a load changes: the latest run wins for the record alone. Whatever else `fn` does after an
-//   `await` (changes data in place, commits a transaction, sends the next request) it does for a
-//   superseded run too: do it where the outcome is told (`abortable`'s handlers), or ask the
-//   abort's signal first. Data changed in place is not a task's value: the computed above then
-//   gives the same object, and notifies its subscribers of the first landing only.
-// - What a load opens (a connection, a lock, a stream): a dropped outcome is told to nobody, so
-//   nobody closes it. Give it to the run's owner where it arrives: call `defer` in `fn` before the
-//   first `await` with a cleanup that closes it, or marks it to be closed when it comes. The kept value is then
-//   the last one, closed: use it while the task is ready, and only then.
-// - Commands: a save is not a load. Started in `fn` (or under `abortable`) it is dropped, and
-//   aborted, by the next run and by the disposal: start it where the user asks for it.
-// - Subscriptions: subscribe in `fn` before the first `await`, register its cleanup with
-//   `defer`, then ask for the snapshot. After an `await` the cleanup registered with `defer` never
-//   runs, and a late subscription loses what came meanwhile.
-// - Rows: a row's task reads the item that `create` was given, so an update with a new item loads
-//   nothing: have `fn` read a signal that the row's `update` writes.
-// - Owners: what `fn` makes lives until the next run or the disposal, not until the landing. After
-//   an `await` there is no context (`inject` before it), and `within(the owner kept, …)` belongs to
-//   the run that is current then: keep a scope that `fn` made instead, which ends with its run.
-// - Schedulers: schedule the runners (`scheduledSub(task, …)`, which also shows no pending state
-//   for a load that lands before its turn), or the key; a load in a `scheduledEffect` goes on, and
-//   lands, under the new key until its turn.
-// - Landings: each has its own delivery (two that land in one turn run a subscriber of both twice),
-//   and not every subscriber sees every one: a subscriber that writes what `fn` reads starts the
-//   next load before those after it have run. A subscription to the task that is made after
-//   such a subscriber misses that landing too: what must be told of each, once, is for `abortable`'s
-//   handlers, or for one subscription made before all other subscribers.
+// A reader can see a new key beside the old record. Give each key its own scope or
+// compare the retained value's key with the current one. For a dependent load, track
+// just the matching key so status changes alone won't reload it.
 //
-// Recipes:
-// - Fallback: `task(load, NONE)` gives `value` the loader's type in every record: it is `NONE`
-//   until the first value lands (`task(fn)`: undefined).
-// - Refresh: `const load = reloadable(() => …)`, `task(load)`, and `load.reload()`
-//   (./reloadable.ts). The latest run wins, so reloads that keep coming faster than a load takes
-//   land nothing until they stop (a poll that is slower than its timer, say): reload once the task
-//   is not pending, or pause in `fn` (validate.ts).
-// - Abort: `abortable` (./abortable.ts) aborts a load before the next run and on disposal:
-//     const user = task(() => abortable((abort) => fetchUser(get(id), abort)));
-// - Nothing to load (no id yet, a closed panel): return `IDLE`, plain or from an async `fn`. It
-//   drops the load in flight and the last error:
-//     const user = task(() => {
-//       const key = get(id);
-//       return key === undefined ? IDLE : fetchUser(key);
-//     });
-//     effect(() => {
-//       const u = get(user);
-//       if (u.status === TaskStatus.Idle) showNothingSelected();
-//       else if (u.status === TaskStatus.Error) showError(u.error);
-//       else if (u.status === TaskStatus.Pending) showLoading(u.value);
-//       else showUser(u.value);
-//     });
-//   An idle task's value is the fallback, as before its first load: the last value belongs to what
-//   is no longer asked for, and would come back as the next load's. So a view that shows only the
-//   value, a list with an empty array as the fallback, needs no idle branch.
-//   To keep the last value, pending, return a promise of this run's that never settles:
-//   `new Promise<never>(() => {})`.
-// - Waiting for another task: read what this one needs of it through a computed (its pending flips
-//   then do not run this one), and return `IDLE` while that is missing. The other task keeps its
-//   value while its next one loads, or fails, so compare a key that value carries (if the key may
-//   be undefined, test that first):
-//     const userId = computed(() => {
-//       const u = get(user).value;
-//       return u?.name === get(name) ? u.id : undefined;
-//     });
-//     const posts = task(() => {
-//       const id = get(userId);
-//       return id === undefined ? IDLE : fetchPosts(id);
-//     }, NONE);
-//   Each level has a reload of its own: a refresh of the user to the same id runs nothing here, so
-//   it does not try failed posts again. Read in `fn` itself, not through the computed, the user
-//   loads the posts again with each of its records.
-//   With `get(user).value?.id` alone the last user's posts stay, ready, through a switch, and their
-//   load, if in flight, lands: only for a view that keeps them, and shows the user's status as well
-//   (posts.ts). With the user's status, every refresh of the user loads the posts again.
-//   Take the compare where one view stays and what it shows changes; where the view is the key's,
-//   or has several levels, a scope per key (Keys, above), in which `get(user).value?.id` is enough.
+//   const userId = computed(() => {
+//     const key = get(id);
+//     return key !== undefined && get(user).value?.id === key ? key : undefined;
+//   });
+//   const posts = task(() => {
+//     const key = get(userId);
+//     return key === undefined ? IDLE : fetchPosts(key);
+//   });
 //
-// Edge cases:
-// - Writing in `fn`: a `set` of a signal `fn` read does not run it again (a run's own write): the
-//   load for the value it read goes on, and a later write back to that value does nothing. A `set`
-//   of the task itself is kept: the pending or error record its run then writes carries that value
-//   (a plain value, or `IDLE`, replaces it).
-// - An `fn` that throws before it has read anything has no input: nothing runs it again.
-// - An `fn` that disposes the task's owner: its promise never lands, but its plain value, or what
-//   it throws, is still written (a throw would otherwise be nowhere).
-// - A plain value lands during the run: a burst of synchronous changes notifies subscribers each time
-//   (a `batch` delivers once).
-// - A subscriber's throw is never the task's error. During a promise's landing it rejects the promise
-//   the task's `then` returned, so it is reported as an unhandled rejection; during a run (a plain
-//   value, the pending state) it reaches the write that ran the task again.
-// - A thenable's `then` is called in a job: a query builder starts its work there, untracked and
-//   with no owner, even if its run is over.
-// - A `then` set on a native promise itself (by a library that patches promises, say) is not asked,
-//   as `await` does not: the promise's own outcome lands (one that is no function makes the promise
-//   a plain value). A thenable's is, and a Promise subclass's (a lazy promise starts its work
-//   there), whose getter, if it has one, has to give it each time (./_internal.ts).
-// - A shared promise that never settles keeps the ended runs' inert reaction closures, but they
-//   no longer keep the task, fallback, or `fn`. Wait with `IDLE`, not with a shared promise that
-//   collects reactions.
+// Lifetime and cancellation
+// - Dispose the owner, never the returned signal. A task created without an owner has no
+//   disposal handle. A subscription retains tasks across calls. For a list row, create a
+//   scope in `create`, write a signal in `update` for inputs that change, and dispose the
+//   scope in `drop`. A scheduled effect keeps its current task until its live rerun.
+// - Capture context and register cleanup before the first await. For a live feed, subscribe
+//   before requesting the snapshot so updates cannot slip through while you wait.
+// - Before the first await in `fn`, `owner()` returns the task's effect. Later runs reuse it.
+//   Capture a child scope for `within` if late work must belong to this run alone.
+//   If `fn` disposes its own owner, a synchronous result or throw still lands.
+// - Cleanup prevents a superseded promise from publishing its outcome. The underlying
+//   work can continue. Pass an AbortSignal to operations that support cancellation and
+//   check it before performing side effects after an await. Start saves explicitly.
+// - Close resources even if their load never lands. Register cleanup before awaiting and
+//   close late arrivals if the run already ended. A retained value may refer to a resource
+//   the previous run closed.
+// - Direct writes to the task do not cancel the load. Its result can overwrite local edits.
+//   Guard progress writes against stale runs and keep optimistic edits in a separate signal.
 //
-// Why it is written so. The other ways were tried; those that change what it does fail a test
-// (test/unit/task.test.ts and async-*.test.ts, test/e2e/retention.spec.ts):
-// - Each async run's cleanup detaches its landing references on rerun or disposal. Invalidating
-//   only at the next run would miss disposal; a record as the token makes a local `set` drop the
-//   load, or, put back, gives a superseded run its right again; a key as the token lets a key's
-//   first load land for its second.
-// - `then(ok, err)`: with `.catch`, or an `await` in the `try`, what a subscriber throws becomes the
-//   task's error; with any wrapper (`new Promise`, an async function, one more `then`) a native
-//   promise lands a turn late, after those who await it. The intrinsic `then`: one that was set on
-//   the promise lands in the run, twice, or in the teardown (the old run's value under the next
-//   load; a disposed task that is ready), or never.
-// - A plain value, `IDLE`, and a throw land in the run: in a job, a gate that closes and opens
-//   again in one turn keeps the last user's value for the next one's whole load.
-// - The value is kept by a run that loads (a refresh needs it); `IDLE` alone clears it. `fn` cannot
-//   tell a refresh from another key, and an explicit key is what a scope per key is already.
-// - `IDLE` is a token: `undefined` is a value that a loader may give. An object, compared by
-//   identity, and a property that no type has: a unique symbol's type widens where `fn` is passed
-//   on.
-// - No token that waits with the last value: it showed the last key's value, ready, under the next
-//   key, and whoever wants it has a promise that never settles.
-// - Pending is written after `fn`, and only over another state: before it, `fn` would read its own
-//   pending state; always, a load that supersedes one in flight would notify every subscriber.
-// - No reload on the task: it needs a hidden field, a map, or a signal in every task, reloaded or
-//   not. `reloadable` costs those who use it.
+// Examples include examples/profile.ts (abort and refresh), examples/todos.ts (optimistic
+// updates), examples/posts.ts (dependent tasks) and examples/validate.ts (debounced lookup).
 //
-// Development builds check (each check sits behind `process.env.NODE_ENV`, so production builds
-// drop them, and this module's import of ../dev.ts with them):
-// - a task that runs again inside its own landing, or inside a landing its own led to (A's landing
-//   runs B, and B's runs A; up to 11 tasks round): `fn` reads the task with `get`, or a subscriber
-//   writes what `fn` reads. Warns once per task, also for an intended reload (pagination, retry, or
-//   polling that writes `fn`'s input on each landing);
-// - 10 tasks in a row, each made inside the landing of the one before: an effect that makes a task
-//   and reads it. Warns once per landing task, also for intended generations (a task per page, each
-//   made when the page before lands);
-// - a value that lands over a ready, error, or idle record: that local set is lost. Not over a
-//   pending record (progress). Warns once per task;
-// - a signal that `fn` read and then wrote, before its first `await`: no run loads by the value it
-//   has now. Not a signal read through a computed. Warns once per task;
-// - 100 runs in a row that each superseded a load in flight: none of them landed. Warns once per
-//   task;
-// - a stage1 development error (a misuse, such as a `get` of a disposed computed) that becomes a
-//   task's error state, as any error does. Logs it.
-// The core checks the rest it can see: a `dispose` of the returned signal and a task made inside a
-// computed throw; a `defer` call after an `await` in `fn`, and a list's `create` that makes a task
-// outside a row scope (a list without `drop`), warn. Not caught: a plain value's landing (an endless loop
-// of those throws at the core's cycle bound); writes moved out of a landing (a microtask, a timer).
+// Implementation
+// - Each run has its own landing slots. A key can recur and a record can be restored by
+//   user code, so neither identifies the current run. Cleanup detaches the slots even on
+//   disposal. A never-settling shared promise still accumulates inert reactions.
+// - Keeping `reloadable` separate avoids allocating a refresh signal for every task.
+// - Keep synchronous outcomes synchronous. Deferring IDLE could leave the last user's
+//   data visible if a gate closes and reopens in one turn. A separate object identifies
+//   IDLE because undefined is a valid result and a unique symbol's type can widen.
+// - Development checks below diagnose feedback between landings, repeated supersession,
+//   overwritten local edits and stale input reads. They cannot trace writes across jobs.
+//   See test/unit/task.test.ts, test/unit/async-*.test.ts and test/e2e/retention.spec.ts.
 
-// Dev checks read process.env, and their helpers and state sit after the code that uses them (as in
-// ../signal.ts); then(ok, err) is deliberate (below):
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 
 import { report, taskRunners } from "../dev.ts";
 import { effect, owner, set, type Signal, signal } from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 
-/** A task's state kind (a const enum: a bundler inlines the members it reads). Pending is zero. */
+/** The status of a task. Pending is zero. */
 export const enum TaskStatus {
   Pending = 0, // must be zero for conditional checks of a load in flight
   Ready = 1,
@@ -218,8 +105,8 @@ export const enum TaskStatus {
 }
 
 /**
- * A task's state, one immutable record per state. `value` is kept while pending and after an error;
- * while idle, and until a value lands, it is the fallback (`Fallback`: undefined if none).
+ * Each state is one immutable record. Pending and Error retain the previous value.
+ * The initial and idle value is the fallback (undefined by default).
  */
 export type TaskState<T, Fallback = undefined> =
   | { readonly status: TaskStatus.Pending; readonly value: T | Fallback }
@@ -239,8 +126,8 @@ export interface Idle {
 }
 
 /**
- * What `fn` returns, plain or promised, when there is nothing to load: the task is idle, with its
- * fallback as the value, until the next run.
+ * Return or resolve to `IDLE` when there is nothing to load. This restores the fallback
+ * and clears any error until the next run.
  */
 // Compared by identity; an object (a symbol's type widens where a function is passed on)
 export const IDLE: Idle = {} as Idle;
@@ -249,9 +136,9 @@ export const IDLE: Idle = {} as Idle;
 const START: TaskState<never> = { status: TaskStatus.Pending, value: undefined };
 
 /**
- * Runs `fn` in an effect and holds its outcome in the returned signal: a plain value lands at once
- * (no pending state), a thenable after it settles, and a throw or rejection becomes the error
- * state. Belongs to the current owner.
+ * Runs `fn` in an effect under the current owner. Plain values and synchronous failures
+ * update the returned signal immediately. A thenable updates it only while that run is
+ * current. A throw from `fn` or a rejection becomes a `TaskStatus.Error` record.
  */
 export const task: {
   <T>(fn: () => T | Idle | PromiseLike<T | Idle>): Task<T>;
@@ -289,7 +176,7 @@ const runTask = <T, Fallback>(
     checkRun(checks as Checks);
     taskRunners.add(owner() as object);
   }
-  // Every outcome is told to one of the two: a plain value or a throw now, a promise's in a job
+  // A synchronous outcome reaches these handlers before cleanup can be registered.
   const ok = (value: T | Idle): void => {
     if (state) {
       const next = {
@@ -314,16 +201,13 @@ const runTask = <T, Fallback>(
     if (process.env.NODE_ENV !== "production") checkSelfWrite(checks as Checks);
     const promise = loadPromise<T | Idle>(result);
     if (promise) {
-      // Already pending (the first run, or a load it supersedes): no write, no subscriber runs. `.v`,
-      // not get: a tracked read of its own state would re-run it on every landing. Read after fn:
-      // what fn wrote to it stays. Pending is zero; falsy. Cleanup is not registered yet.
+      // Read after fn to keep any value it wrote. A tracked read would restart the task on
+      // landing. Pending is zero, so replacing an in-flight load skips a redundant write.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- this run is still active
       if (state!.v.status) set(state!, { status: TaskStatus.Pending, value: state!.v.value });
       if (process.env.NODE_ENV !== "production") (checks as Checks).loading = true;
-      // A thenable settles once, in a job, after any teardown cleared its run's slots. An ordinary
-      // promise passes through without an extra tick or object (./_internal.ts). Reactions use the
-      // intrinsic then(ok, err), not .catch: a subscriber's throw stays reported; an overwritten
-      // `then` on the promise cannot call back at once, twice, in a teardown, or never.
+      // Attach directly to preserve reaction order. The intrinsic bypasses a patched
+      // `then`. Pairing the handlers keeps subscriber errors out of the load's error state.
       // oxlint-disable-next-line promise/spec-only -- use the intrinsic reaction method
       void Promise.prototype.then.call(promise, ok, err);
       return () => {
@@ -347,11 +231,8 @@ const runTask = <T, Fallback>(
 // This module's own dev state; `report` is shared (../dev.ts).
 
 /**
- * Dev builds only: a task's check state. `chain` is 0 for a task made outside a landing, else one
- * more than the task whose landing made it; `by`: the task whose landing its last run ran inside,
- * if any; `loading`: its last run's load has not landed; `superseded`: how many runs in a row
- * superseded such a load. `warned` (that a landing it led to ran it again), `lost`, `selfWrite`,
- * and `starved`: what it warned of.
+ * `chain` counts consecutive task creations during landings. `by` links a run to the
+ * task whose landing started it. The warning flags suppress repeated reports per task.
  */
 interface Checks {
   chain: number;
@@ -392,9 +273,8 @@ const checkCreate = (): Checks => {
 };
 
 /**
- * Dev builds only: warns once if the task runs inside its own landing, or inside
- * a landing its own led to (A's landing ran B, and B's landing runs A: up to 11 tasks round), and
- * once at the 100th run in a row that supersedes a load in flight.
+ * Warn once per task for each sign of feedback. Follow up to ten links to detect a run
+ * caused by its own landing. Also flag 100 consecutive runs that supersede a pending load.
  */
 const checkRun = (checks: Checks): void => {
   checks.superseded = checks.loading ? checks.superseded + 1 : 0;
@@ -419,9 +299,9 @@ const checkRun = (checks: Checks): void => {
 };
 
 /**
- * Dev builds only: warns once if `fn` (its run is the owner) read a signal and wrote it after that:
- * the write runs nothing. The links of the run are those up to its cursor (what follows is the last
- * run's); one that read the signal again, after the write, has its value.
+ * Warn once if a source's last direct observation differs from its stored value. This
+ * suggests a self-write, though a trigger or nested write can also cause a mismatch.
+ * Stop at the cursor. The remaining links belong to the previous run.
  */
 // The core's field names:
 // oxlint-disable id-length
@@ -454,9 +334,8 @@ const checkSelfWrite = (checks: Checks): void => {
 // oxlint-enable id-length
 
 /**
- * Dev builds only: records the task's landing as the one in progress while publishing its outcome;
- * warns once if a load's value lands over a record that is not pending: somebody else's (a run with
- * a load leaves a pending one).
+ * Track the landing during synchronous delivery. A load leaves a pending record, so
+ * any other status before it lands indicates a local write.
  */
 const land = <T, Fallback>(
   checks: Checks,

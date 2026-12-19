@@ -1,7 +1,6 @@
-// stage1/ultralite's signals beyond lite-contract.test.ts (which runs its one-subscription tests on this
-// tier): one subscription per signal (a second is a dev error; production replaces the first), the signal as
-// the handle, every write calling the subscription at once (nested inside callbacks), errors, the stack edge
-// and memory. Run in both modes: `bun test` (dev checks on) and `NODE_ENV=production bun test`.
+// Beyond lite-contract.test.ts, cover the one-subscription limit (development rejects a
+// second, production replaces the first), the signal as handle, immediate nested delivery
+// on differing writes, errors, stack limits and memory. Run in both development and production.
 // oxlint-disable node/no-process-env
 
 import { estimateShallowMemoryUsageOf, heapStats } from "bun:jsc";

@@ -1,63 +1,40 @@
-// transact: a transaction (./transaction.ts) whose handle also takes compensation.
-// `tx.errdefer(fn)` registers `fn` to undo work done outside the staged writes (a resource
-// acquired, a map changed in place) if the transaction fails. A transaction that returns drops it.
+// `transact` adds compensation to the staging rules in ./transaction.ts. Register undo
+// actions explicitly for resources, in-place edits and other work outside staged writes.
+// Use `defer` for cleanup on disposal or effect rerun and `tx.errdefer` for compensation
+// when a transaction or savepoint fails.
 //
 //   transact((tx) => {
 //     const conn = connect();
-//     tx.errdefer(() => conn.close()); // runs if anything below throws
+//     tx.errdefer(() => conn.close());
 //     authenticate(conn);
 //     tx.set(active, conn);
 //   });
 //
-// Staging, savepoints and publishing are transaction's (its header applies). Compensation adds:
-// - `defer` and `errdefer`: an owner's `defer` fn runs when the owner is disposed, however it
-//   ended. An `errdefer` fn runs only if its transaction, or the savepoint it was registered in,
-//   throws, and never once that has returned.
-// - Failure: when the callback throws, its staged writes are discarded and the handle closes, then
-//   every registered fn runs, newest first, with the error, and the error propagates as thrown. A
-//   throw the callback catches runs nothing: only one that leaves the callback or a savepoint does.
-// - Savepoints: `tx.transaction(fn)` is a savepoint for the fns too. If it throws, it restores its
-//   staged writes, then runs the fns registered since it began, newest first, with its error; its
-//   parent may catch that and go on. If it returns, its fns stay registered and run if an
-//   enclosing level throws later: a savepoint is not a commit (Zig's errdefer is lexical).
-// - Commit: the callback's return. The handle closes and the fns are dropped before the writes are
-//   published, so a throw while publishing or delivering them (a subscriber's) runs none: the
-//   writes are committed. A failure during publishing itself (a development check's, a stack
-//   overflow) can leave some writes made, and runs no fn either.
-// - How fns run: untracked, under the owner of the code that called `transact`, as cleanups
-//   do. Not batched: each write delivers as one in a catch block would. Call `transact` inside
-//   a `batch` to deliver them together; then a subscriber that throws at the batch's end may take
-//   the error's place, as for any batch. A fn that throws, including through a subscriber its
-//   write runs, stops neither the others nor the error: development builds log it, production
-//   drops it. Each fn runs at most once.
-// - A fn must not use the handle: development builds throw for any use (detached methods too). In
-//   production, after the callback's throw the handle is closed (every method throws); after a
-//   savepoint's it is the enclosing level's (a write stages there, and a fn registered runs at
-//   once). Once the transaction ends, every method throws, `errdefer` too.
-// - Synchronous: the callbacks, as `transaction`'s (`Sync`). A fn runs synchronously, as a `defer`
-//   fn does: a promise it returns is not awaited, and its rejection is unhandled.
+// - If the outer callback throws, close the handle and discard the writes. Run remaining
+//   compensation callbacks once each, newest first, with the error. Rethrow that error.
+//   An error caught inside the callback triggers no compensation by itself.
+// - If a `tx.transaction` savepoint throws, restore its staged values first, then unwind
+//   registrations since entry. The caller can catch the error and continue. A successful
+//   savepoint leaves its registrations pending in case an enclosing level fails.
+//   Separate calls to `transaction` or `transact` are independent.
+// - On outer return, close the handle and discard registrations before publication.
+//   Neither publication failures nor later subscriber errors trigger compensation.
 //
-// What it does not cover:
-// - What was not registered: compensation is code you write, run in reverse. It reverts no write
-//   made any other way and no ownership: effects, scopes and subscriptions made in the callback
-//   live on unless a fn disposes them (`tx.errdefer(() => dispose(s))` after `const s = scope(…)`;
-//   a scope whose body throws has disposed itself before that line).
-// - Independent transactions: a `transaction` or `transact` called in the callback, or in a fn,
-//   has its own writes and fns.
+// Compensation runs synchronously and untracked under the ambient owner where the failing
+// transaction or savepoint unwinds. It adds no batch, so writes can deliver immediately.
+// Never reuse this handle during compensation, even through a detached method. Returned
+// promises are never awaited.
 //
-// Prefer plain code when it is enough: one resource and no savepoints need only
-// `try { … } catch (error) { resource.close(); throw error; }`. `transact` earns its place when
-// several resources, or savepoints a parent may catch, need their undo kept in order.
+// If a compensation callback throws, development builds log the error and production
+// ignores it. The remaining callbacks still run and the failing transaction or savepoint
+// rethrows the original error. If that error escapes a batch whose delivery also throws,
+// the caller may receive either error.
 //
-// Cost: an app that does not import it bundles none of it, and `transaction` is unchanged. It is a
-// transaction of its own, transaction's staging with compensation in its savepoint and abort paths,
-// not a layer over `transaction`: a layer (a wrapping handle, or the base handle with `errdefer`
-// added) runs slower, on V8 most of all, where its abort paths stay interpreted
-// (bench/suites/transaction). So an app that uses both bundles both. Per call, transaction's
-// handle with a fourth closure, and an array on the first `errdefer`.
-
-// Short names and casts are deliberate (bytes), as in the core and ./transaction.ts; dev checks
-// read process.env, and their helpers and state sit after the code that uses them.
+// Keeping a separate implementation avoids the wrapper overhead seen on V8 in
+// bench/suites/transaction. Using both APIs bundles both. Only the first `errdefer`
+// allocates the compensation array.
+//
+// Short names and casts keep the bundle small, as in ./transaction.ts.
 // oxlint-disable id-length no-multi-assign node/no-process-env no-use-before-define
 // oxlint-disable typescript/non-nullable-type-assertion-style unicorn/prefer-spread
 // oxlint-disable unicorn/consistent-existence-index-check no-negated-condition unicorn/no-negated-condition
@@ -66,24 +43,25 @@ import { checkTransactionClosed, checkTransactionResult, report } from "../dev.t
 import { batch, type ReadonlySignal, set, type Signal, untracked } from "../signal.ts";
 import type { Sync, Transaction } from "./transaction.ts";
 
-/** What `tx.errdefer` registers, called with the error that failed its transaction. */
+/** Synchronous compensation for work outside staged writes. */
 type Compensation = (error: unknown) => void;
 
-/** A `transact` handle: a transaction's, which also takes compensation. Methods may be detached. */
+/** A transaction handle with compensation. Methods may be detached. */
 export interface Transactable extends Transaction {
   /**
-   * Registers `fn` to run if this transaction, or the savepoint it is called in, throws: newest
-   * first, with the error. Kept when a savepoint returns; dropped when the transaction returns.
+   * Registers `fn` for compensation if the transaction or any enclosing savepoint fails.
+   * Callbacks receive the error, newest first. A successful savepoint keeps registrations
+   * pending. A successful transaction discards them before publishing.
    */
   errdefer: (fn: (error: unknown) => void) => void;
   /**
-   * Runs a savepoint on the same handle: on a throw, restores its staged writes, then runs the
-   * fns registered since it began.
+   * Opens a savepoint. On failure, restore the staged writes and run compensation
+   * registered since entry before propagating the error.
    */
   transaction: <R>(fn: (tx: Transactable) => Sync<R>) => R;
 }
 
-/** Runs the fns of `c` past `mark`, newest first, untracked; a throw is dropped (dev: logged). */
+/** Run compensation after `mark` newest first, continuing even if a callback throws. */
 const unwind = (c: Compensation[] | undefined, mark: number, error: unknown): void => {
   if (c !== undefined && c.length > mark) {
     untracked(() => {
@@ -110,13 +88,13 @@ const unwind = (c: Compensation[] | undefined, mark: number, error: unknown): vo
 };
 
 /**
- * A transaction whose handle takes compensation: if `fn` throws, its staged writes are discarded,
- * then every fn `tx.errdefer` registered runs, newest first, with the error.
+ * Stages writes like `transaction`. If `fn` throws, discard the writes, run the remaining
+ * compensation callbacks newest first and rethrow the original error.
  */
 export const transact = <R>(fn: (tx: Transactable) => Sync<R>): R => {
   let k: ReadonlySignal<unknown>[] | undefined = [];
   let v: unknown[] | undefined = [];
-  // Registered fns, oldest first, made by the first errdefer; undefined once closed, as k and v
+  // Allocate on the first registration. Pop newest first and clear on close.
   let c: Compensation[] | undefined;
 
   const tx: Transactable = {
@@ -161,7 +139,7 @@ export const transact = <R>(fn: (tx: Transactable) => Sync<R>): R => {
     if (process.env.NODE_ENV !== "production") checkTransactionResult(r);
     const keys = k;
     const stagedValues = v;
-    // Close before publishing, including while subscribers run; the fns are dropped
+    // Close before any subscriber can use the handle.
     k = v = c = undefined;
     batch(() => {
       // Only tx.set adds keys, paired with values of their own type.
@@ -169,7 +147,7 @@ export const transact = <R>(fn: (tx: Transactable) => Sync<R>): R => {
     });
     return r;
   } catch (error) {
-    // After closing for publishing c is undefined: a throw from publishing runs none
+    // Publication errors reach this catch with compensation already cleared.
     const fns = c;
     k = v = c = undefined;
     if (process.env.NODE_ENV !== "production") compensating.add(tx);

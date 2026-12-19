@@ -44,9 +44,9 @@ const REST = [
   [0, 1, 2, 3],
 ];
 
-// JSC throws RangeError only at calls; see lite-turbofan.quality.ts for V8 back-edge/OSR probes.
+// Here JSC overflowed at calls. See probe.ts for the V8 back-edge and OSR cases.
 describe("stack edge", () => {
-  // Long enough to cut a walk short; JSC throws only at calls, so longer loops (2000) found no more
+  // Enough to interrupt a walk. Increasing the size to 2000 exposed no additional failures.
   const SIZE = 200;
   const FRAMES = 48;
   const pads = Array.from({ length: 128 }, (_item, slots) =>

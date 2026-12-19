@@ -15,10 +15,12 @@ export const handleClick = (event: Event): false | undefined => {
 };
 
 /**
- * NOTE: To save bytes when certain no other code will override it, instead use:
+ * Installs the legacy document listener with `addEventListener`, which ignores return
+ * values. Use the legacy `ONCLICK` symbol for handlers. If you control the document's
+ * `onclick` slot, you can use this shorter alternative and return false to prevent default.
  *
  * ```ts
- * import { handleClick } from "stage1";
+ * import { handleClick } from "stage1/legacy";
  * document.onclick = handleClick;
  * ```
  */

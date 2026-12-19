@@ -1,31 +1,20 @@
-// Keyed list rendering, after ivi's keyed list update (https://github.com/localvoid/ivi). Rows are
-// tracked in an array rather than read back from the DOM, so other nodes in the parent (such as
-// whitespace from markup) cannot be mistaken for rows. Rows matched at either end are kept, a row
-// that crossed to the other end is moved there directly, and the rest are placed right to left
-// around the longest run of rows that kept their order, so no row moves unless it has to. New rows
-// with no others left to place go in in order.
+// Keyed reconciliation after ivi (https://github.com/localvoid/ivi). Track rows in an
+// array so stray DOM nodes cannot be mistaken for rows. Match the ends first, moving a
+// row directly if it crossed to the opposite end. If no old rows remain to match, insert
+// new rows in order. For a mixed range, place rows right to left, leaving a longest
+// increasing subsequence of retained rows in place.
 //
-// The full tier imports no signal module here: `list` returns the rows function, and
-// the app wires it with its tier's `sub()`, `sub(items, rows)`. The list only reconciles: it keeps no
-// state per row beyond the row itself and exposes none, so finding a row (to select it, say) is the
-// app's, which already holds what it needs (README "Selecting a row"). The list never touches
-// owners: what `create` and `update` make belongs to whatever calls the rows function (on the full
-// tier, the subscription, until it is disposed). Rows that own effects opt in through `drop`, which runs for
-// each row the list removes, clears or replaces, while the row is still in the DOM.
-// The list keeps the items array it is given and diffs the next call's against it, so an array it
-// has rendered must not change in place (pass a new one); if it did, a dev build throws at the
-// list's next call (./dev.ts).
-// An item changed in place keeps its row as rendered: `update` runs only for a new object.
-// `create`, `update` and `drop` must not throw (unsupported: the rows no longer match the items,
-// a connected parent can remain detached in production); a dev build restores the parent and
-// wraps the error. Calling the rows function again while it reconciles is unsupported; a dev build throws. When a stage1 or
-// stage1/lite subscription runs the reconcile, a create, update or drop callback that writes the items
-// reconciles again after it (those subscriptions deliver a write made in a callback after that callback
-// returns). A write delivered at once re-enters: under stage1/ultralite's subscription (it has no batch), or
-// on any tier when the rows function was called outside every callback and batch. Dev builds also
-// tell a full core when a create or update runs (`watchRows` in ./dev.ts), so it can warn about
-// what rows make outside a scope.
-// Unspecified: duplicate keys; `drop`'s extra arguments on clear and replace.
+// - Wire the returned function with `sub(items, rows)` from the chosen tier. The list owns
+//   no reactive resources. In full, work created under the subscription survives row
+//   removal unless the caller disposes it. See README "Selecting a row" for lookup.
+// - The list retains the rendered array for the next diff. Pass a new array and replace
+//   changed items. Mutating an item in place leaves its row unchanged.
+// - Callbacks must neither throw nor re-enter reconciliation. Full, semilite and lite
+//   subscriptions defer delivery of writes until the callback returns. Ultralite or a
+//   direct call outside a delivery hold can re-enter immediately.
+// - Development builds guard against reentry and array mutation (./dev.ts) and restore
+//   a detached parent if rebuilding fails. A failed reconcile can leave rows out of sync
+//   with items, and in production the parent can remain detached.
 
 // oxlint-disable id-length no-bitwise no-continue oxclippy/similar-names
 // oxlint-disable node/no-process-env
@@ -62,14 +51,14 @@ const markLIS = /*@__NOINLINE__*/ (positions: Int32Array): void => {
 };
 
 /**
- * Returns the rows function of a list in `parent`: called with items, it renders a row per item
- * and keeps the rows in step with them, matching them by `key`. `create` gets only the item.
- * `update` runs on a kept row whose item is a new object. `drop` runs on each row the list removes
- * (also when it clears or replaces them), before the row leaves the DOM; it must use only its first
- * parameter (on clear and replace it is called as `rows.forEach(drop)`, so it also gets
- * `(index, rows)`). A row that owns an effect keeps its handle (`tr.fx = effect(…)` in create,
- * `(tr) => dispose(tr.fx)` as drop); one that owns several makes them in a scope of its own
- * (`tr.s = scope(() => …)`) and drop disposes that.
+ * Returns a function that renders one row per item in a dedicated `parent`.
+ * Item keys must be unique. `create` receives only the item. `update` runs when a
+ * retained key gets a new item object.
+ * `drop` runs before removal, including on clear and replacement. Use only its first
+ * argument, the row. Any extra arguments are unspecified.
+ *
+ * For row-owned resources, create a scope in `create`, store its handle on the row and
+ * dispose it in `drop`.
  */
 export const list = <T, K extends keyof T, N extends ChildNode>(
   parent: Element,
@@ -90,7 +79,7 @@ export const list = <T, K extends keyof T, N extends ChildNode>(
   // Every row goes, each dropped first, and the new rows are built off-document (measured
   // faster: no per-insert work)
   const rebuild = /*@__NOINLINE__*/ (next: readonly T[]): N[] => {
-    // drop gets (row, index, rows) here (documented in list's JSDoc)
+    // forEach also passes the index and array. Only the row is part of the API.
     // oxlint-disable-next-line unicorn/no-array-for-each unicorn/no-array-callback-reference
     if (drop) rows.forEach(drop);
     parent.textContent = "";

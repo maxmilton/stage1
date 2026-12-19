@@ -575,6 +575,7 @@ describe("re-entrancy: a subscriber of", () => {
     expect(seen).toStrictEqual(["pending:undefined", "pending:v1", "ready:v2"]);
   });
 
+  // These cases characterize current sibling order. Applications cannot rely on it.
   describe("a subscription that must be told of every landing, beside a subscriber that writes the key", () => {
     const told = async (first: "sub" | "reader"): Promise<string[]> => {
       const id = signal(1);

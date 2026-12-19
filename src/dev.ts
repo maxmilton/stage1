@@ -4,11 +4,6 @@
 // still change the names in Bun's minified output (and in swc's, which keeps some of them): Bun
 // picks its names from the characters of all the code it bundles, dead code too.
 //
-// Sections: `report`, which every check reports through, and `valueName`; checkers each tier calls
-// with what is private to it (`checkReturn`, `checkCycle`, `checkNaN`), and the events' (`checkClick`);
-// the row seam, the full core's warning about what a list's create or update makes (`watchRows`,
-// `checkRow`, `unwatched`); the list guard (`checkItems`, `recheckItems`).
-//
 // `v` is the full core's field name, generics are named as in ./reconcile.ts, and the row seam keeps
 // its warnings as bits:
 // oxlint-disable id-length no-bitwise
@@ -55,9 +50,9 @@ export const checkReturn = (runner: { v: unknown }): void => {
 };
 
 /**
- * stage1 and stage1/lite: the bound on an endless write loop. Throws `message` once `count`, the
- * calls the running drain made (a full flush, a lite pass; each tier counts its own), passes a
- * million: far above any loop that settles. stage1/ultralite has no drain (its loops recurse).
+ * Development safeguard against runaway delivery. Full counts runner attempts, semilite
+ * counts pending candidates before validation and lite counts callback attempts.
+ * A large finite drain can also hit this limit. Ultralite delivers recursively.
  */
 export const checkCycle = (count: number, message: string): void => {
   if (count > 1_000_000) report("critical", message);
@@ -182,9 +177,8 @@ const watch = <R>(state: RowWatch, update: boolean, fn: () => R): R => {
 };
 
 /**
- * List (`list`): wraps its `create` and `update` for `checkRow`. A list with a `drop` disposes what
- * its rows own: the create warning is taken as given, so only the update warning (what update makes
- * belongs to the wiring, never to the row) remains.
+ * Wraps `create` and `update` for `checkRow`. Supplying `drop` signals that the caller
+ * handles row cleanup, so only the update warning remains.
  */
 export const watchRows = <T, N>(
   create: (item: T) => N,
@@ -246,22 +240,14 @@ export const checkRow = (owner: unknown, unscoped: boolean): void => {
 };
 
 // ── List guard ───────────────────────────────────────────────────────────────
-// Called from the rows function's dev block in ./reconcile.ts. A list keeps the items array it is
-// given and diffs the next call's against it, so an array it has rendered must not change in place.
-// Per list, the guard keeps a copy of the array the list holds and throws before a reconcile if that
-// array no longer matches it (its length or the item at an index). It then copies the array to
-// render and hands back the old copy, which the caller keeps until the reconcile ends. When the
-// reconcile throws, the list still holds the old array, so its copy is put back, and both arrays are
-// checked: one changed during the reconcile (by a create, update, or drop) gets the guard's error
-// rather than the list's.
-// - Sticky: every call throws while the array the list holds differs from its copy (a clear
-//   included), and the rows stay as last rendered.
-// - Not checked: items changed in place (an item keeps its identity, so its row is kept as
-//   rendered: `update` runs only for a new object); a change to the old array during a reconcile
-//   that returns (one to the new array is reported at the list's next call).
-// - Compares are by identity, so a Proxy whose index reads return a new object each time fails the
-//   check with its array unchanged. A non-iterable items value (an array-like included) throws the
-//   copy's TypeError, not the list's error.
+// `guardList` wraps both keyed lists. Before each reconcile, check the retained array
+// against its shallow copy, then snapshot the incoming array. A mismatch keeps failing
+// even on clear until the retained array matches again.
+// - On failure restore the previous snapshot and check both arrays. A mutation error
+//   takes precedence and keeps the original failure as its cause.
+// - On success only the incoming array matters. Mutations to it surface on the next call.
+//   Comparing entries by identity misses edits within an item and rejects proxies whose
+//   indexed reads return fresh objects. Copying a non-iterable fails before reconciliation.
 
 /** Per list (its rows function): a copy of the array it holds (during its reconcile, of `next`). */
 const copies = /* @__PURE__ */ new WeakMap<object, readonly unknown[]>();

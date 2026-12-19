@@ -134,7 +134,7 @@ test.describe("the IIFE standalone build", () => {
 
     const result = await page.evaluate(() => Object.keys(window.stage1));
 
-    // Sorted: a plain object's key order is rollup's insertion order, which matches only by chance.
+    // The global is a plain object. Its key order can differ from a module namespace.
     expect(result.toSorted(byCodeUnit)).toEqual(STANDALONE_EXPORTS);
   });
 
