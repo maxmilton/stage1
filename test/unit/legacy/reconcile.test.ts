@@ -312,16 +312,17 @@ describe("keyed", () => {
   });
 
   test("adds trailing nodes before the after boundary", () => {
-    expect.assertions(5);
+    expect.assertions(6);
     const [parent, before, after] = createBoundedParent();
     const first = ITEMS.slice(0, 2);
     reconcileKeyed("id", parent, [], first, createRow, updateRow, before, after);
-    const nodes = [...parent.children].slice(1, -1);
+    const [, firstRow, secondRow] = parent.children;
     reconcileKeyed("id", parent, first, ITEMS, createRow, updateRow, before, after);
     expect(parent.firstChild).toBe(before);
     expect(parent.lastChild).toBe(after);
     expect(itemOrder(parent).slice(1, -1) as readonly string[]).toEqual(IDS);
-    expect([...parent.children].slice(1, 3)).toEqual(nodes);
+    expect(parent.children[1]).toBe(firstRow);
+    expect(parent.children[2]).toBe(secondRow);
     expect(parent.textContent).toBe("ABCD");
   });
 
@@ -837,15 +838,16 @@ describe("reuse-nodes", () => {
   });
 
   test("updates nodes between boundary nodes in place", () => {
-    expect.assertions(2);
+    expect.assertions(3);
     const [parent, before, after] = createBoundedParent();
     reconcileReuseNodes(parent, [], REPLACEMENT_ITEMS, createRow, updateRow, before, after);
-    const nodes = [...parent.children].slice(1, -1);
+    const [, firstRow, secondRow] = parent.children;
     const next = ITEMS.slice(0, 2);
     reconcileReuseNodes(parent, REPLACEMENT_ITEMS, next, createRow, updateRow, before, after);
     // Boundary nodes carry no data-id, so they read as "".
     expect(itemOrder(parent)).toEqual(["", "a", "b", ""]);
-    expect([...parent.children].slice(1, -1)).toEqual(nodes);
+    expect(parent.children[1]).toBe(firstRow);
+    expect(parent.children[2]).toBe(secondRow);
   });
 
   test("clears only nodes between boundary nodes", () => {

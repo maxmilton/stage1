@@ -150,7 +150,8 @@ describe("expectTypeOf", () => {
     expect(properties.filter((key) => !isAssertion(assertion[key]))).toEqual([]);
   });
 
-  test("extraction methods return undefined, so they can't chain", () => {
+  // toBeConstructibleWith is left out: it is typed to return true, so no chain follows it.
+  test("extraction methods return assertion objects, so chains after them run", () => {
     expect.assertions(1);
     const assertion = expectTypeOf({ a: 1 }) as unknown as Record<string, () => unknown>;
     const methods = [
@@ -161,9 +162,8 @@ describe("expectTypeOf", () => {
       "exclude",
       "toHaveProperty",
       "toBeCallableWith",
-      "toBeConstructibleWith",
     ];
-    expect(methods.filter((key) => assertion[key]() !== undefined)).toEqual([]);
+    expect(methods.filter((key) => !isAssertion(assertion[key]()))).toEqual([]);
   });
 
   test(".map() returns an assertion object", () => {

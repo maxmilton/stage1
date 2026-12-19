@@ -45,9 +45,9 @@ describe("dist files", () => {
   describe.each(distFiles)("%s", (filename, type, minBytes, maxBytes) => {
     const file = Bun.file(`dist/${filename}`);
 
-    test("exists with content", () => {
+    test("exists with content", async () => {
       expect.assertions(2);
-      expect(file.exists()).resolves.toBeTrue();
+      await expect(file.exists()).resolves.toBeTrue();
       expect(file.size).toBeGreaterThan(0);
     });
 
@@ -252,9 +252,9 @@ describe("bun build --production", () => {
 describe("package.json", () => {
   const file = Bun.file("package.json");
 
-  test("exists with correct MIME type", () => {
+  test("exists with correct MIME type", async () => {
     expect.assertions(2);
-    expect(file.exists()).resolves.toBeTrue();
+    await expect(file.exists()).resolves.toBeTrue();
     expect(file.type).toBe("application/json;charset=utf-8");
   });
 
