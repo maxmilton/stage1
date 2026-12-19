@@ -8,13 +8,13 @@ Shared vocabulary for Stage1. See [signal semantics](signal-semantics.md) for th
 A reactive value that can be replaced.
 
 **Readonly signal**:
-A read-only view of a **Signal**, permitting reads and subscriptions, but not replacement or forced invalidation.
+A view of a **Signal** that permits only reads and **Subscriptions**.
 
 **Any signal**:
 A view of a **Signal** with separate bounds on the values it can hold and the replacement values it accepts.
 
 **Computed**:
-A lazily evaluated, cached reactive **Outcome** derived from **Dependencies** (full and semilite).
+A **Source** that evaluates a getter on demand and caches its **Outcome**.
 
 **Source**:
 A **Signal** or **Computed** that supplies an observable **Outcome**.
@@ -32,13 +32,16 @@ A **Target** in relation to a **Source** it observes.
 Code that reads a **Source**, whether tracked or untracked.
 
 **Outcome**:
-A stored or returned value, or the thrown payload of a failed evaluation. For a **Load** returning a thenable, this is its fulfilled value or rejection reason.
+A value or failure produced by a **Source** or **Load**, distinguished by its kind and payload.
 
 **Observation**:
-An **Outcome** retained by a **Target** from a tracked read or from observing a **Subscription**'s source.
+What a **Target** retains about a **Source** it observed, including the **Outcome** and any outstanding **Force**.
 
 **Satisfied observation**:
-An **Observation** whose **Source** still supplies a matching **Outcome** and which has no outstanding force.
+An **Observation** whose **Source** currently supplies a matching **Outcome** and which has no outstanding **Force**.
+
+**Force**:
+An explicit **Invalidation** that leaves existing direct **Observations** unsatisfied even if the value is restored.
 
 ## Execution and lifetime
 
@@ -47,41 +50,56 @@ An **Effect** or **Subscription**, including their scheduled forms.
 _Avoid_: Effect when referring to both effects and subscriptions.
 
 **Effect**:
-A **Runner** that tracks its reads and calls its **Cleanup** before each live rerun. In full it also replaces its owned resources.
+A **Runner** that tracks synchronous reads and replaces any resources it owns on each rerun.
 
 **Subscription**:
-A **Runner** created by `sub()` or `scheduledSub()` that follows one explicitly chosen **Source**. Its callback receives the source's value and does not track reads.
+A **Runner** that observes one explicitly chosen **Source** and passes its value to an untracked callback.
 _Avoid_: Sub as a noun.
 
 **Invalidation**:
-A change or force that makes affected **Targets** candidates for **Validation**.
+A change or **Force** that makes a **Target** a **Candidate** for **Validation**.
 
 **Candidate**:
-A **Target** reached by **Invalidation**. Its retained **Observations** determine whether it needs to run.
+A **Target** reached by **Invalidation**.
 
 **Live execution**:
-An execution that collects fresh **Observations**. A scheduler request leaves the previous live execution's **Observations** intact.
+A run that replaces previous **Observations** with those made during the run.
 
 **Validation**:
 Determining whether a **Target**'s retained **Observations** are still satisfied.
 
 **Delivery**:
-Execution of a **Runner** in response to **Invalidation**, distinct from its initial call.
+**Live execution** of a **Runner** in response to **Invalidation**.
+
+**Hold**:
+A period in which writes update **Signals** immediately while **Delivery** waits.
+
+**At rest**:
+Outside any **Hold**.
+
+**Delivery boundary**:
+The point at which pending synchronous work must drain.
+
+**Scheduling check**:
+**Validation** that determines whether a scheduled **Runner** needs a host callback.
+
+**Scheduled commit**:
+The host callback's **Validation** of a scheduled **Runner** and any resulting **Delivery**.
 
 **Owner**:
-An **Effect**, **Subscription**, or **Scope** responsible for the lifetimes of **Computeds**, **Runners**, **Scopes**, and deferred **Cleanups** created under it (full only).
+An **Effect**, **Subscription**, or **Scope** responsible for the **Computeds**, **Runners**, **Scopes**, and deferred **Cleanups** created under it.
 
 **Scope**:
 An **Owner** whose body runs once and that retains its resources until disposal.
 
 **Handle**:
-A public reference identifying a reactive resource or active operation for use with Stage1 APIs.
+A public reference to a reactive resource or active operation.
 
 **Context key**:
-The identity under which an **Owner** can provide a value to itself and its descendants (full only).
+The identity under which an **Owner** can provide a value to itself and its descendants.
 
 **Cleanup**:
-A callback invoked when a resource lifetime ends, including before an **Effect** reruns.
+A callback invoked when a resource's lifetime ends.
 
 **Teardown**:
 Disposal of an **Owner**'s resources and execution of its **Cleanups**.
@@ -92,13 +110,13 @@ Disposal of an **Owner**'s resources and execution of its **Cleanups**.
 An operation that produces an **Outcome** synchronously or asynchronously.
 
 **Landing**:
-Acceptance of a **Load**'s **Outcome** by a task or its outcome handlers.
+Acceptance of a **Load**'s **Outcome** by a task or its handlers.
 
 **Lease**:
-A reference-counted lifetime for a shared resource, acquired and released by its consumers.
+A mechanism for sharing a resource until its last consumer releases it.
 
 **Generation**:
-One lifetime of a resource managed by a **Lease**.
+One lifetime of a shared resource, from the first acquisition of its **Lease** to the last release.
 
 ## DOM lists and templates
 
@@ -106,16 +124,16 @@ One lifetime of a resource managed by a **Lease**.
 A data value rendered as a **Row**.
 
 **Item key**:
-A value used to match an **Item** to its row across reconciliations.
+A value that identifies an **Item** across successive updates to a **List**.
 
 **Row**:
-The DOM node representing an **Item** in a list, not necessarily a table row.
+The DOM node representing an **Item** in a **List**.
 
 **List**:
-Ordered **Rows** under a dedicated DOM parent, kept in step with their items.
+An ordered collection of **Rows** under a dedicated DOM parent, kept in step with their **Items**.
 
 **Reconciliation**:
-Updating a **List**'s rows to match its incoming items, preserving rows for surviving item keys.
+Updating a **List** to match incoming **Items** while preserving **Rows** for surviving **Item keys**.
 
 **Ref marker**:
 Template notation `@key` marking a DOM node for collection.
@@ -127,29 +145,29 @@ A DOM node designated by a **Ref marker**.
 The key specified by a **Ref marker**, identifying a **Ref**.
 
 **Ref index**:
-The zero-based position of a **Ref** in the flat array collected by the modern precompiled runtime.
+The zero-based position of a **Ref** in collection order.
 
 **Ref path**:
 The sequence of child indices from the template root to one **Ref**.
 
 **Ref walk**:
-The ordered DOM traversal steps that collect refs in template order.
+The DOM traversal that collects **Refs** in template order.
 
 ## Transactions
 
 **Transaction**:
-A synchronous operation whose staged signal writes are published together on successful completion.
+A synchronous operation that stages **Signal** writes for publication together on success.
 
 **Savepoint**:
-A nested staging boundary created by `tx.transaction(fn)` on the same **Transaction** handle. On a throw, it restores the write set from before the call.
+A nested boundary within a **Transaction** to which staged writes can be restored.
 
 **Transactable**:
-A **Transaction**, started by `transact()`, whose handle also accepts **Compensation** (full only).
+A **Handle** that supports both staging writes and registering **Compensation** within a **Transaction**.
 _Avoid_: Resource transaction
 
 **Compensation**:
-A callback, registered with `tx.errdefer()`, that undoes work done outside a **Transactable**'s staged writes if the **Transactable**, or a **Savepoint** enclosing the registration, fails.
-_Avoid_: Rollback, Cleanup, errdefer as a noun
+An action registered to undo external work if its **Transaction** or an enclosing **Savepoint** fails.
+_Avoid_: Rollback, cleanup, errdefer as a noun
 
 ## Benchmarks
 
@@ -160,7 +178,7 @@ A comparison definition containing named **Cases**, **Groups**, and **Variants**
 A named workload with a defined operation.
 
 **Group**:
-An ordered set of **Cases** executed together in one fresh process or page per **Column** per **Pass**.
+An ordered set of **Cases** run together for each **Column**.
 
 **Variant**:
 An implementation measured by a **Suite**.
@@ -179,7 +197,7 @@ One traversal of the selected **Engines** and **Groups**, across all **Columns**
 One **Group** on one **Engine** within a **Round**, across all **Columns**.
 
 **Pass**:
-One attempt to execute a **Cell**, either its original attempt or a redo.
+One attempt to execute a **Cell**.
 
 **Result cell**:
-The operation count and samples across rounds for one **Engine**, **Case**, and **Column**.
+The operation count and samples across **Rounds** for one **Engine**, **Case**, and **Column**.

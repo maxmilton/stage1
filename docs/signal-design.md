@@ -2,6 +2,8 @@
 
 [Signal semantics](signal-semantics.md) defines the contract. This guide explains why it
 takes that form, which implementation choices can change and how to check a replacement.
+Each code example stands alone with the named operations imported from `stage1` or
+`stage1/semilite`.
 
 ## Separate dependencies, ownership, and delivery
 
@@ -24,16 +26,36 @@ by unrelated scopes. A nested effect owns its observations even when its parent 
 lifetime. An equal write creates no candidate. A write that changes storage can create
 many candidates and cause no callbacks.
 
-For an eligible live candidate, one mismatch proves that work is required. To skip it as
-current, account for every observation. This asymmetry permits short-circuit validation,
-sharing and pruning. It also explains why replacing observation history with a revision
-counter loses information.
+One mismatch establishes that a candidate needs work. Skipping it as current requires
+accounting for every observation. This asymmetry permits short-circuit validation. A
+revision can prove that a source has stayed unchanged, but a revision change alone cannot
+distinguish a restored value from a new one.
 
 ### Restoring one source
 
-Suppose an effect reads `s = 0` and `t = 0`, then writes both to `1`. The effect does not
-immediately rerun. A later `set(s, 0)` reaches the effect. Its observation of `s` matches,
-but its observation of `t` still requires a run. A second `set(s, 0)` changes nothing.
+A write can restore the value a runner observed. The runner's other observations still
+matter.
+
+```ts
+const s = signal(0);
+const t = signal(0);
+const seen: number[][] = [];
+const handle = effect(() => {
+  seen.push([get(s), get(t)]);
+  if (seen.length === 1) {
+    set(s, 1);
+    set(t, 1);
+  }
+});
+
+set(s, 0); // seen is [[0, 0], [0, 1]]
+set(s, 0); // equal write, no further call
+dispose(handle);
+```
+
+The effect writes both signals only on its first run. Restoring `s` makes the effect a
+candidate. Its observation of `s` matches, but it observed `t` at `0` and `t` now holds
+`1`. The second run only reads, so the next `set(s, 0)` changes nothing.
 
 The same source can satisfy one subscriber and leave another stale. A subscription created
 halfway through a batch observes the intermediate value. A final restoration can therefore
@@ -79,20 +101,31 @@ self-writes means no such check is guaranteed.
 When only the normalized value matters, track that value explicitly.
 
 ```ts
-effect(() => {
+const quantity = signal(-5);
+const displayed: number[] = [];
+const handle = effect(() => {
   set(quantity, Math.max(0, quantity.v));
-  updateInput(get(quantity));
+  displayed.push(get(quantity));
 });
+
+batch(() => {
+  set(quantity, 1);
+  set(quantity, 0);
+});
+// displayed is [0]
+dispose(handle);
 ```
 
-Here `quantity.v` samples the intermediate input. Replacing it with `get(quantity)` also
-retains the negative value. The next relevant check would then find an unsatisfied history
-even after restoring another input.
+The untracked read of `quantity.v` samples the raw input. The effect observes only `0`,
+so restoring `0` in the batch leaves it current. Replace `quantity.v` with `get(quantity)`
+and the effect observes both `-5` and `0` on its first run. The same batch now leaves
+`displayed` at `[0, 0]`. The first read still matters even though only the second value
+reached the display.
 
 Two unequal ordinary observations cannot both match the same value. A single marker can
-represent that fact for eligibility. Detecting the conflict still costs work. It requires
-evidence of a second read, since a write followed by restoration between reads creates no
-conflict. Any representation must also preserve source membership, force, dynamic removal,
+represent that fact for eligibility. Detecting the conflict still requires a second read.
+A write restored between two reads of the same ordinary value adds no conflicting
+observation. Any representation must also preserve source membership, force, dynamic removal,
 partial execution, pending checks and the distinction between return and throw. Development
 diagnostics in [task](../src/composables/task.ts) inspect the latest read in the active
 prefix, so losing that information can produce false self-write warnings.
@@ -145,47 +178,56 @@ changes to it should cause evaluation.
 
 ## Execution and lifetime
 
-An effect rebuilds a resource scope. An unnecessary invocation can tear down a DOM subtree,
-cancel requests and recreate listeners even when the rendered text would stay the same.
-A subscription retains resources and follows one source. Its callback can converge by
-writing that source. These costs and lifetimes make firing every candidate a poor shortcut.
+In full, rerunning an effect replaces its owned resources. An unnecessary invocation
+can tear down a DOM subtree, cancel requests and recreate listeners even when the rendered
+text would stay the same. A subscription keeps its resources across calls.
+
+In semilite, nested runners have independent lifetimes. Rerunning an effect calls its
+previous cleanup, if any. Nested runners keep running unless explicitly disposed. In both
+tiers a subscription follows one source and can converge by writing that source.
 
 Full checks marked ancestors before a descendant can begin write-driven execution.
 Replacement can dispose an entire queued subtree. A subscription that runs first retains
 that subtree. A scheduled parent's pending request also leaves its children active.
-[OWN-01](signal-semantics.md#own-01) constrains this relationship without ordering siblings.
+[OWN-01](signal-semantics.md#own-01) constrains delivery without ordering siblings.
 
-During teardown, distinguish the owner being destroyed from the ambient owner. For example,
+During full teardown, distinguish the owner being destroyed from the ambient owner. For example,
 if scope B disposes scope A, a cleanup of A can see B's context and create resources under
 B. Capture needed values at registration, or enter an explicit live owner with `within`.
 Simply clearing the ambient owner would silently turn nested creation into root creation.
 
 A callback already running can outlive its handle. Reconciliation needs to finish even if
 a row disposes its subscription. Full drains the subscription's late resources at completion.
-The same guarantee does not extend to arbitrary `within` bodies. A proposed execution lease
-would need to identify the completion boundary for nested calls, drain late work on a throw
-and keep dead runners disconnected throughout. See LIMIT-02.
+The same guarantee does not extend to arbitrary `within` bodies (LIMIT-02). A proposed
+execution lease would have to define when nested calls finish, drain late work even on
+a throw and keep dead runners disconnected throughout.
 
 ### Repeated writes and renewed demand
 
 When delivery is held, full and semilite reuse a signal's tracking stamp to record that its
-current paths have already been marked. For W writes and F direct subscribers, an uninterrupted
-interval can take O(W + F) work at that source. Storage changes on every differing write.
-The first walk still pays for reachable downstream edges and final validation is separate.
+current paths have already been marked. For W writes and F direct subscriber links, an
+uninterrupted interval can take O(W + F) work at that source. Storage changes on every
+differing write. The first walk still pays for reachable downstream edges and final
+validation is separate.
 
 The interval ends when a path can need another notification.
 
 - A tracked read can add a subscriber or establish an intermediate observation.
-- A matching comparison may have left a computed clean. A later write must invalidate it again.
+- Validation can clear a computed's mark when its input matches. Reusing the signal's
+  propagation stamp after that would let a later held write bypass the now-clean computed.
 - Self-write repair can clear an effect's mark while leaving one of its observations stale.
 - Semilite subscriptions read through a fixed link. They reopen propagation explicitly.
 
+For example, start with a cached `double` of `0`. In one batch set its input to `1`, restore
+`0`, then read `double`. Validation can reuse the cached `0`. Setting the input to `2` in the
+same batch must invalidate `double` again so its next read returns `4`.
+
 ### What a pending request covers
 
-An accepted request gives **one runner** a future check. When a signal changes again, its
-computeds must still become invalid. A synchronous read, a new subscriber or an ordinary
-effect may demand their current values before the host calls back. The scheduled runner
-can wait. Its commit must check the original live observations, including any later force.
+An accepted request gives **one runner** a future check. It covers that runner's later
+invalidations until commit. It cannot cover the computeds the runner reads. A synchronous
+read, a new subscriber or an ordinary effect may need their current outcomes before the
+host calls back. The commit must check the last live observations, including any later force.
 
 For example, let a scheduled effect read a parity computed and a second signal. Change
 the input from 0 to 1 and then 2. The first change requests delivery. At commit the parity
@@ -198,12 +240,12 @@ intermediate write while a request is pending need not evaluate the getter. A sy
 read before commit can establish a new sample, in which case the clean cache must retain
 it. Sampling time is a poor substitute for a tracked input.
 
-Full excludes a requested runner from both the direct delivery shortcut and the queue.
-The request is separate from the mark used to give ancestors priority. A pending parent
-still owns live children. Semilite has no ancestors to check, so it can hold a runner's
-mark while the host owes it a turn. Its direct path also checks the runner's mode. In
-both implementations the commit releases the request before validation, then restores
-the scheduling mode even if the live pass throws.
+Full skips a requested runner during marking and direct delivery. Its request flag is
+separate from the mark that gives ancestors priority, so a pending parent leaves its
+children live. Semilite has no ancestors to check. It can keep the runner marked without
+queuing it again. If direct delivery reaches the runner, its mode prevents another request.
+Both tiers release the request before validation. After a live pass they restore the
+scheduling mode even if the pass threw.
 
 Lite queues each pending source once and keeps the scheduled subscription's last live
 observation separately. Ultralite has no scheduled delivery.
@@ -273,20 +315,26 @@ including behavior outside Stage1's supported domain.
 
 ## Known limitations and proposed changes
 
-These IDs preserve the history of the [initial review](https://github.com/maxmilton/stage1/commit/bc9aa2547da3442d7a9274d9dc0849aef9c04736).
+The [initial review](https://github.com/maxmilton/stage1/commit/1c0864aa41ec4acc9616345739a62c8f2c6b92f8)
+documented the [baseline](https://github.com/maxmilton/stage1/commit/bc9aa2547da3442d7a9274d9dc0849aef9c04736).
+The IDs below track those findings and later additions.
 
-| ID       | Open issue                                                                                                                                                                   |
+| ID       | Current limitation                                                                                                                                                           |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LIMIT-02 | If an owner dies during `within`, later creation under it can survive in production until a second disposal. Development diagnoses unsupported creation.                     |
+| LIMIT-02 | Creating resources after the target of `within` dies is unsupported. Late resources can survive until a second disposal. Development catches only some cases.                |
 | LIMIT-04 | Full and semilite reuse run IDs after 2³⁰ tracking frames. A cold source or a nested execution can leave a matching stamp that hides a needed dependency or subsequent read. |
 | LIMIT-05 | A disposed computed can retain an outcome needed by old links. A retained host callback can still hold a dead runner or subscription handle.                                 |
 
-A reduced identifier mask makes collisions testable. Include a new reader, a later
-dependency in an active outer frame and a second read after a nested mutation. Starting a
-counter near its boundary exercises the transition. Neither test is a billion-run soak.
-A wider finite counter still needs a rollover argument.
+**LIMIT-02.** The development check for surviving children runs after `fn` returns normally.
+If `fn` disposes the target, registers a late `defer` and throws, the check never runs.
+The caller can receive the original error while the registration remains on the dead owner.
 
-Full and semilite clear a disposed computed's getter. If it has no subscribers at disposal,
+**LIMIT-04.** A reduced identifier mask makes collisions testable. Include a new reader, a
+later dependency in an active outer frame and a second read after a nested mutation.
+Starting a counter near its boundary exercises the transition. Neither test is a billion-run
+soak. A wider finite counter still needs a rollover argument.
+
+**LIMIT-05.** Full and semilite clear a disposed computed's getter. If it has no subscribers,
 they also clear its cached return or failure. A remaining reader may still compare that
 outcome while checking a restored write to another source. Clearing it would manufacture a
 mismatch. If that reader later unlinks, a retained dead handle can still hold the outcome.
@@ -297,13 +345,13 @@ retired targets and repairs its active continuation. A retained scheduled callba
 separate root from a retained runner handle. All three scheduled tiers create the callback in
 `commitFor`, outside the scope holding the scheduler and user body. The callback reaches
 them through the handle until disposal clears its body. Lite keeps the commit method on
-the subscription wrapper so that the same step releases its last live value too. Check emitted
+the subscription wrapper so that the same step releases its last live value. Check emitted
 consumers too. Inlining can change the scope a JavaScript engine retains.
 
 Recovery after native stack exhaustion is best effort. Exhaustion can interrupt a mark,
 leave a hold open, strand a forced value or cache a failure before tracking completes.
 Application-thrown `RangeError` follows [ERR-01](signal-semantics.md#err-01).
-Run the optional Chromium probes with `bun -b playwright test -c test/v8/quality.config.js`.
+Run the optional Chromium stack probes for lite with `bun -b playwright test -c test/v8/quality.config.js`.
 
 ### Recorded decisions
 
@@ -331,7 +379,7 @@ needs a proof that downstream operations cannot distinguish equal inputs.
 | Transformation             | Required proof and preserved observation                                                           | Distinguishing test                          |
 | -------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | Static dependencies        | Every reachable branch and throwing prefix observes the same inputs                                | Throw before the final read                  |
-| Single subscriber          | At most one independent lifetime, including during replacement                                     | Create a second reader in a batch            |
+| Single subscriber          | At most one target at a time, including during replacement. Preserve all its observations.         | One effect reads both sides of a write       |
 | Remove handles or scopes   | No identity, owner inspection, cleanup, context or tracking boundary escapes                       | A scope shields a parent from its reads      |
 | Remove self-write handling | No writes through calls, children or cleanup can reach the active runner                           | A child's initial call writes a parent input |
 | Omit exception handling    | No reachable operation can throw, including implicit conversions                                   | A getter throws `undefined`                  |
@@ -339,9 +387,14 @@ needs a proof that downstream operations cannot distinguish equal inputs.
 | Fuse or propagate directly | Preserve output equality, demand, identity and failure timing                                      | Signed-zero reciprocal or equal parity       |
 | Share, fold or hoist       | Inputs are stable at the new site. Samples, exceptions and allocation identities are equivalent    | Two fresh objects or an untracked sample     |
 | Remove dead computations   | No reachable demand, including validation of old dependencies, can expose the result or evaluation | Hide/change/show above                       |
-| Remove dynamic context     | The same provider wins for the entire lifetime, including teardown                                 | An explicit `undefined` shadows an ancestor  |
-| Remove scheduling          | Neither submission nor delayed lifetime or cancellation is observable                              | Restore before a requested commit            |
+| Remove dynamic context     | Preserve the provider and its value at each lookup, including during teardown                      | The same owner replaces its registration     |
+| Remove scheduling          | Preserve observable submissions, coalescing, timing, cancellation and resource lifetimes           | Restore before a requested commit            |
 | Fix delivery order         | The order satisfies every eligible ancestor and reentrant write                                    | Parent replaces an invalidated child         |
+
+One subscriber can have several observations of the same source. Reducing the subscriber
+list to one target still leaves the mixed-read case above. Likewise, knowing which owner
+provides a context key can eliminate an ancestor walk, but the owner can replace the value
+between lookups. Caching that value requires a separate proof.
 
 When any proof is missing, retain the corresponding general operation. A compiler claims
 equivalence only for its admitted subset and fallback paths.
