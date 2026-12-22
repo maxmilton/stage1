@@ -1,3 +1,5 @@
+// Give a load a `reload` method that invalidates every target that observed its counter.
+//
 //   const load = reloadable(() => fetchUser(get(id)));
 //   const user = task(load);
 //   button.onclick = load.reload;
