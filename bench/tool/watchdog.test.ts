@@ -31,7 +31,11 @@ const hog = async (mb: number, marker = "hog"): Promise<Proc> => {
 };
 
 /** One watchdog pass for session `root`, with `env` over limits that kill nothing: the exit code. */
-const pass = (root: number | undefined, log: string, env: Record<string, string> = {}): number =>
+const pass = (
+  root: number | undefined,
+  log: string,
+  env: Record<string, string> = {},
+): number | null =>
   Bun.spawnSync(["bash", WATCHDOG, ...(root === undefined ? [] : [String(root)])], {
     cwd: DIR,
     env: {

@@ -621,7 +621,7 @@ describe("cpu_model", () => {
 });
 
 /** run.sh --dry-run with `args`: its exit code, stdout and stderr's first line. */
-const dryRun = (...args: string[]): { code: number; out: string; error: string } => {
+const dryRun = (...args: string[]): { code: number | null; out: string; error: string } => {
   const done = Bun.spawnSync(["bash", RUN, "--dry-run", ...args], {
     env: { PATH: Bun.env["PATH"] ?? "/usr/bin:/bin", HOME: tmpdir() },
   });
@@ -855,7 +855,7 @@ const textOf = (path: string): string => (existsSync(path) ? readFileSync(path, 
 
 /** What run.sh did in a checkout with the tool faked (`fakeRun`). */
 interface Faked {
-  code: number;
+  code: number | null;
   /** stderr's first line. */
   error: string;
   /** The tool's command lines, each from its command on (bench/tool/bench.ts left out). */

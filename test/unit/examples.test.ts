@@ -164,9 +164,9 @@ describe("examples/once.ts: Profile", () => {
     expect(m.parent.textContent).toBe(shown);
   });
 
-  test("an error thrown while showing the user is reported as an unhandled rejection", () => {
+  test("an error thrown while showing the user is reported as an unhandled rejection", async () => {
     expect.assertions(1);
-    expect(reports.once).resolves.toBe("Error: reader");
+    await expect(reports.once).resolves.toBe("Error: reader");
   });
 });
 
@@ -365,9 +365,9 @@ describe("examples/search.ts: Search", () => {
     expect(p.status()).toBe("");
   });
 
-  test("an error a row throws while hits land is reported as an unhandled rejection", () => {
+  test("an error a row throws while hits land is reported as an unhandled rejection", async () => {
     expect.assertions(1);
-    expect(reports.search).resolves.toBe("Error: reader");
+    await expect(reports.search).resolves.toBe("Error: reader");
   });
 });
 

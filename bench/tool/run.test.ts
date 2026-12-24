@@ -1806,7 +1806,7 @@ describe("shortStopText", () => {
  * `bench.ts run store signals` with `extra`: its exit code and first error line. An unknown engine
  * fails right after the run's settings, so a regression never starts a run.
  */
-const runRefusal = (...extra: string[]): [number, string] => {
+const runRefusal = (...extra: string[]): [number | null, string] => {
   const done = Bun.spawnSync(["bun", `${TOOL}/bench.ts`, "run", "store", "signals", ...extra]);
   return [done.exitCode, done.stderr.toString().split("\n", 1)[0]];
 };

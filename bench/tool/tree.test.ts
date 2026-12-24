@@ -207,7 +207,7 @@ describe("treeCounters", () => {
 const bunE = (
   script: string,
   env: Record<string, string> = {},
-): { code: number; out: string; err: string } => {
+): { code: number | null; out: string; err: string } => {
   const done = Bun.spawnSync([process.execPath, "-e", script], {
     env: { PATH: Bun.env["PATH"] ?? "/usr/bin:/bin", ...env },
     stderr: "pipe",
@@ -472,7 +472,7 @@ describe("underLock", () => {
 });
 
 /** bench.ts with `args` and BENCH_ACCOUNTING=`accounting`: its exit code and first stderr line. */
-const cli = (args: string[], accounting: string): { code: number; first: string } => {
+const cli = (args: string[], accounting: string): { code: number | null; first: string } => {
   const done = Bun.spawnSync([process.execPath, `${TOOL}/bench.ts`, ...args], {
     env: {
       PATH: Bun.env["PATH"] ?? "/usr/bin:/bin",

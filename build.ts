@@ -100,7 +100,7 @@ const declarations = await rolldown({
     "legacy/reconcile/reuse-nodes": "src/legacy/reconcile/reuse-nodes.ts",
     "legacy/reconcile/reuse-lite": "src/legacy/reconcile/reuse-lite.ts",
   },
-  plugins: [dts({ dtsOnly: true, sourcemap: true })],
+  plugins: [dts({ dtsOnly: true, sourcemap: true, tsconfig: "tsconfig.dts.json" })],
 });
 await declarations.write({ dir: "dist", format: "es", chunkFileNames: "[name].js" });
 await declarations.close();

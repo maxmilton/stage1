@@ -102,7 +102,7 @@ export const unknownIn = (text: string): string[] =>
   );
 
 /** A launch in the hosts' environment and cwd: what the check sees, the timed hosts get. */
-const spawn = (argv: string[]): { stdout: string; stderr: string; code: number } => {
+const spawn = (argv: string[]): { stdout: string; stderr: string; code: number | null } => {
   const out = Bun.spawnSync(argv, { stderr: "pipe", env: HOST_ENV, cwd: HOST_CWD });
   return { stdout: out.stdout.toString(), stderr: out.stderr.toString(), code: out.exitCode };
 };
