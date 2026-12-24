@@ -82,7 +82,7 @@ describe.each([
   ["src/lite/index.ts", 2500, 3500],
   ["src/ultralite/index.ts", 1600, 1900],
 ])("%s", (entry, minBytes, maxBytes) => {
-  // Explicit define: without one, Bun.build substitutes the test process's NODE_ENV.
+  // Explicit define: it picks the mode; without one, Bun.build is always a production build.
   const bundle = async (nodeEnv: string) => {
     const result = await Bun.build({
       entrypoints: [entry],
@@ -223,29 +223,63 @@ describe("src/composables/lease.ts", () => {
   });
 });
 
-// Characterization (Bun 1.4.4), behind the README's advice: an inherited NODE_ENV beats the flag.
-describe("bun build --production", () => {
-  const build = (nodeEnv?: string) => {
+// Characterization (Bun 1.5.0), behind the README's advice: a build is a production build unless
+// development is asked for, whatever NODE_ENV says
+// (https://bun.sh/blog/bun-v1.5#bun-build-defaults-to-production).
+describe("bun build", () => {
+  const build = (flags: readonly string[], nodeEnv?: string) => {
     // oxlint-disable-next-line node/no-process-env
     const { NODE_ENV: _inherited, ...env } = process.env;
     return Bun.spawnSync(
-      [process.execPath, "build", "src/index.ts", "--production", "--target=browser"],
+      [process.execPath, "build", "src/index.ts", "--target=browser", ...flags],
       { env: nodeEnv === undefined ? env : { ...env, NODE_ENV: nodeEnv } },
     );
   };
 
-  test("drops the dev checks when NODE_ENV is unset", () => {
+  test("--production drops the dev checks when NODE_ENV is unset", () => {
     expect.assertions(2);
-    const result = build();
+    const result = build(["--production"]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).not.toMatch(/console\.|stage1: /u);
   });
 
-  test("keeps the dev checks when NODE_ENV=development is inherited", () => {
+  test.each([{ flags: [] }, { flags: ["--production"] }])(
+    "with flags $flags drops the dev checks despite an inherited NODE_ENV=development",
+    ({ flags }) => {
+      expect.assertions(2);
+      const result = build(flags, "development");
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).not.toMatch(/console\.|stage1: /u);
+    },
+  );
+
+  test("--development keeps the dev checks", () => {
     expect.assertions(2);
-    const result = build("development");
+    const result = build(["--development"]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toMatch(/console\.|stage1: /u);
+  });
+});
+
+// Characterization (Bun 1.5.0), as for "bun build" above
+describe("Bun.build without define", () => {
+  const bundle = async (options: { development?: boolean }) => {
+    const result = await Bun.build({
+      entrypoints: ["src/index.ts"],
+      target: "browser",
+      ...options,
+    });
+    return result.outputs[0].text();
+  };
+
+  test("drops the dev checks by default", async () => {
+    expect.assertions(1);
+    expect(await bundle({})).not.toMatch(/console\.|stage1: /u);
+  });
+
+  test("keeps the dev checks with development: true", async () => {
+    expect.assertions(1);
+    expect(await bundle({ development: true })).toMatch(/console\.|stage1: /u);
   });
 });
 

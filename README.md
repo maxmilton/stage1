@@ -69,6 +69,7 @@ set(items, [
 - A list callback must not throw. Development builds diagnose the error and restore a connected parent detached for rebuilding; production may leave it detached. The list itself is not recoverable.
 - The lite tiers have no owners: a subscription lives until it is disposed. Writing a list's items while it reconciles (from `create`, `update` or `drop`) reconciles again after it when a `stage1`, `stage1/semilite` or `stage1/lite` subscription runs the rows function. When the write is delivered at once, on `stage1/ultralite` or when the rows function was called outside every callback and batch, it is unsupported: a development build throws (see "The lite tiers").
 - Development builds throw when an operation is given something that is not its tier's: a plain value, `undefined`, or another tier's signal or handle; on `stage1` and `stage1/semilite` also a computed to `set` or `trigger` and a signal to `dispose`, and on `stage1/lite` any signal to `dispose`. `stage1` tells its nodes by class, so it also rejects those of another copy of the module (a second install, another realm); the lite tiers tell their signals by shape, so another copy's pass. Production builds drop the checks.
+- A development build is one whose `process.env.NODE_ENV` isn't `"production"`. Since Bun 1.5, `bun build` and `Bun.build` make production builds whatever your `NODE_ENV` says: pass `--development` (or `development: true`) to get the checks. HTML imports served by `Bun.serve` need `bun --hot` or `development: true`. With other bundlers, the value they give `process.env.NODE_ENV` decides.
 
 ### Selecting a row
 
@@ -443,7 +444,7 @@ The lite tiers have no owners: what an app makes lives until it is disposed. `st
 
 #### `stage1/semilite`
 
-`stage1/semilite` is `stage1`'s graph without owners, the feature set of preact's or alien-signals' signals: lazy computeds, effects that track their reads, and subscriptions, with `batch`, `untracked`, `trigger`, the scheduled variants and `transaction`. Its core (`signal`, `computed`, `get`, `set`, `effect`, `sub`, `dispose`, `batch`, `untracked`, `trigger`) is about 1.0 KB (Bun minify, brotli; Bun 1.4.5) against `stage1`'s 1.3 KB and `stage1/lite`'s 0.4 KB for its subset; the scheduled variants add about 0.1 KB each, only when imported.
+`stage1/semilite` is `stage1`'s graph without owners, the feature set of preact's or alien-signals' signals: lazy computeds, effects that track their reads, and subscriptions, with `batch`, `untracked`, `trigger`, the scheduled variants and `transaction`. Its core (`signal`, `computed`, `get`, `set`, `effect`, `sub`, `dispose`, `batch`, `untracked`, `trigger`) is about 1.0 KB (Bun minify, brotli; Bun 1.5.0) against `stage1`'s 1.3 KB and `stage1/lite`'s 0.4 KB for its subset; the scheduled variants add about 0.1 KB each, only when imported.
 
 ```ts
 import { computed, dispose, effect, get, set, signal } from "stage1/semilite";

@@ -8,9 +8,6 @@ function bundle(entry: string): string {
   return execFileSync("bun", ["build", entry, "--production", "--target=browser"], {
     cwd: path.resolve(import.meta.dirname, "../.."),
     encoding: "utf8",
-    // An inherited NODE_ENV (other than "production") beats --production and keeps the dev checks.
-    // oxlint-disable-next-line node/no-process-env
-    env: { ...process.env, NODE_ENV: "production" },
   });
 }
 

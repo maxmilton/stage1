@@ -18,8 +18,7 @@ const root = path.resolve(import.meta.dirname, "../..");
 const runtimeCode = execFileSync(
   "bun",
   ["build", "src/runtime.ts", "--production", "--target=browser", "--format=esm"],
-  // oxlint-disable-next-line node/no-process-env
-  { cwd: root, encoding: "utf8", env: { ...process.env, NODE_ENV: "production" } },
+  { cwd: root, encoding: "utf8" },
 );
 const legacyCode = await readFile(path.join(root, "dist/legacy/index.js"), "utf8");
 

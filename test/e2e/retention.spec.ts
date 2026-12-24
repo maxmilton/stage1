@@ -66,10 +66,7 @@ const build = (minify: boolean): string => {
         "--format=iife",
         ...(minify ? ["--minify"] : []),
       ],
-      // An inherited NODE_ENV (other than "production") beats --production and keeps the dev
-      // checks.
-      // oxlint-disable-next-line node/no-process-env
-      { encoding: "utf8", env: { ...process.env, NODE_ENV: "production" } },
+      { encoding: "utf8" },
     );
   } finally {
     rmSync(dir, { recursive: true });

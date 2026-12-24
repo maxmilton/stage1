@@ -14,8 +14,6 @@ export function bundle(entry: string): string {
   return execFileSync("bun", ["build", entry, "--production", "--target=browser"], {
     cwd: path.resolve(import.meta.dirname, "../.."),
     encoding: "utf8",
-    // oxlint-disable-next-line node/no-process-env
-    env: { ...process.env, NODE_ENV: "production" },
   });
 }
 
