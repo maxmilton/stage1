@@ -50,6 +50,8 @@ const extract = /*@__NOINLINE__*/ (node: Node): string | undefined => {
  * The types of the refs and the root come from a literal template. Give the root's,
  * `h<HTMLDivElement>(…)`, to turn that off.
  *
+ * Collapses any Unicode whitespace; write `&nbsp;` to keep a no-break space.
+ *
  * @param template - HTML template string.
  */
 export const h = <T extends Node = Element, Html extends string = string>(

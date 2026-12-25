@@ -43,7 +43,8 @@ export interface CompileOptions {
   keepEndTags?: boolean;
   /**
    * Whether to keep spaces adjacent to tags in output HTML. When keepSpaces
-   * is false, `<div> x </div>` becomes `<div>x</div>`.
+   * is false, `<div> x </div>` becomes `<div>x</div>`. Either way, a run of any
+   * Unicode whitespace collapses to one space; write `&nbsp;` to keep a no-break space.
    *
    * @default false
    */

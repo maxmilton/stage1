@@ -299,6 +299,7 @@ effect(() => {
 - Give the refs' types yourself, `compile<{ count: Text }>(…)`, for a ref inside an interpolation typed `string`, and in a template over about 500 elements. The root's then goes to `h`: `h<HTMLParagraphElement>(meta.html)`. An interpolation must be whole: a value, text, or elements with their end tags.
 - Bun must know a macro's argument as it builds, so in the template an interpolation can only be a `const` from the same file, with syntax minification on. For any other, call `compile` in a macro of your own: `export const row = (name: string) => compile(…)`.
 - If a generic wrapper forwards a template to `compile`, use its checked parameter type to preserve ref validation and inference, e.g. `function row<S extends string>(template: Parameters<typeof compile<object, S>>[0]) { return compile(template) }`.
+- Templates collapse all Unicode whitespace in text, not only the ASCII whitespace HTML does. `compile` keeps it in `<pre>`, `<code>`, `<textarea>`, `<script>` and `<style>`. A literal no-break space is collapsed or trimmed like any other, even with `keepSpaces`, so write `&nbsp;` to keep one. `h` in `stage1/standalone` collapses whitespace everywhere, those elements included.
 - `RefsOf<typeof meta>` is the type `collect` returns, for an element that keeps its refs: `type Row = HTMLLIElement & { refs: RefsOf<typeof meta> }`.
 
 ### Events
