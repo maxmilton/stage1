@@ -30,6 +30,8 @@ All four export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub(
 
 The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology and [code conventions](docs/conventions.md) for contributing.
 
+The [examples](examples/README.md) are small applications to run and read, each with one lesson. Start with the counter, the cart, and the typeahead, in that order.
+
 ```ts
 import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code
 
@@ -61,8 +63,8 @@ set(items, [
 ]);
 ```
 
-- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the row for each surviving item key. The full tier minimizes DOM moves. All three lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
-- Use a parent dedicated to the list: building the rows can clear its children.
+- `list(parent, key, create, update?, drop?)` returns the rows function, `(items) => void`. Called with items, it keeps one row per item in `parent`, matched by `item[key]`, and preserves the row for each surviving item key. Keys must be unique: with a duplicate, the lite tiers' list leaves a row in the page that it never drops. The full tier minimizes DOM moves. All three lite tiers use a smaller forward pass that can move more rows when keys change order. `create` gets only the item. `update` runs on a kept row whose item is a new object; `drop` runs on each row the list removes, clears or replaces, while the row is still in the DOM. Selecting a row is the app's (see "Selecting a row").
+- Use a parent dedicated to the list: building the rows can clear its children. On `stage1` a connected parent also leaves the document while its rows are first built or all replaced, so it loses its own focus and scroll position: put `tabindex` and `overflow` on an element around it.
 - Pass the handle returned by `sub`, or its owner, to `dispose` to stop following the signal. The rows stay in the DOM.
 - `batch(fn)` (`stage1`, `stage1/semilite` and `stage1/lite`) returns what `fn` returns: `const sum = batch(() => { set(a, 1); set(b, 2); return get(a) + get(b); })`. When its end delivers its writes and a callback throws there, that error reaches the caller instead (if `fn` threw too, which error wins is unspecified). Only an outermost batch's end delivers, and only outside every callback and effect: elsewhere `batch` returns first, and the error reaches what delivers the writes later.
 - An endless write loop (effects or subscriptions that write each other's sources with no end condition) hangs a `stage1` production build, and a development build throws once one flush made a million runs (so a legitimate flush that large throws too). The lite tiers' loops are in "The lite tiers".
@@ -136,6 +138,11 @@ Examples: [`examples/typeahead`](examples/typeahead/typeahead.ts) selects by nod
 
 ### Signal types
 
+In `stage1` and `stage1/semilite`, use `Source<T>` for a value you only read with `get` or observe
+with `sub` or `scheduledSub`. It accepts a signal or a computed. For example, the
+[market chart](examples/market/chart.ts) follows a `Source<Quote>` regardless of how the page
+selects the quote. Use `ReadonlySignal<T>` when you also need an untracked read through `.v`.
+
 `Signal<T>` is writable through `set` and invariant in `T`: create a signal with the full value
 type you intend to write, such as `signal<"idle" | "ready">("idle")`. A narrower signal cannot be
 widened to a writable alias. `ReadonlySignal<T>` is a covariant, type-only view of the same signal;
@@ -170,6 +177,11 @@ for (const s of signals) set(s, "b");
 When writing a union of differently typed signals directly, specify a common write type explicitly
 (e.g. `set<"b">(source, "b")`), or narrow the union. These views do not freeze objects or restrict
 access at runtime.
+
+The [pixel editor](examples/pixels/editor.ts) exposes its image as `AnySignal<Uint8Array>`. A tool
+can edit the pixels in place and call `trigger`, but it cannot replace the buffer with `set`.
+The [name check](examples/sign-up/check.ts) takes an `AnySignal<unknown, Answer>` so it can publish
+an answer even when the caller's signal also holds `undefined`.
 
 In `stage1` and `stage1/semilite`, a union mixing signals and computeds of different value types
 may need an explicit value type for `get`, `sub` or `scheduledSub`, e.g.
@@ -279,7 +291,7 @@ scope(() => {
 
 ### Refs
 
-In a `compile` template, `@name` in a tag is a ref to the element, and `@name` in place of text is a ref to a `Text` node:
+In a `compile` template, `@name` in a tag is a ref to the element, `@name` in place of text is a ref to a `Text` node, and `<!-- @name -->` is a ref to a `Comment` node:
 
 ```ts
 import { collect, effect, get, h, signal } from "stage1";
@@ -301,6 +313,12 @@ effect(() => {
 - If a generic wrapper forwards a template to `compile`, use its checked parameter type to preserve ref validation and inference, e.g. `function row<S extends string>(template: Parameters<typeof compile<object, S>>[0]) { return compile(template) }`.
 - Templates collapse all Unicode whitespace in text, not only the ASCII whitespace HTML does. `compile` keeps it in `<pre>`, `<code>`, `<textarea>`, `<script>` and `<style>`. A literal no-break space is collapsed or trimmed like any other, even with `keepSpaces`, so write `&nbsp;` to keep one. `h` in `stage1/standalone` collapses whitespace everywhere, those elements included.
 - `RefsOf<typeof meta>` is the type `collect` returns, for an element that keeps its refs: `type Row = HTMLLIElement & { refs: RefsOf<typeof meta> }`.
+- Text that changes, in an element you need for nothing else: use a text ref and write its `nodeValue`. The node stays, where `textContent` on the element replaces it at each write.
+- Text written once, or in an element you hold a ref to anyway (for a handler, focus, or an attribute): write the element's `textContent`.
+- A text ref starts as a single space (empty in `stage1/standalone`), so `:empty` does not match its element until you write `""`.
+- Content that comes and goes between siblings: mark its place with a comment ref and put the node after it, `insert(node, refs[meta.ref.slot])`. The comment shows nothing and stays where it is.
+- `compile` drops spaces beside tags: `Free from <b>£5</b> on orders` shows as "Free from£5on orders". Write a space that matters as `&#32;`, or pass `{ keepSpaces: true }`, which keeps spaces beside text but not one between two tags.
+- Close an element before a tag that would end it: `compile` rejects `<li>a<li>b` and `<p>a<p>b`, which HTML allows. Write `<li>a</li><li>b`: the output drops the end tags it can (see `keepEndTags`).
 
 ### Events
 
@@ -329,6 +347,7 @@ const acquire = lease(() => listen(window, "resize", () => set(width, innerWidth
 - Write `defer(listen(…))`, not `defer(() => listen(…))`, which adds the listener on disposal.
 - It is `addEventListener` and `removeEventListener`, so the same target, type, handler, and capture is one registration, and the first cleanup removes it for every caller: two components that pass the same function go deaf together. Pass each its own closure, or share one listener with `lease`. Call a cleanup once, and do not change `options.capture` after the call.
 - The event's type comes from the target and the name; a union of event names gives a union of event types. An explicit event-name type argument must match the name passed to `listen`. For a custom event (or an `EventSource`'s named one), declare it on the handler, `(event: CustomEvent<number>) => …`, or augment the target's map, such as `HTMLElementEventMap`.
+- `focus()`, `click()`, and `reportValidity()` call their listeners before they return. Called in an effect, they make it follow every signal those listeners `get`: call them inside `untracked`.
 
 ### Delegated clicks
 
@@ -373,11 +392,12 @@ const Counter = (container: Element) =>
 | roots that may nest, or share a container                                     | `const clicks = lease(() => listen(document, "click", handleClick))`, and `defer(clicks())` in each |
 | a shadow root                                                                 | a listener that checks `shadow.contains(event.target)`, then calls `handleClick(event)`             |
 
+- The lite tiers have no `defer`: keep what `listen` returns and call it when the component goes.
 - **A click must meet one `handleClick` in its tree.** Every listener walks from the same `event.target`, so a second one on the way up (a root inside a root, a root in a page that listens on the document, a shadow root around slotted content) calls the same handler again. A development build warns. Two copies of stage1 have two `ONCLICK`s and never meet.
 - A shadow tree is a tree of its own: a click in it runs the handler its root's listener finds inside, then the one a listener on the page finds from the host up.
 - **`return false`** cancels the default action only where `handleClick` is an `onclick`. Through `listen` or `addEventListener` call `event.preventDefault()`.
 - A handler runs with no owner, unbatched. A component's own root is the place to change that for all of its handlers: with `const self = owner()!`, `root.onclick = (event) => within(self, () => handleClick(event))` makes what they create the component's, lets them `inject`, and does nothing once it is disposed. Add `batch` or `try` the same way.
-- The walk ends at the element listened on (its own `[ONCLICK]` included): a root never runs a handler above it. Call `handleClick` while the event is being dispatched (a wrapper may, `async` code after an `await` may not): later it has no root, and the walk goes on to the top. A development build warns, and also when the walk left the root (slotted content, without the check above). It follows `parentNode`, so it leaves neither a shadow tree nor an iframe's document, and a dialog appended elsewhere needs a listener of its own (pass it the same function).
+- The walk ends at the element listened on (its own `[ONCLICK]` included): a root never runs a handler above it. Call `handleClick` while the event is being dispatched (a wrapper may, `async` code after an `await` may not): later it has no root, and the walk goes on to the top. A development build warns, and also when the walk left the root (slotted content, without the check above). It follows `parentNode`, so it leaves neither a shadow tree nor an iframe's document, and a dialog appended outside that element needs a listener of its own (pass it the same function).
 
 ### Scheduled effects and subscriptions (`stage1`, `stage1/semilite`; `scheduledSub` on `stage1/lite` too)
 
@@ -827,6 +847,13 @@ Examples: [`examples/typeahead`](examples/typeahead/searches.ts) is the recipe a
 
 **`task(fn)`** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready`, `TaskStatus.Error`, or `TaskStatus.Idle` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and while there is nothing to load (another task's value is not there yet) `fn` returns `IDLE`, which drops the load in flight and the last value: the task is idle, with the fallback as its value, as before its first load (so a view that shows only the value, such as a list, needs no branch for it). A `set` of it is an ordinary write: the load in flight lands over it. It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` stays with you, and `abortable` (below) aborts. What stays with you (inputs, reading it, keys, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
 
+Use `TaskState<T, Fallback>` for a single record, `ReadonlyTask<T, Fallback>` for a signal you
+only read, and `Task<T, Fallback>` for the writable signal returned by `task`. The fallback
+defaults to `undefined`. If you only need the status or error, omit both type arguments on
+`TaskState` or `ReadonlyTask`. In the [Hacker News reader](examples/hacker-news/parts.ts),
+`Status` subscribes to a `Source<TaskState>` and `Refresh` reads a `ReadonlyTask` through `.v`
+when clicked.
+
 **`abortable(fn)`** ties a load to the run that starts it, and gives `fn` an `AbortSignal`: `task(() => abortable((abort) => fetchUser(get(id), abort)))`. Before the next run and on disposal, a load that has not landed is aborted and its outcome dropped. Without a `task`, give it both handlers: it is then the recipe above in one call (wrap a loader that reads signals in `untracked`):
 
 ```ts
@@ -848,6 +875,10 @@ button.onclick = load.reload;
 The task keeps its value while a reload is pending, and the latest run wins. It needs no owner, so it can be made outside the task's scope; what it does in full is in the header of [`src/composables/reloadable.ts`](src/composables/reloadable.ts).
 
 ### Shared resources (`lease`, `leaseScope`)
+
+`Lease` is the acquisition function returned by `lease` and `leaseScope`. For example, the
+[market](examples/market/market.ts) exposes `watch: Lease` on each quote. Each call to
+`quote.watch()` returns a release function to call once when that consumer stops watching.
 
 `lease(start)` counts the holders of one resource: the returned `acquire` calls `start` when the count goes from 0 to 1, and `start` returns the cleanup that the release bringing it back to 0 calls. Every acquisition returns the same `release` and neither allocates; release each one exactly once (a development build throws on an extra release). The next acquisition after the last release starts a fresh generation. It needs no signals, so every tier exports it.
 
@@ -994,15 +1025,15 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
   - ~~Bun "fast" precompiled mode (use this as the default implementation and remove "normal" precompiled mode?)~~ — NOW THE DEFAULT
     - ~~Downside is the API is different to the other modes (`collect` function return type)~~
   - `stage1/legacy` which is the old default precompiled mode
-- Keep only the most used functionality in `stage1` and move less used but still useful functionality to `stage2`
-  - Should the reactive store be in `stage1` or `stage2`?
-  - Should less used DOM utilities be moved to `stage2`?
-    - `prepend`
-    - `insert`
-    - `replace`
-    - `text`?
-  - How much focus should be given to `stage1` used as a prebuilt/CDN standalone package vs a build-time library?
-    - Maybe we can actually include more functionality when used as a lib but intentionally reduce what's included in the prebuilt standalone package.
+- ~~Keep only the most used functionality in `stage1` and move less used but still useful functionality to `stage2`~~ — stage1 will keep utils, but unuseful ones will be removed altogether
+  - ~~Should the reactive store be in `stage1` or `stage2`?~~
+  - ~~Should less used DOM utilities be moved to `stage2`?~~
+    - ~~`prepend`~~
+    - ~~`insert`~~
+    - ~~`replace`~~
+    - ~~`text`?~~
+  - ~~How much focus should be given to `stage1` used as a prebuilt/CDN standalone package vs a build-time library?~~
+    - ~~Maybe we can actually include more functionality when used as a lib but intentionally reduce what's included in the prebuilt standalone package.~~
 - Add documentation about:
   - Security:
     - Internal use of `innerHTML` — potential risk of XSS etc.; never use `h` and `html` functions with untrusted input
@@ -1046,7 +1077,6 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
 - Add API and usage documentation
   - The standalone mode `h()` function does not support skipping minification in whitespace sensitive HTML blocks like `<pre>` and `<code>` because it would be too slow. The precompiled mode `compile()` macro does however. Same for the other compile options.
 - Add more tests
-- Add examples
 - Set up benchmarking + compare to `stage0` and other JS frameworks
 - Submit to <https://github.com/krausest/js-framework-benchmark>
 
@@ -1097,6 +1127,14 @@ SSR (server-side rendering) is not supported and is not the intended use of this
 ## Build environment JS runtime support
 
 The default precompiled mode runtime requires [Bun](https://bun.sh/) version 1.0.20 or above because [Bun macros](https://bun.com/docs/bundler/macros) are needed.
+
+Bun makes a development build by default, with stage1's checks left in: about twice the size in a small app. For production set `NODE_ENV`, which overrides `--production` when the two disagree:
+
+```sh
+NODE_ENV=production bun build ./index.html --outdir=dist --production
+```
+
+With `Bun.build`, pass `define: { "process.env.NODE_ENV": '"production"' }`.
 
 The compiler produces `html`, the encoded ref walk `p`, and `ref`, a mapping from ref keys (from `@key` markers) to their indices in the array returned by `collect(root, p)`. It also produces `k` (ref keys) and `d` (walk distances) for the legacy runtime.
 
