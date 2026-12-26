@@ -1,0 +1,46 @@
+import { set, signal } from "stage1/lite";
+import { createFake } from "./fake.ts";
+import { Logs } from "./logs.ts";
+import { createTail } from "./tail.ts";
+import { ROW } from "./window.ts";
+
+const rate = document.querySelector<HTMLSelectElement>("#rate")!;
+// Read each time it sends: the select is the fake's own control, mirrored nowhere
+const fake = createFake(20_261_208, () => Number(rate.value));
+const received = document.querySelector("#received")!;
+const painted = document.querySelector("#paints")!;
+let messages = 0;
+let paints = 1; // Logs paints as it mounts, before it asks for a frame
+// A burst overruns the 2,000 lines the tail holds
+const tail = createTail(2000, (onLine, onBatch) =>
+  fake.connect(onLine, () => {
+    messages++;
+    onBatch();
+  }),
+);
+const rows = signal(24);
+Logs(
+  document.querySelector("main")!,
+  tail,
+  (paint) =>
+    requestAnimationFrame(() => {
+      paint();
+      received.textContent = messages.toLocaleString("en-US");
+      painted.textContent = (++paints).toLocaleString("en-US");
+    }),
+  rows,
+);
+document.querySelector<HTMLButtonElement>("#burst")!.onclick = () => {
+  fake.burst(5000);
+};
+
+const log = document.querySelector(".log")!;
+/** Gives the log the rows that fill the window, less 80 pixels for what is under it. */
+const fit = (): void => {
+  const top = log.getBoundingClientRect().top + window.scrollY;
+  set(rows, Math.max(12, Math.floor((window.innerHeight - top - 80) / ROW)));
+};
+window.onresize = fit;
+// What is above it changes height too: the filters wrap, and the note goes. The first call is at once
+const above = new ResizeObserver(fit);
+for (const element of document.querySelectorAll(".logs > :is(form, p)")) above.observe(element);

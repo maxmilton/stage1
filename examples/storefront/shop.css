@@ -1,0 +1,127 @@
+:root {
+  --accent: light-dark(#0f766e, #14b8a6);
+  --width: 720px;
+}
+/* The shop's bar, the same on both pages; a page's own title comes under it */
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 56px;
+  padding-inline: 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+header a {
+  color: inherit;
+  text-decoration: none;
+}
+header a:hover {
+  text-decoration: underline;
+}
+header a:first-child {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+main > h1 {
+  grid-column: 2;
+  min-height: 0;
+  margin: 24px 0 8px;
+  padding: 0;
+  border: 0;
+}
+@media (width >= 75rem) {
+  body {
+    grid-template-rows: auto 1fr;
+  }
+  header {
+    border-inline-end: 1px solid var(--line);
+  }
+  main {
+    min-height: calc(100dvh - 57px);
+  }
+  aside {
+    grid-area: 1 / 2 / span 2;
+  }
+}
+@media (width < 40rem) {
+  header {
+    padding-inline: 16px;
+  }
+}
+
+.products,
+.lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.products li {
+  display: grid;
+  grid-template-columns: 1fr 72px 128px;
+  column-gap: 16px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.products :is(h2, p) {
+  margin: 0;
+}
+.products h2 + p {
+  grid-row: 2;
+  color: var(--muted);
+}
+.products p:has(data) {
+  grid-area: 1 / 2;
+  text-align: end;
+}
+.products .buy {
+  grid-area: 1 / 3 / span 2;
+  text-align: end;
+}
+.products .buy span {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.lines li {
+  display: grid;
+  grid-template-columns: 1fr 72px 72px auto;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.lines input {
+  width: 72px;
+}
+.lines input:invalid {
+  border-color: var(--bad);
+}
+.summary {
+  margin-top: 16px;
+  font-weight: 600;
+}
+data,
+.lines li,
+.summary {
+  font-variant-numeric: tabular-nums;
+}
+@media (width < 40rem) {
+  .products li {
+    grid-template-columns: 1fr 112px;
+  }
+  .products p:has(data) {
+    grid-area: 3 / 1;
+    text-align: start;
+  }
+  .products .buy {
+    grid-area: 1 / 2 / span 3;
+  }
+  .lines li {
+    grid-template-columns: 1fr 64px auto auto;
+    gap: 8px;
+  }
+  .lines input {
+    width: 64px;
+  }
+}

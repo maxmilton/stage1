@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Logs · stage1/lite</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#b45309, #fb923c);
+        --width: 100%;
+      }
+      /* In the app's bar: beside the title where there is room, else under it */
+      main {
+        position: relative;
+        container-type: inline-size;
+      }
+      h1 {
+        margin-bottom: 0;
+        border: 0;
+      }
+      .logs form {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 32px;
+        margin-inline: calc(50% - 50cqi);
+        padding: 0 calc(50cqi - 50%) 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      @container (width >= 72rem) {
+        h1 {
+          margin-bottom: 24px;
+          border-bottom: 1px solid var(--line);
+        }
+        .logs form {
+          position: absolute;
+          top: 0;
+          inset-inline-end: 24px;
+          height: 56px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+        }
+        legend {
+          position: absolute;
+          clip-path: inset(50%);
+        }
+      }
+      .logs {
+        display: grid;
+        justify-items: start;
+        gap: 12px;
+      }
+      .logs > * {
+        min-width: 0;
+        justify-self: stretch;
+      }
+      .logs form {
+        order: -1;
+      }
+      .logs > p {
+        margin: 0;
+        color: var(--muted);
+      }
+      fieldset {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        padding: 0;
+        border: 0;
+      }
+      legend {
+        margin-bottom: 4px;
+        padding: 0;
+      }
+      .count {
+        margin-inline-start: 6px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      /* Its toggles are the fieldset's to lay out */
+      .roster {
+        display: contents;
+      }
+      /* Rows of 20px: window.ts's ROW */
+      .log {
+        box-sizing: content-box;
+        overflow-y: auto;
+        border-block: 1px solid var(--line);
+        font: 13px/20px var(--mono);
+      }
+      /* Clips the window's spare row: it adds nothing to scroll past the last line */
+      .track {
+        overflow: hidden;
+      }
+      .lines > div {
+        height: 20px;
+        overflow: hidden;
+        white-space: pre;
+        text-overflow: ellipsis;
+      }
+      .debug {
+        color: var(--muted);
+      }
+      .warn {
+        color: var(--warn);
+      }
+      .error {
+        color: var(--bad);
+      }
+      .logs > button {
+        justify-self: start;
+      }
+      aside select {
+        margin-inline-start: 8px;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 16px;
+        margin-top: 16px;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Checkout service logs</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A fast stream of log lines, painted at most once a frame: data changed in place,
+        <code>scheduledSub</code>, and a fixed pool of rows, on the lite tier.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Scroll up, and the log stays on its line while a button counts the new ones. Send a burst:
+        5,000 lines come at once, in 500 messages, and take one paint.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake service</h2>
+        <p>
+          Two web instances log every 0.1 s, in messages of at most ten lines; now and then the
+          import job wakes up and logs ten times as much. The log holds the last 2,000 lines.
+        </p>
+        <p>
+          <label>
+            Lines a second
+            <select id="rate">
+              <option>20</option>
+              <option selected>200</option>
+              <option>2000</option>
+            </select>
+          </label>
+        </p>
+        <button id="burst" type="button">Burst of 5,000 lines</button>
+        <dl>
+          <dt>Messages received</dt>
+          <dd id="received">0</dd>
+          <dt>Paints</dt>
+          <dd id="paints">1</dd>
+        </dl>
+      </section>
+    </aside>
+  </body>
+</html>

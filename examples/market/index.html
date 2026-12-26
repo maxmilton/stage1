@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Market watch</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      .market > * {
+        grid-column: 2;
+      }
+      .market {
+        display: grid;
+        grid-template-columns: subgrid;
+        grid-column: 1 / -1;
+        row-gap: 24px;
+      }
+      /* The feed's state sits in the bar, at its right */
+      .market > h1,
+      .market > h1 + p {
+        grid-row: 1;
+      }
+      .market > h1 {
+        grid-column: 1 / -1;
+        margin-bottom: 0;
+      }
+      .market > h1 + p {
+        grid-column: 2 / -1;
+        align-self: center;
+        justify-self: end;
+        max-width: 60%;
+        margin: 0 24px 0 0;
+        color: var(--muted);
+        font-size: 0.8125rem;
+        text-align: end;
+      }
+      .show {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 32px;
+      }
+      .show fieldset {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+        padding: 0;
+        border: 0;
+      }
+      .show legend {
+        float: left;
+        line-height: 1.6;
+        padding: 0;
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 24px 32px;
+      }
+      [role="alert"] {
+        margin: 0;
+      }
+      main h2 {
+        margin-bottom: 4px;
+      }
+      .quotes {
+        margin: 0 -8px 12px;
+        padding: 0;
+        list-style: none;
+      }
+      .quotes li {
+        display: grid;
+        grid-template-columns: 56px minmax(0, 1fr) 80px 72px 28px;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 8px;
+        border-top: 1px solid var(--line);
+      }
+      .quotes li:last-child {
+        border-bottom: 1px solid var(--line);
+      }
+      .quotes li[aria-current] {
+        background: var(--tint);
+      }
+      /* A symbol charts its row: it reads as the row's name, and is pressed like a link */
+      .quotes button {
+        min-height: 28px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--accent);
+        font-weight: 600;
+        text-align: start;
+      }
+      .quotes button:hover {
+        text-decoration: underline;
+      }
+      .quotes [name="remove"] {
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+      }
+      .quotes span:nth-of-type(n + 2),
+      td,
+      th:nth-child(n + 2) {
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+      }
+      table {
+        width: 100%;
+      }
+      th,
+      td {
+        padding: 6px 0;
+      }
+      tfoot tr:first-child {
+        font-weight: 600;
+      }
+      .up {
+        color: var(--good);
+      }
+      .down {
+        color: var(--bad);
+      }
+      figure {
+        margin: 0;
+      }
+      /* Alone in a window of its own */
+      body > figure {
+        padding: 16px;
+      }
+      figcaption {
+        margin-bottom: 4px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      /* The scale at the right: the highest price drawn at the top, the lowest at the bottom */
+      .plot {
+        display: grid;
+        grid-template: 1fr 1fr / minmax(0, 1fr) auto;
+        gap: 0 8px;
+        height: 200px;
+        color: var(--muted);
+        font-size: 0.8125rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .plot span:last-child {
+        align-self: end;
+      }
+      [name="remove"] svg {
+        width: 12px;
+        fill: none;
+        stroke: currentcolor;
+        stroke-width: 1.5;
+      }
+      .plot svg {
+        grid-area: 1 / 1 / span 2 / auto;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+        border-block: 1px solid var(--line);
+        color: var(--accent);
+        stroke-width: 1.5;
+      }
+      .panels form,
+      .panels form label {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      @media (pointer: coarse) {
+        .quotes [name="remove"] {
+          margin-inline: -6px;
+        }
+      }
+      @media (width < 40rem) {
+        .quotes li {
+          grid-template-columns: 48px minmax(0, 1fr) 64px 56px 28px;
+        }
+        .panels {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .market > h1 + p {
+          grid-area: auto / 2;
+          margin: 0;
+          justify-self: start;
+          max-width: none;
+          text-align: start;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main></main>
+    <aside aria-label="Notes">
+      <p>
+        Live prices over one connection, open only while something shows them: <code>lease</code>, a
+        <code>scope</code> per row, and a chart in a window of its own.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Watch how many symbols are streaming, and remove rows, or hide the watchlist and the
+        positions. A symbol streams while anything shows it, once however many do. With everything
+        off, the connection closes; show something and it opens again.
+      </p>
+      <h2>Fake feed</h2>
+      <p>The prices are made up, twice a second.</p>
+    </aside>
+  </body>
+</html>

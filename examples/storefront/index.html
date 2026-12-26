@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Teas · Tea shop</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <link rel="stylesheet" href="./shop.css" />
+    <!-- A script per island on this page, each importing the one cart (storefront.ts) -->
+    <script type="module" src="./count.main.ts"></script>
+    <script type="module" src="./shelf.main.ts"></script>
+  </head>
+  <body>
+    <!-- As a server writes it: the products, their prices, and the links work without JavaScript.
+         What the islands show is sent hidden: they adopt these nodes, and render none of them -->
+    <header>
+      <a href="./">Tea shop</a>
+      <a href="cart.html" class="cart-link">Cart<span class="count" hidden> (0 items)</span></a>
+    </header>
+    <main>
+      <h1>Teas and teaware</h1>
+      <ul class="products">
+        <li id="green-tea">
+          <h2>Green tea</h2>
+          <p>Sencha, 100 g of loose leaves</p>
+          <p><data value="1250">$12.50</data></p>
+          <p class="buy" hidden>
+            <button type="button" aria-label="Add to cart: Green tea">Add to cart</button>
+            <span role="status"></span>
+          </p>
+        </li>
+        <li id="black-tea">
+          <h2>Black tea</h2>
+          <p>Assam, 100 g of loose leaves</p>
+          <p><data value="975">$9.75</data></p>
+          <p class="buy" hidden>
+            <button type="button" aria-label="Add to cart: Black tea">Add to cart</button>
+            <span role="status"></span>
+          </p>
+        </li>
+        <li id="honey">
+          <h2>Honey</h2>
+          <p>Wildflower, a 250 g jar</p>
+          <p><data value="640">$6.40</data></p>
+          <p class="buy" hidden>
+            <button type="button" aria-label="Add to cart: Honey">Add to cart</button>
+            <span role="status"></span>
+          </p>
+        </li>
+        <li id="mug">
+          <h2>Mug</h2>
+          <p>Stoneware, 350 ml</p>
+          <p><data value="1400">$14.00</data></p>
+          <p class="buy" hidden>
+            <button type="button" aria-label="Add to cart: Mug">Add to cart</button>
+            <span role="status"></span>
+          </p>
+        </li>
+        <li id="teapot">
+          <h2>Teapot</h2>
+          <p>Cast iron, 800 ml</p>
+          <p><data value="3400">$34.00</data></p>
+          <p class="buy" hidden>
+            <button type="button" aria-label="Add to cart: Teapot">Add to cart</button>
+            <span role="status"></span>
+          </p>
+        </li>
+      </ul>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        Pages that work without JavaScript, with three islands that share one cart: a module they
+        all import holds it, on the lite tier.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Add a few teas, then open the cart in a second tab: a change in one shows in the other. Turn
+        JavaScript off, and the pages still list the products and link to each other.
+      </p>
+    </aside>
+  </body>
+</html>
