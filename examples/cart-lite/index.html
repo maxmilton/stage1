@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cart · stage1/lite</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0f766e, #14b8a6);
+      }
+      .shop {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: start;
+        gap: 24px 32px;
+      }
+      .shop section {
+        flex: 1 1 320px;
+        min-width: 0;
+      }
+      .shop ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .shop li {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto 64px;
+        align-items: center;
+        gap: 16px;
+        padding-block: 8px;
+        border-top: 1px solid var(--line);
+      }
+      li span:first-child {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      li span:first-child::before {
+        flex: none;
+        width: 56px;
+        aspect-ratio: 1;
+        border-radius: var(--radius);
+        background: var(--drawing);
+        content: "";
+      }
+      .shelf {
+        border-bottom: 1px solid var(--line);
+      }
+      .lines li span:first-child::before {
+        width: 32px;
+      }
+      .shop span + span {
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+      }
+      /* The cart as a till receipt: a dashed rule, then the sums under the lines' own column */
+      .lines {
+        border-bottom: 2px dashed var(--edge);
+      }
+      .shop .lines li {
+        grid-template-columns: auto minmax(0, 1fr) 72px 80px;
+        gap: 8px;
+      }
+      .lines span:first-child {
+        order: 1;
+      }
+      .lines span:nth-child(2)::after {
+        content: " ×";
+        color: var(--muted);
+      }
+      .lines span:nth-child(3) {
+        order: 2;
+      }
+      .lines button {
+        order: 3;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 4px 16px;
+        margin-block: 12px;
+        padding-inline-end: 88px;
+      }
+      dd {
+        text-align: end;
+      }
+      dt:last-of-type,
+      dd:last-of-type {
+        color: var(--ink);
+        font-size: 1.125rem;
+        font-weight: 600;
+      }
+      [role="status"] p {
+        margin: 0;
+        color: var(--muted);
+      }
+      /* The products' drawings, a line of SVG each. A row finds its own by the name its button's label
+         ends with, so the code knows nothing of them */
+      li:has([aria-label$="Green tea"]) {
+        --drawing: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="%234d7c57" d="M15 18h34v34H15z"/><path fill="%233a6144" d="M17 11h30v8H17z"/><path fill="%23f4f1e6" d="M21 26h22v18H21z"/><path fill="%234d7c57" d="M32 41c-6-3-7-8 0-12 7 4 6 9 0 12z"/></svg>')
+          #dfe9dc;
+      }
+      li:has([aria-label$="Black tea"]) {
+        --drawing: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="%236b4632" d="M15 18h34v34H15z"/><path fill="%234f3122" d="M17 11h30v8H17z"/><path fill="%23f4e9d4" d="M21 26h22v18H21z"/><circle fill="%23b5562f" cx="32" cy="35" r="5.5"/></svg>')
+          #e8ddd2;
+      }
+      li:has([aria-label$="Honey"]) {
+        --drawing: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="%23dd9a2a" d="M18 21h28l3 6v25H15V27z"/><path fill="%238a5a2b" d="M18 12h28v8H18z"/><path fill="%23fbf3dd" d="M21 32h22v12H21z"/></svg>')
+          #f5e6c4;
+      }
+      li:has([aria-label$="Mug"]) {
+        --drawing: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="none" stroke="%233f6f80" stroke-width="4.5" d="M43 25h5a7 7 0 0 1 0 17h-5"/><path fill="%234f8596" d="M13 18h31v26a7 7 0 0 1-7 7H20a7 7 0 0 1-7-7z"/></svg>')
+          #d9e4e8;
+      }
+      li:has([aria-label$="Teapot"]) {
+        --drawing: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="none" stroke="%235d5768" stroke-width="3" d="M20 26c-1-15 25-15 24 0"/><path fill="%23454050" d="m47 33 9-7 2 3-8 13z"/><ellipse fill="%235d5768" cx="32" cy="39" rx="18" ry="13"/></svg>')
+          #e2e0e6;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Tea shop</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>The same cart on the lite tier: a second <code>sub</code> adds the lines up.</p>
+      <h2>Try this</h2>
+      <p>
+        Add a product twice, then remove it one at a time. The count, the total, and what is missing
+        for free delivery follow the lines.
+      </p>
+    </aside>
+  </body>
+</html>
