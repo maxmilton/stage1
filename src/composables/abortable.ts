@@ -59,7 +59,7 @@ export const abortable: {
   <T>(fn: (abort: AbortSignal) => T | Idle | PromiseLike<T | Idle>): T | Idle | Promise<T | Idle>;
   <T>(
     fn: (abort: AbortSignal) => T | PromiseLike<T>,
-    ok: (value: T) => void,
+    ok: (value: NoInfer<T>) => void,
     err: (error: unknown) => void,
   ): void;
 } = (fn: (abort: AbortSignal) => unknown, ...callbacks: [] | [Handler, Handler]): unknown => {

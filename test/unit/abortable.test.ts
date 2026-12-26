@@ -142,7 +142,11 @@ describe("abortable", () => {
         },
         noop,
       );
-    });
+      abortable(one, (_value: number | string) => {}, noop);
+      abortable(() => Promise.resolve(), noop, noop);
+      // @ts-expect-error - the loader delivers a number, even if the handler expects a promise
+      abortable(one, (_value: Promise<number>) => {}, noop);
+    }).toBeFunction();
     // @ts-expect-error -- both handlers, or none
     noop(() => abortable(one, noop));
     // @ts-expect-error -- it may be a plain value
