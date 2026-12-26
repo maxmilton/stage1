@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pixels</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#d11541, #ff6b9d);
+        --width: 712px;
+      }
+      .pixels {
+        display: grid;
+        grid-template-columns: minmax(0, 504px) minmax(0, 1fr);
+        grid-template-rows: auto auto auto auto 1fr;
+        gap: 16px 24px;
+        align-items: start;
+        /* A drag that leaves the canvas selects no text (Chromium would) */
+        user-select: none;
+      }
+      .pixels > p {
+        grid-column: 2;
+        margin: 0;
+        font-size: 0.875rem;
+      }
+      #pixels-help {
+        color: var(--muted);
+      }
+      /* In the app's bar: beside the title where there is room, else under it */
+      main {
+        position: relative;
+        container-type: inline-size;
+      }
+      h1 {
+        margin-bottom: 0;
+        border: 0;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        margin-inline: calc(50% - 50cqi);
+        padding: 0 calc(50cqi - 50%) 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      @container (width >= 36rem) {
+        h1 {
+          margin-bottom: 24px;
+          border-bottom: 1px solid var(--line);
+        }
+        .controls {
+          position: absolute;
+          top: 0;
+          inset-inline-end: 24px;
+          height: 56px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+        }
+      }
+      @container (width >= 36rem) {
+        /* The controls' row is empty then: its gap goes too */
+        .pixels {
+          margin-top: -16px;
+        }
+      }
+      .controls {
+        grid-area: 1 / 1 / auto / -1;
+      }
+      [role="toolbar"] {
+        display: flex;
+        gap: 4px;
+        margin-inline-end: 12px;
+      }
+      /* The pressed tool and the checked colour are drawn without outline, which is the focus
+         ring's: drawn with it, a focused one would look like any other */
+      [aria-pressed="true"] {
+        --fill: var(--tint);
+        border-color: var(--accent);
+      }
+      fieldset {
+        display: grid;
+        grid-template-columns: repeat(4, 32px);
+        grid-area: 2 / 2;
+        gap: 8px;
+        padding: 0;
+        border: 0;
+      }
+      legend {
+        margin-bottom: 4px;
+        padding: 0;
+      }
+      /* The colour is the choice: forced colours keep it */
+      fieldset input {
+        appearance: none;
+        forced-color-adjust: none;
+        width: 32px;
+        height: 32px;
+        margin: 0;
+        border: 1px solid var(--edge);
+        border-radius: 4px;
+      }
+      fieldset input:checked {
+        box-shadow:
+          0 0 0 2px var(--surface),
+          0 0 0 4px var(--ink);
+      }
+      fieldset input:focus-visible {
+        outline-offset: 5px;
+      }
+      .frame {
+        position: relative;
+        grid-area: 2 / 1 / span 4;
+        /* The canvas lies on a checkerboard. As a border, it leaves the cursor its place in the box */
+        border: 12px solid transparent;
+        background: repeating-conic-gradient(var(--line) 0 25%, var(--page) 0 50%) border-box 0 0 /
+          16px 16px;
+      }
+      /* One canvas pixel per image pixel, scaled up square. No border: the pointer maps to a pixel
+         by the canvas's box. Touches draw: they do not scroll */
+      canvas {
+        display: block;
+        width: 100%;
+        image-rendering: pixelated;
+        touch-action: none;
+      }
+      .cursor {
+        position: absolute;
+        outline: 2px solid var(--accent);
+        pointer-events: none;
+      }
+      /* :focus, not :focus-visible: Firefox does not match it after a click, and the arrows still
+         move the cursor */
+      canvas:not(:focus) + .cursor {
+        display: none;
+      }
+      /* Under the palette, beside the canvas */
+      @media (width >= 40rem) {
+        #pixels-help {
+          grid-row: 3;
+        }
+        #pixels-help + p {
+          grid-row: 4;
+        }
+        #pixels-help ~ p:last-child {
+          grid-row: 5;
+        }
+      }
+      @media (width < 40rem) {
+        .pixels {
+          grid-template: auto / minmax(0, 1fr);
+        }
+        .pixels > :is(p, fieldset, .frame) {
+          grid-area: auto;
+        }
+        .pixels > .frame {
+          order: 1;
+        }
+        .pixels > p {
+          order: 2;
+        }
+        fieldset {
+          grid-template-columns: repeat(8, 1fr);
+        }
+        fieldset input {
+          width: 100%;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Pixels</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A pixel editor with undo: <code>trigger</code> for an image changed in place, a
+        <code>scope</code> per stroke that rolls back unless it commits, and a
+        <code>scheduledEffect</code> that paints.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Drag a line: it shows where it would go, and only letting go adds it to the history. Press
+        <kbd>Esc</kbd> while you drag, and the scope of the stroke takes it back.
+      </p>
+    </aside>
+  </body>
+</html>

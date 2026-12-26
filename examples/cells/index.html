@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Cells</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0f766e, #14b8a6);
+        /* A changed cell's mark */
+        --flash: color-mix(in srgb, var(--accent) 40%, transparent);
+      }
+      @media (forced-colors: active) {
+        :root {
+          --flash: Highlight;
+        }
+        /* Else the browser drops the mark */
+        [role="gridcell"] {
+          forced-color-adjust: none;
+          border-color: CanvasText;
+          color: CanvasText;
+        }
+      }
+      h1 {
+        margin-bottom: 0;
+      }
+      /* The sheet runs to the edges */
+      .cells {
+        grid-column: 1 / -1;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        max-width: none;
+        min-height: 40px;
+        margin: 0;
+        padding-inline: 24px;
+      }
+      .bar b {
+        min-width: 4ch;
+        font-weight: 600;
+      }
+      .viewport {
+        position: relative;
+        overflow: auto;
+        border-block: 1px solid var(--edge);
+      }
+      [role="grid"] {
+        width: max-content;
+        outline: none;
+      }
+      [role="row"] {
+        display: flex;
+        height: var(--row);
+      }
+      [role="row"] > * {
+        width: var(--column);
+        padding: 0 6px;
+        overflow: hidden;
+        border: solid var(--line);
+        border-width: 0 1px 1px 0;
+        line-height: calc(var(--row) - 1px);
+        white-space: nowrap;
+      }
+      [role="columnheader"],
+      [role="rowheader"] {
+        background: var(--page);
+        color: var(--muted);
+        font-size: 0.8125rem;
+        text-align: center;
+      }
+      [aria-rowindex="1"] {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+      [role="columnheader"]:first-child,
+      [role="rowheader"] {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        width: var(--head);
+      }
+      .number {
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+      }
+      .error {
+        color: var(--bad);
+      }
+      [aria-selected="true"] {
+        outline: 2px solid var(--edge);
+        outline-offset: -2px;
+      }
+      [role="grid"]:focus-visible [aria-selected="true"] {
+        outline-color: var(--accent);
+      }
+      /* The selected cell's row scrolled out: the focus shows on the sheet */
+      .viewport:has([role="grid"]:focus-visible:not([aria-activedescendant])) {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+      .viewport .editor {
+        position: absolute;
+        width: var(--column);
+        height: var(--row);
+        min-height: 0;
+        padding: 0 5px;
+        border-radius: 0;
+      }
+      .cells [role="status"] {
+        min-height: 1.5em;
+        margin: 12px 24px 0;
+        color: var(--muted);
+      }
+      @media (width < 40rem) {
+        .bar {
+          padding-inline: 16px;
+        }
+        .cells [role="status"] {
+          margin-inline: 16px;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Cells</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A spreadsheet in which an edit recalculates only the cells that depend on it: a signal per
+        formula, a <code>computed</code> per value, and DOM only for the rows in view.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Type a new price in B2: only the cells that depend on it flash, and the line under the sheet
+        counts them.
+      </p>
+      <p>
+        Arrow keys move, <kbd>Enter</kbd> edits and keeps, and <kbd>Esc</kbd> puts back. A formula
+        starts with an equals sign: <code>=B2*C2</code>, or <code>=SUM(D2:D4)</code>. A reference to
+        text gives <code>#VALUE!</code>.
+      </p>
+    </aside>
+  </body>
+</html>
