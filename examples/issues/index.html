@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New issue · stage1/lite</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0066cc, #58a6ff);
+        --width: 800px;
+      }
+      form {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 220px;
+        grid-template-rows: auto auto auto 1fr;
+        gap: 16px 32px;
+      }
+      form > label {
+        display: grid;
+        gap: 6px;
+        font-weight: 500;
+      }
+      form > label > * {
+        width: 100%;
+        font-weight: 400;
+      }
+      textarea {
+        resize: vertical;
+      }
+      /* Beside the text, as an issue tracker has them */
+      #triage-fields {
+        grid-area: 1 / 2 / span 4;
+        display: grid;
+        align-content: start;
+        gap: 24px;
+        padding: 0;
+        border: 0;
+      }
+      #triage-fields > legend {
+        position: absolute;
+        clip-path: inset(50%);
+      }
+      form > p {
+        margin: 0;
+      }
+      repo-picker {
+        display: block;
+      }
+      /* What the element lets a page style: the parts of its shadow tree */
+      repo-picker::part(group) {
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      repo-picker::part(legend) {
+        margin-bottom: 4px;
+        padding: 0;
+        font-weight: 500;
+      }
+      repo-picker::part(status) {
+        margin: 0;
+        color: var(--muted);
+      }
+      repo-picker::part(row) {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding-block: 6px;
+        border-bottom: 1px solid var(--line);
+      }
+      repo-picker::part(retry) {
+        margin-top: 4px;
+        padding: 4px 12px;
+        border: 1px solid var(--edge);
+        border-radius: var(--radius);
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+      }
+      @media (pointer: coarse) {
+        repo-picker::part(retry) {
+          min-height: 40px;
+        }
+      }
+      repo-picker:disabled {
+        opacity: 0.6;
+      }
+      @media (width < 40rem) {
+        form {
+          grid-template: auto / minmax(0, 1fr);
+        }
+        #triage-fields {
+          grid-area: auto;
+        }
+      }
+      #requests {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-family: var(--mono);
+      }
+      .ok {
+        color: var(--good);
+      }
+      .failed {
+        color: var(--bad);
+      }
+      .aborted {
+        color: var(--muted);
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>New issue</h1>
+      <form>
+        <label>Title <input name="title" required /></label>
+        <label>Description <textarea name="body" rows="4"></textarea></label>
+        <fieldset id="triage-fields">
+          <legend>Triage</legend>
+          <repo-picker name="labels" from="labels" value="bug" required
+            >Labels (at least one)</repo-picker
+          >
+          <repo-picker name="assignees" from="members">Assignees</repo-picker>
+        </fieldset>
+        <p><button>Create issue</button></p>
+        <p><output></output></p>
+      </form>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A form control as a custom element: its value and DOM are made once, and a
+        <code>lease</code> holds the shared lists while it is connected.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Clear Bug, and create the issue: the browser asks for a label at the picker, as it does at
+        any field left invalid. Then take away the right to triage: both pickers are disabled with
+        the fieldset around them.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake server</h2>
+        <p>It answers after 0.5 s.</p>
+        <p>
+          <label>
+            <input id="triage" type="checkbox" checked autocomplete="off" /> You may triage: set
+            labels and assignees
+          </label>
+        </p>
+        <p>
+          <label><input id="fail-next" type="checkbox" /> Fail the next request</label>
+        </p>
+        <h3>Requests</h3>
+        <ul id="requests"></ul>
+      </section>
+    </aside>
+  </body>
+</html>

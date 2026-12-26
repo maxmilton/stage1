@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>API shapes · stage1</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#7c3aed, #a78bfa);
+        --width: 960px;
+      }
+      .all,
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+      }
+      .all {
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      .all button {
+        --fill: var(--accent);
+        min-width: 88px;
+        border-color: transparent;
+        color: var(--on-accent);
+      }
+      .panels {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+        gap: 16px;
+      }
+      .panel {
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+      }
+      .panel h2 {
+        margin: 0;
+      }
+      .panel h2 + p {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 4px 16px;
+      }
+      .time {
+        margin: 16px 0 8px;
+        font-size: 1.5rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .controls {
+        margin: 0;
+      }
+      .controls button:first-child {
+        min-width: 64px;
+      }
+      .controls + p {
+        margin: 12px 0 0;
+      }
+      .laps {
+        margin: 8px 0 0;
+        padding: 0;
+        list-style: none;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>API shapes</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        One stopwatch written in six API shapes: stage1's own, and those of alien-signals, Preact
+        Signals, Solid, Svelte, and Zustand, all in one graph.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Start all, then stop one of them. The six are signals in one graph, whatever their shape:
+        one <code>effect</code> counts those that run, and one <code>batch</code> starts them all.
+      </p>
+    </aside>
+  </body>
+</html>

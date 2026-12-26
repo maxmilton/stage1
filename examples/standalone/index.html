@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lakeside Web Day 2027</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0f766e, #14b8a6);
+        --width: 720px;
+      }
+      main > p {
+        color: var(--muted);
+      }
+      main ol {
+        margin: 0 0 24px;
+        padding: 0;
+        list-style: none;
+      }
+      li {
+        display: grid;
+        grid-template-columns: 96px 1fr 88px 32px;
+        gap: 0 16px;
+        align-items: center;
+        min-height: 48px;
+        border-top: 1px solid var(--line);
+      }
+      main > ol li:last-child {
+        border-bottom: 1px solid var(--line);
+      }
+      section li {
+        grid-template-columns: 1fr auto;
+      }
+      /* The talk a link in My day goes to */
+      li:target {
+        background: var(--tint);
+      }
+      time {
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+      }
+      strong {
+        font-weight: 500;
+      }
+      li span {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      [aria-pressed] {
+        padding: 0;
+        border: 0;
+        font-size: 1.25rem;
+        line-height: 1;
+      }
+      [aria-pressed="true"] {
+        color: var(--accent);
+      }
+      @media (width < 40rem) {
+        main > ol li {
+          grid-template-columns: 80px 1fr 40px;
+          padding-block: 8px;
+        }
+        li span {
+          grid-area: 2 / 2;
+        }
+        [aria-pressed] {
+          grid-area: 1 / 3 / span 2;
+        }
+      }
+    </style>
+    <!-- No build: the browser maps stage1/standalone to the prebuilt dist/standalone.mjs, served
+         beside this page. A script that fails to load leaves the page as it is -->
+    <script type="importmap">
+      { "imports": { "stage1/standalone": "./stage1.mjs" } }
+    </script>
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <!-- As a server sends it: it works without JavaScript. The @ markers name what the script
+         enhances; it removes them -->
+    <main>
+      <h1>Lakeside Web Day 2027</h1>
+      <p>Saturday 13 March 2027. Times are in <span @zone>UTC</span>.</p>
+      <section @mine hidden>
+        <h2>My day</h2>
+        <ol @picks></ol>
+      </section>
+      <h2>Talks</h2>
+      <ol @talks>
+        <li id="opening">
+          <time datetime="2027-03-13T08:30Z">08:30</time> <strong>Opening</strong>
+          <span>Main hall</span>
+        </li>
+        <li id="slow-phones">
+          <time datetime="2027-03-13T09:00Z">09:00</time> <strong>Fast pages on slow phones</strong>
+          <span>Main hall</span>
+        </li>
+        <li id="forms">
+          <time datetime="2027-03-13T09:00Z">09:00</time> <strong>Forms that forgive</strong>
+          <span>Room 2</span>
+        </li>
+        <li id="click-cost">
+          <time datetime="2027-03-13T10:15Z">10:15</time> <strong>The cost of a click</strong>
+          <span>Main hall</span>
+        </li>
+        <li id="colour">
+          <time datetime="2027-03-13T10:15Z">10:15</time> <strong>Colour for everyone</strong>
+          <span>Room 2</span>
+        </li>
+        <li id="no-build">
+          <time datetime="2027-03-13T11:30Z">11:30</time> <strong>Shipping without a build</strong>
+          <span>Main hall</span>
+        </li>
+        <li id="offline">
+          <time datetime="2027-03-13T13:30Z">13:30</time> <strong>Offline first, for real</strong>
+          <span>Main hall</span>
+        </li>
+        <li id="testing">
+          <time datetime="2027-03-13T13:30Z">13:30</time> <strong>Testing what users see</strong>
+          <span>Room 2</span>
+        </li>
+        <li id="animation">
+          <time datetime="2027-03-13T15:00Z">15:00</time> <strong>Animation on a budget</strong>
+          <span>Main hall</span>
+        </li>
+        <li id="closing">
+          <time datetime="2027-03-13T16:15Z">16:15</time> <strong>Closing panel</strong>
+          <span>Main hall</span>
+        </li>
+      </ol>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A conference schedule that works without its script, which adds stars and local times:
+        <code>stage1/standalone</code>, with no build step.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Star a few talks, then reload the page, or open it in a second tab: the stars are there.
+        Turn JavaScript off, and the page still lists the whole day, in UTC.
+      </p>
+    </aside>
+  </body>
+</html>

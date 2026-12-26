@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book seats</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#7c3aed, #a78bfa);
+      }
+      /* The bar is outside main, so the notes stand beside both */
+      header {
+        display: flex;
+        gap: 24px;
+        align-items: center;
+        min-height: 56px;
+        padding-inline: 24px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+      }
+      header h1 {
+        min-height: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      main {
+        grid-template-columns: minmax(0, 700px) 260px;
+        gap: 32px;
+        justify-content: center;
+        padding: 24px 16px 32px;
+      }
+      main > section {
+        grid-column: auto;
+      }
+      main ul {
+        margin: 0 0 16px;
+        padding: 0;
+        list-style: none;
+      }
+      /* The step's own button, the first in its section */
+      section > button:first-of-type {
+        --fill: var(--accent);
+        margin-top: 16px;
+        border-color: transparent;
+        color: var(--on-accent);
+      }
+      .seats {
+        overflow-x: auto;
+        /* Room for the focus ring, which the scrolling box would clip */
+        padding: 4px;
+      }
+      .seats::before {
+        content: "Stage";
+        display: block;
+        margin: 0 0 16px 28px;
+        padding: 4px;
+        border: 1px solid var(--edge);
+        border-radius: var(--radius);
+        color: var(--muted);
+        font-size: 0.875rem;
+        text-align: center;
+      }
+      [role="row"] {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 4px;
+      }
+      /* An aisle where the price changes, after row D */
+      [role="row"]:nth-child(5) {
+        margin-top: 20px;
+      }
+      [role="rowheader"] {
+        flex: none;
+        align-self: center;
+        width: 24px;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      [role="gridcell"] {
+        flex: none;
+        width: 24px;
+        min-height: 24px;
+        padding: 0;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        font-variant-numeric: tabular-nums;
+      }
+      @media (pointer: coarse) {
+        [role="gridcell"] {
+          width: 40px;
+          height: 40px;
+        }
+      }
+      [aria-selected="true"] {
+        --fill: var(--accent);
+        border-color: var(--accent);
+        color: var(--on-accent);
+      }
+      /* Sold: no longer a button to look at */
+      [role="gridcell"][aria-disabled="true"] {
+        --fill: var(--line);
+        border-color: transparent;
+      }
+      section:last-child li {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding-block: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      [role="alert"] {
+        color: var(--warn);
+      }
+      output {
+        font-weight: 600;
+      }
+      @media (width < 64rem) {
+        main {
+          grid-template-columns: minmax(0, 700px);
+        }
+      }
+      /* The order stands beside the map: on a screen with no room for the notes as well, they go
+         under both */
+      @media (75rem <= width < 98rem) {
+        body:has(> aside) {
+          display: block;
+        }
+        main {
+          min-height: 0;
+          border-inline-end: 0;
+        }
+        aside {
+          position: static;
+        }
+      }
+      @media (width >= 98rem) {
+        body:has(> aside) {
+          grid-template-rows: auto 1fr;
+        }
+        header {
+          border-inline-end: 1px solid var(--line);
+        }
+        main {
+          min-height: calc(100dvh - 57px);
+        }
+        aside {
+          grid-area: 1 / 2 / span 2;
+        }
+      }
+      @media (width < 40rem) {
+        header {
+          padding-inline: 16px;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <header><h1>Book seats</h1></header>
+    <main></main>
+    <aside aria-label="Notes">
+      <p>
+        A seat map drawn by stage1 inside a Preact app: one model outside both, followed with
+        <code>sub</code> and <code>computed</code>, and a <code>lease</code> on the live sales.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Pick a few seats, and wait: other buyers take one every 1.5 s, and a seat you picked may be
+        the next. The faded ones are sold. On the map, the arrow keys move from seat to seat.
+      </p>
+    </aside>
+  </body>
+</html>
