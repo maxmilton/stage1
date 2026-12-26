@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inbox · stage1</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      main {
+        display: grid;
+        grid-template-columns: minmax(260px, 2fr) 3fr;
+        padding: 0 24px;
+      }
+      h1 {
+        grid-row: 1;
+        margin: 0 -24px;
+      }
+      /* The inbox lays its parts out on the page's grid: its buttons in the bar, the list at the
+         left, and what is open at the right */
+      .inbox {
+        display: contents;
+      }
+      .inbox > header {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        grid-area: 1 / 1 / auto / -1;
+        justify-self: end;
+      }
+      .inbox > :not(header, .side),
+      #signed-out {
+        grid-column: 1;
+        margin-inline-end: 16px;
+      }
+      .inbox > h2,
+      #signed-out {
+        margin-top: 16px;
+      }
+      .inbox > p,
+      .side > .blank {
+        margin-block: 0 8px;
+        color: var(--muted);
+      }
+      p:empty,
+      h2:empty {
+        display: none;
+      }
+      /* One filled button: a new message */
+      .inbox > header button:first-child {
+        --fill: var(--accent);
+        border-color: transparent;
+        color: var(--on-accent);
+      }
+      .inbox > ul {
+        margin-block: 0 32px;
+        padding: 0;
+        list-style: none;
+      }
+      .inbox li {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 8px;
+        align-items: center;
+        margin-inline-start: -8px;
+        padding: 0 8px;
+        border-top: 1px solid var(--line);
+      }
+      .inbox li:has([aria-current]) {
+        background: var(--tint);
+      }
+      .inbox li > :not([name="open"]) {
+        margin: 8px 0;
+      }
+      [name="open"] {
+        flex: 1;
+        min-width: 160px;
+        padding: 8px 0;
+        border: 0;
+        background: none;
+        text-align: start;
+      }
+      [name="open"]:hover {
+        background: none;
+        text-decoration: underline;
+      }
+      [name="open"] > * {
+        display: block;
+        overflow-wrap: anywhere;
+      }
+      .state {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      .side {
+        grid-area: 2 / 2 / span 9 / auto;
+        min-height: 400px;
+        padding: 16px 0 32px 24px;
+        border-inline-start: 1px solid var(--line);
+      }
+      .side:has(article, form) > .blank {
+        display: none;
+      }
+      .pane {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 0 16px;
+      }
+      .pane > :not(h2, .actions) {
+        grid-column: 1 / -1;
+      }
+      .pane h2 {
+        font-size: 1.125rem;
+      }
+      .actions {
+        grid-column: 2;
+      }
+      .pane dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0 12px;
+        margin-bottom: 12px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .body {
+        white-space: pre-wrap;
+      }
+      .composer {
+        margin-bottom: 24px;
+      }
+      .composer label {
+        display: grid;
+        gap: 4px;
+        margin-bottom: 12px;
+        font-size: 0.875rem;
+      }
+      button + button {
+        margin-inline-start: 8px;
+      }
+      header button + button {
+        margin: 0;
+      }
+      /* A message on its way opens nothing, but is there to be read */
+      [name="open"][aria-disabled="true"] {
+        color: var(--muted);
+        opacity: 1;
+      }
+      @media (width >= 75rem) {
+        .side {
+          min-height: calc(100dvh - 57px);
+        }
+      }
+      @media (width < 40rem) {
+        main {
+          display: block;
+          padding-inline: 16px;
+        }
+        main h1 {
+          margin-inline: -16px;
+        }
+        /* What is open takes the list's place, and Close gives it back. The note on signing out, after
+           the header, stays */
+        .inbox:has(article, form) > :not(header, header + p, .side) {
+          display: none;
+        }
+        .inbox > header {
+          padding-top: 16px;
+        }
+        .inbox > :not(header, .side),
+        #signed-out {
+          margin-inline-end: 0;
+        }
+        .inbox li {
+          margin-inline-end: -8px;
+        }
+        .side {
+          min-height: 0;
+          margin-top: 16px;
+          padding-inline-start: 0;
+          border-top: 1px solid var(--line);
+          border-inline-start: 0;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1 tabindex="-1">Inbox</h1>
+      <p id="signed-out" hidden>
+        You are signed out. <button id="sign-in" type="button">Sign in</button>
+      </p>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        Send mail with time to undo, while the list stays right: a <code>task</code> for the
+        server's list, a <code>scope</code> per send, and a <code>computed</code> over both.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Write to someone and send it. The message is in the list at once, and Undo takes it back
+        before the server ever hears of it. Refresh while one is on its way: it keeps its place.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake server</h2>
+        <p>
+          It answers after 0.6 s, with new mail at each Refresh. Undo is offered for 5 s after Send.
+        </p>
+        <label
+          ><input id="fail-next" type="checkbox" autocomplete="off" /> Fail the next send</label
+        >
+      </section>
+    </aside>
+  </body>
+</html>

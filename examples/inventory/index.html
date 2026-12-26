@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inventory · stage1</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#b45309, #fb923c);
+        --width: 720px;
+      }
+      table {
+        width: 100%;
+        margin-bottom: 32px;
+      }
+      tbody th {
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      /* The numbers line up under their headings */
+      [aria-label="Stock"] :is(th, td):nth-child(n + 3),
+      [aria-label="Lines"] :is(th, td):nth-child(3) {
+        text-align: end;
+      }
+      [aria-label="Stock"] :is(th, td):last-child,
+      [aria-label="Lines"] :is(th, td):last-child {
+        padding-inline-end: 0;
+        text-align: end;
+      }
+      [aria-label="Lines"] {
+        margin-block: 16px;
+      }
+      [aria-label="Lines"] :is(th, td):nth-child(4) {
+        padding-inline-start: 12px;
+      }
+      .refused td:nth-child(4) {
+        color: var(--bad);
+      }
+      p:empty {
+        display: none;
+      }
+      form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: end;
+      }
+      form label {
+        display: grid;
+        gap: 6px;
+        font-weight: 500;
+      }
+      form input {
+        width: 160px;
+        font-weight: 400;
+      }
+      #found,
+      [role="status"] {
+        margin: 8px 0 0;
+        color: var(--muted);
+      }
+      .draft > p:last-child {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      /* Receive is what the page is for; Add line, a step to it */
+      form button:not([type="button"]) {
+        --fill: var(--surface);
+        border-color: var(--edge);
+        color: var(--ink);
+      }
+      .draft > p:last-child button:first-child {
+        --fill: var(--accent);
+        border-color: transparent;
+        color: var(--on-accent);
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Stock room</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        Receive a delivery in which a wrong line fails alone: a <code>transaction</code> with a
+        savepoint per line, and a preview that is the same receipt thrown away.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Add 5 of <kbd>BT-250</kbd>: its shelf has space for 4, so the line is refused, and nothing
+        of it counts. Add 12 of <kbd>GT-250</kbd> as well, then receive: only that line changes the
+        stock.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake catalogue</h2>
+        <p>
+          It answers after 0.6 s. It knows every code in the stock table, and CF-1000, which this
+          room does not stock.
+        </p>
+        <label>
+          <input id="fail-next" type="checkbox" autocomplete="off" /> Fail the next lookup
+        </label>
+      </section>
+    </aside>
+  </body>
+</html>

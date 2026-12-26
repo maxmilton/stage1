@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hacker News · stage1</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#b45309, #fb923c);
+        --width: 800px;
+      }
+      /* The bar is outside main, so the notes stand beside both */
+      header {
+        display: flex;
+        gap: 24px;
+        align-items: center;
+        min-height: 56px;
+        padding-inline: 24px;
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+      }
+      header nav {
+        display: flex;
+        gap: 24px;
+      }
+      header a {
+        color: inherit;
+        font-weight: 500;
+        text-decoration: none;
+      }
+      header a:hover {
+        text-decoration: underline;
+      }
+      main h1 {
+        min-height: 0;
+        margin: 24px 0 16px;
+        padding: 0;
+        border: 0;
+      }
+      main a {
+        color: inherit;
+        text-decoration-color: var(--edge);
+      }
+      main a:hover {
+        text-decoration-color: currentcolor;
+      }
+      ol {
+        margin: 16px 0;
+        padding-inline-start: 32px;
+        font-variant-numeric: tabular-nums;
+      }
+      ol li {
+        padding-block: 8px;
+      }
+      ol li::marker {
+        color: var(--muted);
+      }
+      ol li > a {
+        font-weight: 500;
+        text-decoration: none;
+      }
+      ol li > a:hover {
+        text-decoration: underline;
+      }
+      small,
+      .meta,
+      .head {
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      small {
+        margin-inline-start: 8px;
+      }
+      .meta {
+        margin: 0;
+      }
+      p:empty {
+        display: none;
+      }
+      .status button {
+        margin-inline-start: 12px;
+      }
+      .pager,
+      .head {
+        display: flex;
+        gap: 16px;
+        align-items: baseline;
+      }
+      .thread,
+      .thread ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      /* A rule for each level of replies */
+      .thread ul {
+        padding-inline-start: 16px;
+        border-inline-start: 1px solid var(--line);
+      }
+      .thread > li {
+        padding-block: 8px;
+        border-top: 1px solid var(--line);
+      }
+      .head {
+        gap: 8px;
+        margin: 8px 0 4px;
+      }
+      .head a {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .head button {
+        min-height: 24px;
+        padding: 0 6px;
+        border-color: transparent;
+        color: inherit;
+        font-family: var(--mono);
+      }
+      .head + div > p {
+        margin-bottom: 8px;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 8px 24px;
+        margin-bottom: 24px;
+      }
+      @media (width >= 75rem) {
+        body:has(> aside) {
+          grid-template-rows: auto 1fr;
+        }
+        header {
+          border-inline-end: 1px solid var(--line);
+        }
+        main {
+          min-height: calc(100dvh - 57px);
+        }
+        aside {
+          grid-area: 1 / 2 / span 2;
+        }
+      }
+      @media (width < 40rem) {
+        header {
+          padding-inline: 16px;
+        }
+      }
+      aside select {
+        margin-inline-start: 8px;
+      }
+      #requests {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-family: var(--mono);
+      }
+      .ok {
+        color: var(--good);
+      }
+      .failed {
+        color: var(--bad);
+      }
+      .aborted {
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <nav aria-label="Feeds">
+        <a href="#/top">Top</a>
+        <a href="#/new">New</a>
+        <a href="#/ask">Ask</a>
+        <a href="#/show">Show</a>
+      </nav>
+    </header>
+    <main></main>
+    <script type="module" src="./main.ts"></script>
+    <aside aria-label="Notes">
+      <p>
+        A reader in which each route is a page with its own loads: a <code>scope</code> per page,
+        <code>task</code>, <code>reloadable</code>, and <code>abortable</code>.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Set the latency to 1.5 s, open a story, and go Back before it has loaded: the requests of
+        the page you left are aborted. Fail the requests as well, to see a page say so and try
+        again.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake server</h2>
+        <p>
+          <label>
+            Latency
+            <select id="latency" autocomplete="off">
+              <option value="0">none</option>
+              <option value="300" selected>300 ms</option>
+              <option value="1500">1.5 s</option>
+              <option value="5000">5 s</option>
+            </select>
+          </label>
+        </p>
+        <p>
+          <label><input id="failing" type="checkbox" autocomplete="off" /> Fail requests</label>
+        </p>
+        <h3>Requests</h3>
+        <ul id="requests"></ul>
+      </section>
+    </aside>
+  </body>
+</html>
