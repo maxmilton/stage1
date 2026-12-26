@@ -30,6 +30,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - run: bun install --cwd=examples --frozen-lockfile
       - run: bun run build
       - run: bun run test:ci --coverage-reporter=text --coverage-reporter=lcov
       - run: bun run test:prod
@@ -98,5 +99,6 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - run: bun install --cwd=examples --frozen-lockfile
       - run: bun run build
       - run: bun run lint

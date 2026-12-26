@@ -1,0 +1,9 @@
+{
+  "name": "stage1-examples",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "preact": "11.3.0",
+    "stage1": "link:.."
+  }
+}

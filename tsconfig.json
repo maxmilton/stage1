@@ -28,7 +28,6 @@
 
     "types": ["bun"]
   },
-  "include": ["*.config.js", "build.ts", "examples", "src", "test"],
-  // Its own program (its tsconfig.json): its module augmentation would reach every file here
-  "exclude": ["examples/disposable"]
+  // Each examples/<name>/ is a program of its own (its tsconfig.json; lint:ts checks every one)
+  "include": ["*.config.js", "build.ts", "examples/*.ts", "src", "test"]
 }

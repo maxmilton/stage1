@@ -1,0 +1,262 @@
+/*
+ * The look the examples share. Nothing here is about stage1: skip it.
+ * It styles elements, in a layer: whatever a page's own <style> says wins. <main> is the app and
+ * <aside> the notes on it. A page sets --accent, one colour for its main action, its selection, and
+ * its live values; and --width, that of the column its app takes in the middle of <main>.
+ */
+@layer theme {
+  :root {
+    color-scheme: light dark;
+    --page: light-dark(#f8f9fa, #1c1c1e);
+    --surface: light-dark(#fff, #2c2c2e);
+    --ink: light-dark(#212529, #f2f2f7);
+    --muted: light-dark(#5c636a, #aeaeb2);
+    --line: light-dark(#dee2e6, #48484a);
+    --edge: light-dark(#868e96, #8e8e93);
+    --accent: light-dark(#0066cc, #58a6ff);
+    --on-accent: light-dark(#fff, #1c1c1e);
+    --tint: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    --good: light-dark(#0f766e, #14b8a6);
+    --warn: light-dark(#b45309, #fb923c);
+    --bad: light-dark(#dc2626, #ff8f87);
+    --width: 960px;
+    --radius: 6px;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    background: var(--page);
+    color: var(--ink);
+    accent-color: var(--accent);
+  }
+  * {
+    box-sizing: border-box;
+  }
+  [hidden] {
+    display: none !important;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  body {
+    margin: 0;
+    font:
+      0.9375rem/1.5 system-ui,
+      sans-serif;
+  }
+  main {
+    display: grid;
+    grid-template-columns: minmax(24px, 1fr) minmax(0, var(--width)) minmax(24px, 1fr);
+    align-content: start;
+    min-width: 0;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  /* The app's bar */
+  h1 {
+    min-height: 56px;
+    margin: 0 0 24px;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--line);
+    font-size: 1.125rem;
+    line-height: 1.5;
+  }
+  main > * {
+    grid-column: 2;
+  }
+  main > h1 {
+    grid-column: 1 / -1;
+  }
+  aside {
+    padding: 16px 24px 32px;
+    font-size: 0.875rem;
+  }
+  aside section {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+  /* The notes beside the app where there is room, so that both are in view; else under it */
+  @media (width >= 75rem) {
+    body:has(> aside) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+    }
+    main {
+      min-height: 100dvh;
+      border-inline-end: 1px solid var(--line);
+    }
+    aside {
+      position: sticky;
+      align-self: start;
+      top: 0;
+    }
+  }
+  @media (width < 40rem) {
+    main {
+      grid-template-columns: 16px minmax(0, 1fr) 16px;
+    }
+    h1 {
+      padding-inline: 16px;
+    }
+    aside {
+      padding-inline: 16px;
+    }
+  }
+
+  h2,
+  h3 {
+    margin: 0 0 8px;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  aside h2,
+  h3 {
+    font-size: 0.875rem;
+  }
+  p {
+    max-width: 65ch;
+    margin: 0 0 12px;
+  }
+  a {
+    color: var(--accent);
+  }
+  code,
+  kbd {
+    font-family: var(--mono);
+    font-size: 0.95em;
+  }
+  kbd {
+    padding: 0 4px;
+    white-space: nowrap;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  /* --fill is a button's colour at rest: hover and press mix from it. A filled one keeps its border,
+     clear: forced colours draw it */
+  button {
+    --fill: var(--surface);
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    background: var(--fill);
+    color: var(--ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 100ms ease;
+  }
+  button:hover {
+    background: color-mix(in srgb, var(--fill), var(--ink) 8%);
+  }
+  button:active {
+    background: color-mix(in srgb, var(--fill), var(--ink) 16%);
+  }
+  /* A form's own button is what the form is for */
+  form button:not([type="button"]) {
+    --fill: var(--accent);
+    border-color: transparent;
+    color: var(--on-accent);
+  }
+  /* Under a finger. Important: a page's smaller button grows too */
+  @media (pointer: coarse) {
+    button,
+    select {
+      min-height: 40px !important;
+    }
+    input:not([type="checkbox"], [type="radio"]) {
+      min-height: 40px;
+    }
+  }
+  button:disabled,
+  [aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    max-width: 100%;
+    min-height: 32px;
+    padding: 4px 8px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+  }
+  [type="checkbox"],
+  [type="radio"] {
+    margin: 0 4px 0 0;
+    vertical-align: -1px;
+  }
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 8px 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  table {
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: 8px 12px 8px 0;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+  }
+  thead th,
+  dt,
+  legend {
+    color: var(--muted);
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+  dl {
+    margin: 0;
+  }
+  dd {
+    margin: 0;
+  }
+  dd,
+  td,
+  output {
+    font-variant-numeric: tabular-nums;
+  }
+
+  dialog {
+    padding: 24px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+  }
+  dialog::backdrop {
+    background: rgb(0 0 0 / 0.4);
+  }
+
+  /* Forced colours drop the tints that show a choice. Important: a page's own rules set them */
+  @media (forced-colors: active) {
+    [aria-pressed="true"],
+    [aria-selected="true"],
+    button[aria-current] {
+      forced-color-adjust: none;
+      background: Highlight !important;
+      color: HighlightText !important;
+    }
+    li[aria-current],
+    li:target {
+      border: 2px solid Highlight !important;
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  // The base every example's tsconfig.json extends; Bun reads it too. The package's types, and
+  // stage1/macro and stage1/standalone, come from dist/: mapped to source here, examples start,
+  // build, type-check, and test without a build of the library, and never against a stale one. (In
+  // the root tsconfig.json these paths would redirect the tests of the published types.)
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "stage1": ["../src/index.ts"],
+      "stage1/semilite": ["../src/semilite/index.ts"],
+      "stage1/lite": ["../src/lite/index.ts"],
+      "stage1/ultralite": ["../src/ultralite/index.ts"],
+      "stage1/macro": ["../src/macro.ts"],
+      "stage1/standalone": ["../src/standalone/index.ts"]
+    }
+  },
+  "include": ["*.ts"]
+}

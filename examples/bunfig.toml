@@ -1,0 +1,16 @@
+#:schema https://www.schemastore.org/bunfig.json
+
+# examples/ is a package of its own (stage1 linked from this checkout, and Preact), so that the root
+# package.json, which npm users install, stays free of them. Bun reads no bunfig.toml above its cwd:
+# this repeats the root's [install] settings.
+[install]
+auto = "disable"
+peer = false
+ignoreScripts = true
+linker = "isolated"
+hoist = false # pedantic; no phantom dependencies
+minimumReleaseAge = 604800 # 7 days
+
+# `bun test` from here; from the root, the root's preload applies
+[test]
+preload = ["../test/setup.ts"]
