@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Team · stage1</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0066cc, #58a6ff);
+        --width: 640px;
+      }
+      .members table {
+        width: 100%;
+      }
+      .members th {
+        font-weight: 500;
+      }
+      .members td:last-child {
+        padding-inline-end: 0;
+        text-align: end;
+      }
+      button + button {
+        margin-inline-start: 8px;
+      }
+      dialog {
+        width: min(24rem, calc(100% - 32px));
+      }
+      dialog h2 {
+        margin-bottom: 16px;
+        font-size: 1.125rem;
+      }
+      .fields {
+        display: grid;
+        gap: 16px;
+      }
+      .fields label {
+        display: grid;
+        gap: 6px;
+        font-weight: 500;
+      }
+      .fields :is(input, select) {
+        font-weight: 400;
+      }
+      .fields input:invalid {
+        border-color: var(--bad);
+      }
+      .fields small {
+        margin-top: -8px;
+        color: var(--muted);
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        margin: 24px 0 0;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Team</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        Ask a question in a modal dialog and wait for the answer: a <code>scope</code> per dialog,
+        made <code>within</code> the page that asks, and <code>inject</code> for who is signed in.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        You are signed in as Maya Chen: edit Maya, and the dialog does not let you change your own
+        role. Press <kbd>Esc</kbd> or Cancel to change nothing.
+      </p>
+    </aside>
+  </body>
+</html>

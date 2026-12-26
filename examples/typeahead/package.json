@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "NODE_ENV=production bun build ./index.html --outdir=dist --production",
+    "start": "bun ./index.html"
+  }
+}

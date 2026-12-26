@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign up · stage1/semilite</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0066cc, #58a6ff);
+        --width: 360px;
+      }
+      .sign-up label {
+        display: grid;
+        gap: 6px;
+        margin-top: 16px;
+        font-weight: 500;
+      }
+      .sign-up label:first-child {
+        margin-top: 0;
+      }
+      .sign-up input {
+        min-height: 40px;
+        font-weight: 400;
+      }
+      .sign-up input:user-invalid {
+        border-color: var(--bad);
+      }
+      .sign-up :is(small, p) {
+        display: block;
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      .sign-up p:has(button) {
+        margin-top: 24px;
+      }
+      .sign-up button {
+        width: 100%;
+        min-height: 40px;
+      }
+      #requests {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-family: var(--mono);
+      }
+      .ok {
+        color: var(--good);
+      }
+      .failed {
+        color: var(--bad);
+      }
+      .aborted {
+        color: var(--muted);
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Sign up</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A form the browser validates, with the two rules it cannot: <code>computed</code> and
+        <code>effect</code> hand it the verdicts, on the semilite tier.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Type <kbd>max</kbd> as the username and pause: the server says it is taken. Then sign up as
+        <kbd>neo</kbd>, which is free when checked, but which someone else takes just before you do.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake server</h2>
+        <p>It answers after 0.6 s. The names admin, max, and root are taken.</p>
+        <p>
+          <label>
+            <input id="fail-next" type="checkbox" autocomplete="off" /> Fail the next request
+          </label>
+        </p>
+        <h3>Requests</h3>
+        <ul id="requests"></ul>
+      </section>
+    </aside>
+  </body>
+</html>

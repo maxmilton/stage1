@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Typeahead</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#0f766e, #14b8a6);
+        --width: 480px;
+      }
+      label {
+        font-weight: 500;
+      }
+      .typeahead input {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin-top: 6px;
+      }
+      /* The list hangs from its box: one outline around both */
+      input[aria-expanded="true"] {
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+      }
+      [role="listbox"] {
+        margin: 0;
+        padding: 4px;
+        list-style: none;
+        border: 1px solid var(--edge);
+        border-top: 0;
+        border-radius: 0 0 var(--radius) var(--radius);
+        box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+      }
+      [role="option"] {
+        padding: 6px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      [role="option"]:not([aria-selected]):hover {
+        background: var(--tint);
+      }
+      [aria-selected="true"] {
+        background: var(--accent);
+        color: var(--on-accent);
+      }
+      .loading [role="listbox"] {
+        opacity: 0.5;
+      }
+      [role="status"] {
+        min-height: 1.5em;
+        margin: 8px 0;
+        color: var(--muted);
+      }
+      .loading [role="status"]::after {
+        content: "Searching…";
+      }
+      /* What was picked: the shopping list */
+      main > ol {
+        margin: 16px 0 0;
+        padding: 0;
+        list-style-position: inside;
+      }
+      main > ol li {
+        padding-block: 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      #requests {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-family: var(--mono);
+      }
+      .ok {
+        color: var(--good);
+      }
+      .failed {
+        color: var(--bad);
+      }
+      .aborted {
+        color: var(--muted);
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Shopping list</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        Search as you type, with one request per pause, cancelled when the query changes: an
+        <code>effect</code> and its cleanup, and <code>trigger</code> to retry.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Type <kbd>pea</kbd> a letter at a time, slowly, then again fast, and watch the requests: a
+        pause sends one, and typing on aborts it if it is still on its way. Pick a product with the
+        arrow keys and Enter.
+      </p>
+      <section aria-labelledby="fake">
+        <h2 id="fake">Fake server</h2>
+        <p>
+          It answers after 0.15 to 0.75 s, by the query. The first search for <kbd>co</kbd> fails,
+          to be retried.
+        </p>
+        <h3>Requests</h3>
+        <ul id="requests"></ul>
+      </section>
+    </aside>
+  </body>
+</html>
