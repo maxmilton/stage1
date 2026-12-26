@@ -132,7 +132,7 @@ sub(selected, (next) => {
 - Use stable keys other than `NaN`: the selection recipe compares keys with `===`, while reconciliation also uses `Map`. Several selections over one list (selected, focused) are independent subscriptions.
 - On `stage1/ultralite`, a write to the selection from a list callback runs its subscription inside the reconcile, against rows that are half done: unsupported.
 
-[`examples/select.ts`](examples/select.ts) is this composition, tested.
+Examples: [`examples/typeahead`](examples/typeahead/typeahead.ts) selects by node (the active option), [`examples/inbox`](examples/inbox/inbox.ts) by key, and [`examples/market`](examples/market/watchlist.ts) by key with such a `Map`.
 
 ### Signal types
 
@@ -591,7 +591,7 @@ The cost, against a record of signals with `get` and `set` (bench's store suite,
 
 stage1 does not write the accessors for you. A helper that installs them at run time from field names (the removed `reactive()`, or a binder given the names) shares one getter and one setter among every key, so each access site in them sees every key. Against written-out accessors (record `research-bind-20261128-1037`, the same machine) both forms ran 1.18–1.21× on JSC and 1.09–1.11× on node over the suite, reading up to 2.2× slower, and tied over the suite on Chrome's TurboFan (its read16 1.35×) and Maglev, to save only the accessors' text per key for about 90–110 B (brotli, after terser or swc) of their own. A build step, such as a compiler, can write the accessors.
 
-Example (tested, not exported): [`examples/pager.ts`](examples/pager.ts), a pager's view model.
+Example: [`examples/api-shapes`](examples/api-shapes) writes one stopwatch in six shapes, this class ([`accessor.ts`](examples/api-shapes/accessor.ts), its signals private) among them.
 
 ### Transactions (`stage1`, `stage1/semilite`, `stage1/lite`)
 
@@ -706,7 +706,7 @@ const app = scope(() => {
 - **Errors** reach the caller as an effect body's do: from `when` itself, or from the write that ran `predicate`. A throwing `predicate` keeps waiting on what it read before the throw; a throwing `fn` is not called again.
 - **`predicate` is pure**: it reads, and writes, disposes and creates nothing (nothing checks this); it returns a boolean, not a promise.
 
-To await a condition, wrap it: the promise settles once, and a cleanup registered with `defer` rejects it if the caller's owner is disposed first. Call it under an owner. Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return a plain value until it holds (see `task` below).
+To await a condition, wrap it: the promise settles once, and a cleanup registered with `defer` rejects it if the caller's owner is disposed first. Call it under an owner. Code after the `await` runs with no owner, and the condition is waited for once: an identity that changes later (a logout, another login) is not followed, so use it for terminal conditions (ready, closed). Inside a `task`, read the condition in `fn` instead, and return `IDLE` until it holds (see `task` below).
 
 ```ts
 import { defer, when } from "stage1";
@@ -722,7 +722,33 @@ const waitUntil = (predicate: () => boolean): Promise<void> =>
 
 An app that does not import `when` ships none of it. Measurements: [`bench/suites/when`](bench/suites/when/README.md).
 
-The lite tiers have no `when` (it needs an owner): use `sub` with self-disposal for one signal's condition, [`examples/when-lite.ts`](examples/when-lite.ts) (tested, not exported; the same code runs on each lite tier, imported from it).
+The lite tiers have no `when` (it needs an owner). For one signal's condition, use a subscription that disposes itself; the same code runs on each lite tier, imported from it:
+
+```ts
+import { dispose, type Effect, type ReadonlySignal, sub } from "stage1/lite";
+
+const whenSource = <T>(
+  source: ReadonlySignal<T>,
+  predicate: (value: T) => boolean,
+  fn: (value: T) => void,
+): Effect | undefined => {
+  if (predicate(source.v)) {
+    fn(source.v);
+    return undefined; // it held already: there is nothing to cancel
+  }
+  const handle = sub(source, (value) => {
+    if (predicate(value)) {
+      dispose(handle); // first: `fn` may write the source
+      fn(value);
+    }
+  });
+  return handle; // dispose it to cancel
+};
+```
+
+- **Only `source` is followed**: another signal that `predicate` reads does not run it again when written.
+- **`predicate` is pure**: the subscription's first call sees the value checked just before, so it never holds there, where `handle` has no value yet.
+- **On `stage1/ultralite`** `source` must have no other subscription.
 
 ### Async data (`stage1`)
 
@@ -731,9 +757,7 @@ An effect's or scope's cleanup already gives async work what it needs, and writi
 ```ts
 import { effect, get, signal, untracked } from "stage1";
 
-async function loadData(key: number, abort: AbortSignal) {
-  // ... your async code e.g. fetch
-}
+declare function loadData(key: number, abort: AbortSignal): Promise<string>; // your async code, e.g. fetch
 
 const id = signal(1);
 const out = document.createElement("p");
@@ -794,12 +818,12 @@ Which to use:
 | --- | --- |
 | follows signals, and whose outcome something reads as state | `task(() => load(get(key)))` (below) |
 | follows signals and paints | the recipe |
-| an event starts (a submit, a button, a row's refresh) | the recipe, the last load's cleanup in a variable, called on the next start and on disposal via `defer`; or [`examples/latest.ts`](examples/latest.ts), which keeps it for you |
-| runs once, when a component is made | the recipe in a scope ([`examples/once.ts`](examples/once.ts)) |
+| an event starts (a submit, a button, a row's refresh) | the recipe, the last load's cleanup in a variable, called on the next start and on disposal via `defer`; or [`examples/sign-up/latest.ts`](examples/sign-up/latest.ts) (copy it), whose `stop` is that cleanup |
+| runs once, when a component is made | the recipe in a scope |
 | begins something (a subscription, a mounted view), or delivers many times | an effect or scope that owns it, with the flag |
 | depends on another load | a `task` whose `fn` returns `IDLE` until the other's value carries the current key, or a scope per key (above) |
 
-Examples (tested, not exported; copy them): [`examples/once.ts`](examples/once.ts) loads once when a component is created (no helper needed); [`examples/search.ts`](examples/search.ts) is search as you type with abort and list rows; [`examples/latest.ts`](examples/latest.ts) is one load at a time, the newest start's, its outcome given to a handler; [`examples/select.ts`](examples/select.ts) selects a list's row by key (see "Selecting a row"). With `task` (below): [`examples/profile.ts`](examples/profile.ts) is a keyed load with abort and refresh, [`examples/todos.ts`](examples/todos.ts) a list with an optimistic add, [`examples/posts.ts`](examples/posts.ts) one task waiting for another, and [`examples/validate.ts`](examples/validate.ts) a debounced check.
+Examples: [`examples/typeahead`](examples/typeahead/searches.ts) is the recipe as you type, with a pause, an abort, and a retry, and [`examples/sign-up`](examples/sign-up/check.ts) the same on `stage1/semilite`, beside a submit that is one load at a time. With `task` (below): [`examples/inbox`](examples/inbox/mail.ts) is a list with optimistic sends, [`examples/hacker-news`](examples/hacker-news/hacker-news.ts) one task waiting for another, and [`examples/inventory`](examples/inventory/delivery.ts) a debounced lookup.
 
 **`task(fn)`** runs `fn` in an effect and holds its outcome in a signal: `const user = task(() => fetchUser(get(id)))` gives `{ status, value, error }` records, `status` being `TaskStatus.Pending`, `TaskStatus.Ready`, `TaskStatus.Error`, or `TaskStatus.Idle` (a const enum), and keeps the last value while pending and after an error. `task(fn, fallback)` holds `fallback` as the value until the first one lands (an empty list, say), and while there is nothing to load (another task's value is not there yet) `fn` returns `IDLE`, which drops the load in flight and the last value: the task is idle, with the fallback as its value, as before its first load (so a view that shows only the value, such as a list, needs no branch for it). A `set` of it is an ordinary write: the load in flight lands over it. It applies the flag, `then(ok, err)` and the `try` for you, and development builds check for the loops it can see; calling the loader `untracked` stays with you, and `abortable` (below) aborts. What stays with you (inputs, reading it, keys, lifetime, lists, writes) and its recipes are in the header of [`src/composables/task.ts`](src/composables/task.ts).
 
@@ -946,7 +970,7 @@ The full contracts are in the headers of [`src/composables/lease.ts`](src/compos
 | before | now |
 | --- | --- |
 | `list(parent, items, key, create, update?)` | `const rows = list(parent, key, create, update?, drop?)`, then `sub(items, rows)` |
-| `mark(selected, list, fn)`, `mark(selected, map, fn)` | removed: compose the selection beside the list (see "Selecting a row"; [`examples/select.ts`](examples/select.ts)); with a map, `sub(selected, fn)` over its `get` |
+| `mark(selected, list, fn)`, `mark(selected, map, fn)` | removed: compose the selection beside the list (see "Selecting a row"); with a map, `sub(selected, fn)` over its `get` |
 | `dispose(list)`, `dispose(mark)` | pass the handle returned by `sub`, or its owner, to `dispose` |
 | type `List` | none: the rows function is `(items: readonly T[]) => void` |
 | `stage1`: rows own what `create` makes | rows own nothing unless `drop` disposes it (see "Owners") |

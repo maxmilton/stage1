@@ -15,7 +15,7 @@
 //   failing check retains the reads made before the throw. A throw from `fn` is terminal.
 //   Errors propagate through the same boundaries as effect errors.
 //
-// See examples/when-lite.ts for a single-signal alternative in tiers without owners.
+// See README "One-shot conditions" for a single-signal alternative in tiers without owners.
 
 // oxlint-disable node/no-process-env
 

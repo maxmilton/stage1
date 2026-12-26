@@ -75,8 +75,8 @@
 // - Direct writes to the task do not cancel the load. Its result can overwrite local edits.
 //   Guard progress writes against stale runs and keep optimistic edits in a separate signal.
 //
-// Examples include examples/profile.ts (abort and refresh), examples/todos.ts (optimistic
-// updates), examples/posts.ts (dependent tasks) and examples/validate.ts (debounced lookup).
+// Repository examples include examples/inbox (optimistic sends, abort and refresh),
+// examples/hacker-news (dependent tasks) and examples/inventory (debounced lookup).
 //
 // Implementation
 // - Each run has its own landing slots. A key can recur and a record can be restored by

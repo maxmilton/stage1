@@ -1827,6 +1827,139 @@ describe("rows that own effects (through drop)", () => {
   });
 });
 
+describe("the README's selection by key", () => {
+  /** README "Selecting a row", by key, over new signals; disposed at the end of the block (`using`). */
+  const picker = (initial: readonly Item[], key: string) => {
+    const items = signal(initial);
+    const selected = signal(key);
+    const parent = document.createElement("div");
+    const root = scope(() => {
+      let id: string | undefined;
+      let lit: HTMLElement | undefined;
+      let shown: readonly Item[] = [];
+      const paint = (row: HTMLElement, on: boolean): void => {
+        row.className = on ? "on" : "";
+      };
+      const rows = list(
+        parent,
+        "id",
+        (item: Item) => {
+          const row = createRow(item);
+          if (item.id === id) paint((lit = row), true);
+          return row;
+        },
+        updateRow,
+      );
+      sub(items, (next) => {
+        rows(next);
+        shown = next;
+        if (lit && !lit.parentNode) lit = undefined;
+      });
+      sub(selected, (next) => {
+        id = next;
+        const shownItems = shown;
+        const { length } = shownItems;
+        let i = 0;
+        while (i < length && shownItems[i].id !== next) i++;
+        const row = parent.children[i] as HTMLElement | undefined;
+        if (row === lit) return;
+        if (lit) paint(lit, false);
+        lit = row;
+        if (row) paint(row, true);
+      });
+    });
+    return {
+      items,
+      selected,
+      parent,
+      /** The labels of the rows marked selected. */
+      on: (): string[] => Array.from(parent.querySelectorAll(".on"), (row) => row.textContent),
+      [Symbol.dispose]: (): void => {
+        dispose(root);
+      },
+    };
+  };
+
+  test("marks the selected key's row, and only it", () => {
+    expect.assertions(1);
+    using p = picker(lettered("abc"), "b");
+    expect(p.on()).toEqual(["b"]);
+  });
+
+  test("moves the mark when the selection changes", () => {
+    expect.assertions(1);
+    using p = picker(lettered("abc"), "b");
+    set(p.selected, "c");
+    expect(p.on()).toEqual(["c"]);
+  });
+
+  test("marks nothing for a key no row has, and unmarks the row before", () => {
+    expect.assertions(1);
+    using p = picker(lettered("abc"), "b");
+    set(p.selected, "z");
+    expect(p.on()).toEqual([]);
+  });
+
+  test("marks a row made later for the selected key", () => {
+    expect.assertions(2);
+    using p = picker(lettered("ab"), "z");
+    expect(p.on()).toEqual([]);
+    set(p.items, lettered("azb"));
+    expect(p.on()).toEqual(["z"]);
+  });
+
+  test("keeps the mark on its row through a reorder and a new item with the same key", () => {
+    expect.assertions(1);
+    using p = picker(lettered("abc"), "b");
+    set(p.items, [
+      { id: "c", label: "c" },
+      { id: "b", label: "Beta" },
+      { id: "a", label: "a" },
+    ]);
+    expect(p.on()).toEqual(["Beta"]);
+  });
+
+  test("lets a removed selected row go and never touches it again", () => {
+    expect.assertions(1);
+    using p = picker(lettered("abc"), "b");
+    const [, removed] = p.parent.children;
+    set(p.items, lettered("ac"));
+    set(p.selected, "c");
+    // Out of the DOM, so never unmarked
+    expect([p.on(), removed.className]).toEqual([["c"], "on"]);
+  });
+
+  test("marks the row made again for the selected key after a clear", () => {
+    expect.assertions(1);
+    using p = picker(lettered("ab"), "b");
+    set(p.items, []);
+    set(p.items, lettered("bc"));
+    expect(p.on()).toEqual(["b"]);
+  });
+
+  // Either subscription may run first at the batch's end: each write order, over each kind of change
+  test.each([
+    ["the new key's row is new", "ab", "abc", "c"],
+    ["the new key's row is kept", "abc", "cb", "c"],
+    ["the old key's row goes and the new key's row is new", "ab", "ad", "d"],
+    ["the old key's row goes and the new key has no row", "ab", "a", "z"],
+  ])(
+    "a batch that writes the items and the selection marks one right row: %s",
+    (_name, from, to, key) => {
+      expect.assertions(2);
+      for (const itemsFirst of [true, false]) {
+        using p = picker(lettered(from), "b");
+        batch(() => {
+          if (itemsFirst) set(p.items, lettered(to));
+          set(p.selected, key);
+          if (!itemsFirst) set(p.items, lettered(to));
+        });
+        expect(p.on()).toEqual(to.includes(key) ? [key] : []);
+      }
+    },
+  );
+});
+
 // Dev builds warn when what rows make outlives them: the list tells the full core when a create or
 // update runs. Production builds warn nothing
 describe("dev row warnings", () => {

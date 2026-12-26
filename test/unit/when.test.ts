@@ -1,10 +1,13 @@
 // What when promises (src/composables/when.ts: its header and JSDoc): `fn` once, the first time
 // `predicate` holds, run as the caller's code; the effect is gone before `fn` runs. Run in both
-// modes: `bun test` (development checks on) and `NODE_ENV=production bun test`.
+// modes: `bun test` (development checks on) and `NODE_ENV=production bun test`. Then the README's
+// recipe for one signal's condition on the tiers that have no owners, and so no `when`.
 
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import { when } from "../../src/composables/when.ts";
+import * as lite from "../../src/lite/index.ts";
 import { list } from "../../src/reconcile.ts";
+import * as semilite from "../../src/semilite/index.ts";
 import {
   batch,
   computed,
@@ -22,6 +25,7 @@ import {
   trigger,
   within,
 } from "../../src/signal.ts";
+import * as ultralite from "../../src/ultralite/index.ts";
 import { own } from "../fixtures/async.ts";
 
 // oxlint-disable-next-line node/no-process-env
@@ -971,3 +975,98 @@ describe("when", () => {
     });
   });
 });
+
+type Tier = Pick<typeof lite, "dispose" | "set" | "signal" | "sub">;
+
+describe.each([
+  ["stage1/semilite", semilite as unknown as Tier],
+  ["stage1/lite", lite],
+  ["stage1/ultralite", ultralite as unknown as Tier],
+])(
+  "the README's condition on one signal, on %s",
+  (_tier, { dispose: end, set: write, signal: make, sub: follow }) => {
+    const whenSource = <T>(
+      source: lite.ReadonlySignal<T>,
+      predicate: (value: T) => boolean,
+      fn: (value: T) => void,
+    ): lite.Effect | undefined => {
+      if (predicate(source.v)) {
+        fn(source.v);
+        return undefined;
+      }
+      // oxlint-disable-next-line oxclippy/let-and-return -- the binding is the self-reference
+      const handle = follow(source, (value) => {
+        if (predicate(value)) {
+          end(handle);
+          fn(value);
+        }
+      });
+      return handle;
+    };
+    const isReady = (status: string): boolean => status === "ready";
+
+    test("a value that already matches calls fn with it before whenSource returns", () => {
+      expect.assertions(1);
+      const seen: string[] = [];
+      const pending = whenSource(make("ready"), isReady, (status) => {
+        seen.push(status);
+      });
+      expect([seen, pending]).toEqual([["ready"], undefined]);
+    });
+
+    test("a write that matches calls fn once, with that value", () => {
+      expect.assertions(1);
+      const status = make("idle");
+      const seen: string[] = [];
+      whenSource(status, isReady, (value) => {
+        seen.push(value);
+      });
+      for (const value of ["loading", "ready", "idle", "ready"]) write(status, value);
+      expect(seen).toEqual(["ready"]);
+    });
+
+    test("fn's write to the source does not call fn again", () => {
+      expect.assertions(1);
+      const n = make(0);
+      let calls = 0;
+      whenSource(
+        n,
+        (value) => value > 0,
+        (value) => {
+          // A bound: without the disposal first, ultralite's nested call would never end
+          if (++calls < 3) write(n, value + 1);
+        },
+      );
+      write(n, 1);
+      expect(calls).toBe(1);
+    });
+
+    test("disposing the returned subscription first cancels fn", () => {
+      expect.assertions(1);
+      const status = make("idle");
+      let calls = 0;
+      const pending = whenSource(status, isReady, () => {
+        calls++;
+      });
+      if (pending) end(pending);
+      write(status, "ready");
+      expect(calls).toBe(0);
+    });
+
+    test("a write to another signal the predicate reads does not check it", () => {
+      expect.assertions(1);
+      const status = make("ready");
+      const enabled = make(false);
+      let calls = 0;
+      whenSource(
+        status,
+        (value) => enabled.v && isReady(value),
+        () => {
+          calls++;
+        },
+      );
+      write(enabled, true);
+      expect(calls).toBe(0);
+    });
+  },
+);

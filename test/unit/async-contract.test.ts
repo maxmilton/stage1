@@ -1035,7 +1035,7 @@ describe("abortable", () => {
     expect(captured.aborted).toBe(true);
   });
 
-  // examples/latest.ts is for that
+  // examples/sign-up/latest.ts is for that
   test("trap: from events, within one scope, calls do not end each other", async () => {
     expect.assertions(1);
     const told: number[] = [];

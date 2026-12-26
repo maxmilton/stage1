@@ -29,7 +29,7 @@
 // - A subscription keeps its resources across callbacks. For latest-only delivery, dispose
 //   the previous call's scope and start a new one. For a list row, dispose it in `drop`.
 //   Event handlers using `within(parent, …)` share a lifetime. Calls can overlap and each
-//   registers cleanup. See examples/latest.ts for replacement on each event.
+//   registers cleanup. See examples/sign-up/latest.ts for replacement on each event.
 // - Give shared work a shared owner (e.g. `leaseScope`). Use a separate lifetime for saves
 //   that should survive a change of inputs.
 //

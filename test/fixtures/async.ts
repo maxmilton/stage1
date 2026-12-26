@@ -1,4 +1,4 @@
-// Shared by the async tests (test/unit: task, abortable, reloadable, async-*, and examples) and
+// Shared by the async tests (test/unit: task, abortable, reloadable, and async-*) and
 // their subprocess script (./landing-error.ts): loads settled by hand, scopes that end with a block,
 // what catches a subscriber's throw, a value whose display throws, and the subprocess run. A module of
 // its own, not a test file: importing a test file would run its tests again in the importer.
@@ -70,33 +70,6 @@ export const loader = <A, T>(
 };
 
 /**
- * A promise whose `then` catches the promise it returns: a subscriber's throw while an outcome
- * lands rejects that promise, which would fail the test as an unhandled rejection.
- */
-export class Caught<T> extends Promise<T> {
-  /** What the promise the last `then` returned rejected with (undefined: it fulfilled). */
-  public rejected: Promise<unknown> | undefined;
-
-  // Promise.resolve passes it through, so the code under test calls this then(); and then() returns
-  // plain promises, so catching one does not recurse
-  static {
-    Reflect.defineProperty(this.prototype, "constructor", { value: Promise });
-  }
-
-  // oxlint-disable-next-line unicorn/no-thenable -- catches what the code under test's then() returns
-  public override then<A = T, B = never>(
-    ok?: ((value: T) => A | PromiseLike<A>) | null,
-    err?: ((error: unknown) => B | PromiseLike<B>) | null,
-  ): Promise<A | B> {
-    // oxlint-disable-next-line promise/prefer-await-to-then -- the then() under test
-    const p = super.then(ok, err);
-    // oxlint-disable-next-line promise/prefer-await-to-then, promise/prefer-await-to-callbacks -- catches it without awaiting it
-    this.rejected = p.then(noop, (error: unknown) => error);
-    return p;
-  }
-}
-
-/**
  * Runs `fn`, and catches the promise that each `then` called in it returns: a subscriber's throw
  * while an outcome lands rejects that promise, which would fail the test as an unhandled rejection.
  * Returns what `fn` returned, and what those promises were rejected with.
@@ -137,12 +110,18 @@ export const poison = {
 };
 
 /**
- * What a process reports when displaying or publishing `example`'s outcome throws
+ * What a process reports when displaying or publishing the outcome of `scenario` throws
  * (./landing-error.ts): stdout, stderr, and the signal that killed it, if any.
  */
-export const report = async (example: string): Promise<string> => {
+export const report = async (scenario: string): Promise<string> => {
   const proc = Bun.spawn(
-    [process.execPath, "--preload", "./test/setup.ts", "test/fixtures/landing-error.ts", example],
+    [
+      process.execPath,
+      "--preload",
+      `${import.meta.dir}/../setup.ts`,
+      `${import.meta.dir}/landing-error.ts`,
+      scenario,
+    ],
     // A bound: a run that never ends (a reload loop) is killed, and the test says so
     { stderr: "pipe", timeout: 5000 },
   );

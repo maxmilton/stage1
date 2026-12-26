@@ -1,14 +1,13 @@
-// Subprocess fixture for test/unit/examples.test.ts and test/unit/task.test.ts: bun test fails the
-// running test on an unhandled rejection (Bun 1.4.4), so whether a throw while displaying or
-// publishing a load's outcome is reported as one is observed here.
-// Run: bun --preload ./test/setup.ts <this file>
-// once|search|task|thenable. At exit it prints each unhandled rejection's reason, one per line.
-// A script, not a test: its top level is the scenario
-// oxlint-disable vitest/require-hook
-import { Profile } from "../../examples/once.ts";
-import { Search } from "../../examples/search.ts";
+// Subprocess fixture for test/unit/async-recipes.test.ts and task.test.ts: bun test fails the running
+// test on an unhandled rejection (Bun 1.4.4), so whether a throw while displaying or publishing a
+// load's outcome is reported as one is observed here.
+// Run: bun --preload <test/setup.ts> <this file> recipe|task|thenable. At exit it prints each
+// unhandled rejection's reason, one per line.
+// A script, not a test: its top level is the scenario; then(ok, err) is the README recipe's
+// oxlint-disable vitest/require-hook promise/prefer-await-to-callbacks promise/prefer-await-to-then
+// oxlint-disable promise/prefer-catch
 import { task } from "../../src/composables/task.ts";
-import { effect, get, scope, signal } from "../../src/signal.ts";
+import { effect, get, scope, signal, untracked } from "../../src/signal.ts";
 import { poison } from "./async.ts";
 
 const reasons: string[] = [];
@@ -22,13 +21,45 @@ process.on("exit", () => {
   process.stdout.write(reasons.join("\n"));
 });
 
+/** The recipe's loader: a user whose display throws. */
+const loadData = (_key: number, _abort: AbortSignal): Promise<typeof poison> =>
+  Promise.resolve(poison);
+
 switch (process.argv[2]) {
-  case "once":
-    Profile(document.body, () => Promise.resolve(poison));
+  // The README's "Async data" recipe, as written there
+  case "recipe": {
+    const id = signal(1);
+    effect(() => {
+      const key = get(id);
+      const controller = new AbortController();
+      let live = true;
+      const show = (text: string): void => {
+        if (live) {
+          live = false;
+          document.body.textContent = text;
+        }
+      };
+      try {
+        untracked(() => loadData(key, controller.signal)).then(
+          (user) => {
+            show(user.name);
+          },
+          (error: unknown) => {
+            show(`error: ${String(error)}`);
+          },
+        );
+      } catch (error) {
+        show(`error: ${String(error)}`);
+      }
+      return () => {
+        if (live) {
+          live = false;
+          controller.abort();
+        }
+      };
+    });
     break;
-  case "search":
-    Search(document.body, signal("a"), () => Promise.resolve([poison]));
-    break;
+  }
   case "task":
     scope(() => {
       const user = task(() => Promise.resolve(poison));
@@ -59,5 +90,5 @@ switch (process.argv[2]) {
     break;
   }
   default:
-    throw new Error(`unknown example: ${process.argv[2]}`);
+    throw new Error(`unknown case: ${process.argv[2]}`);
 }

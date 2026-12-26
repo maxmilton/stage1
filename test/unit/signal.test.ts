@@ -7691,3 +7691,103 @@ describe.if(DEV)("Diagnostics: dev checks", () => {
     expect(() => get(other.signal(0))).toThrow(/^stage1: get of an object, not a signal/u);
   });
 });
+
+// README "State patterns": the class as written there
+describe("the README's class with accessors", () => {
+  class Pager {
+    public readonly $offset = signal(0);
+    public readonly $limit: Signal<number>;
+    public readonly $total = signal(0);
+    public readonly $pages = computed(() => Math.max(1, Math.ceil(this.total / this.limit)));
+
+    public constructor(limit: number) {
+      this.$limit = signal(limit);
+    }
+
+    public get offset(): number {
+      return get(this.$offset);
+    }
+    public set offset(value: number) {
+      set(this.$offset, Math.max(0, value));
+    }
+
+    public get limit(): number {
+      return get(this.$limit);
+    }
+    public set limit(value: number) {
+      batch(() => {
+        set(this.$limit, value);
+        set(this.$offset, 0);
+      });
+    }
+
+    public get total(): number {
+      return get(this.$total);
+    }
+    public set total(value: number) {
+      set(this.$total, value);
+    }
+
+    public get page(): number {
+      return Math.floor(this.offset / this.limit);
+    }
+    public get pages(): number {
+      return get(this.$pages);
+    }
+  }
+
+  test("an effect follows the keys it reads, and a setter that batches runs it once", () => {
+    expect.assertions(1);
+    const pager = new Pager(10);
+    pager.total = 100;
+    const seen: number[][] = [];
+    const root = scope(() => {
+      effect(() => {
+        seen.push([pager.page, pager.pages]);
+      });
+    });
+    pager.offset = 30;
+    pager.limit = 50;
+    dispose(root);
+    expect(seen).toEqual([
+      [0, 10],
+      [3, 10],
+      [0, 2],
+    ]);
+  });
+
+  test("a computed key that stays the same runs nothing", () => {
+    expect.assertions(1);
+    const pager = new Pager(10);
+    pager.total = 25;
+    const seen: number[] = [];
+    const root = scope(() => {
+      effect(() => {
+        seen.push(pager.pages);
+      });
+    });
+    pager.total = 28;
+    dispose(root);
+    expect(seen).toEqual([3]);
+  });
+
+  test("a key's signal takes a subscription", () => {
+    expect.assertions(1);
+    const pager = new Pager(10);
+    const seen: number[] = [];
+    const handle = sub(pager.$limit, (limit) => {
+      seen.push(limit);
+    });
+    pager.limit = 20;
+    dispose(handle);
+    expect(seen).toEqual([10, 20]);
+  });
+
+  test("a key with no setter is read only", () => {
+    expect.assertions(1);
+    const pager = new Pager(10);
+    expect(() => {
+      (pager as { pages: number }).pages = 1;
+    }).toThrow(TypeError);
+  });
+});

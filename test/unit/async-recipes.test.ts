@@ -40,7 +40,7 @@ import {
   untracked,
   within,
 } from "../../src/signal.ts";
-import { loader, never, noop, own, shown, turn } from "../fixtures/async.ts";
+import { loader, never, noop, own, report, shown, turn } from "../fixtures/async.ts";
 
 describe("the README's recipe", () => {
   /** The recipe, its loader, and what it showed. */
@@ -137,6 +137,49 @@ describe("the README's recipe", () => {
     await turn();
     m.made.end();
     expect(m.out).toStrictEqual(["cached"]);
+  });
+
+  // For a load that runs once, when a component is made: the scope's cleanup is the effect's
+  test("in a scope, its end aborts the load in flight and drops its outcome", async () => {
+    expect.assertions(1);
+    const l = loader<number, string>();
+    const out: string[] = [];
+    const made = scope(() => {
+      const controller = new AbortController();
+      let live = true;
+      const show = (text: string): void => {
+        if (live) {
+          live = false;
+          out.push(text);
+        }
+      };
+      l.load(1, controller.signal).then(show, noop);
+      return () => {
+        if (live) {
+          live = false;
+          controller.abort();
+        }
+      };
+    });
+    dispose(made);
+    await l.calls[0].resolve("one");
+    expect([out, l.calls[0].abort?.aborted]).toStrictEqual([[], true]);
+  });
+
+  test("a load that has landed is not aborted by the next run", async () => {
+    expect.assertions(1);
+    const l = loader<number, string>();
+    const m = recipe(l.load);
+    await l.calls[0].resolve("one");
+    set(m.id, 2);
+    m.made.end();
+    expect(l.calls[0].abort?.aborted).toBe(false);
+  });
+
+  // In a process of its own: bun test fails the test that an unhandled rejection reaches
+  test("what a subscriber throws as the outcome is shown is reported as an unhandled rejection", async () => {
+    expect.assertions(1);
+    expect(await report("recipe")).toBe("Error: reader");
   });
 
   // Why it is then(ok, err): a subscriber's throw must not be shown as the load's
@@ -402,7 +445,7 @@ describe("steps of a load", () => {
 });
 
 describe("local changes", () => {
-  // A set of the task is taken away by the load in flight: todos.ts
+  // A set of the task is taken away by the load in flight (examples/inbox)
   test("an optimistic value in a signal of its own, combined in a computed, outlives a landing", async () => {
     expect.assertions(1);
     const l = loader<number, string>();
