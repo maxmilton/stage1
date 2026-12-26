@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Game of Life · stage1</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#2a7f46, #52b56f);
+        --width: 100%;
+      }
+      .life {
+        display: grid;
+        gap: 16px;
+        /* A drag that leaves the board selects no text (Chromium would) */
+        user-select: none;
+      }
+      /* In the app's bar: beside the title where there is room, else under it */
+      main {
+        position: relative;
+        container-type: inline-size;
+      }
+      h1 {
+        margin-bottom: 0;
+        border: 0;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-inline: calc(50% - 50cqi);
+        padding: 0 calc(50cqi - 50%) 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      @container (width >= 44rem) {
+        h1 {
+          margin-bottom: 24px;
+          border-bottom: 1px solid var(--line);
+        }
+        .controls {
+          position: absolute;
+          top: 0;
+          inset-inline-end: 24px;
+          height: 56px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+        }
+      }
+      .controls button:first-child {
+        --fill: var(--accent);
+        min-width: 80px;
+        border-color: transparent;
+        color: var(--on-accent);
+      }
+      .controls label {
+        margin-inline-start: 16px;
+      }
+      .controls select {
+        margin-inline-start: 4px;
+      }
+      @media (width < 40rem) {
+        .controls label {
+          margin-inline-start: 0;
+        }
+      }
+      /* No border: the pointer finds its cell by the canvas's box. Touches draw: they do not
+         scroll */
+      canvas {
+        display: block;
+        width: 100%;
+        /* As wide as the page, but no taller than the window */
+        max-width: max(640px, calc((100dvh - 170px) * 96 / 56));
+        outline: 1px solid var(--line);
+        touch-action: none;
+      }
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 24px;
+      }
+      .stats div {
+        display: flex;
+        gap: 8px;
+      }
+      .stats dd {
+        min-width: 4ch;
+        font-weight: 600;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Game of Life</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        The same game on a plane with no edges, in a view that follows the population: a tick and a
+        <code>computed</code> per tile of cells, made <code>within</code> the page's scope as the
+        population spreads and disposed behind it, and a <code>computed</code> for the view.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Play the R-pentomino: five cells take 1,103 generations to settle, the view zooms out to
+        keep them all in sight, and the tiles are counted as they come and go. Draw on the board
+        with the pointer. Far out, 1,024 cells from the start, the plane ends.
+      </p>
+      <h2>The rules</h2>
+      <p>
+        At each step, a live cell with two or three live neighbours lives on, a dead cell with
+        exactly three comes alive, and every other cell is dead.
+      </p>
+    </aside>
+  </body>
+</html>

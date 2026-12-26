@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Game of Life · stage1/semilite</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#2a7f46, #52b56f);
+        --width: 100%;
+      }
+      .life {
+        display: grid;
+        gap: 16px;
+        /* A drag that leaves the board selects no text (Chromium would) */
+        user-select: none;
+      }
+      /* In the app's bar: beside the title where there is room, else under it */
+      main {
+        position: relative;
+        container-type: inline-size;
+      }
+      h1 {
+        margin-bottom: 0;
+        border: 0;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-inline: calc(50% - 50cqi);
+        padding: 0 calc(50cqi - 50%) 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      @container (width >= 44rem) {
+        h1 {
+          margin-bottom: 24px;
+          border-bottom: 1px solid var(--line);
+        }
+        .controls {
+          position: absolute;
+          top: 0;
+          inset-inline-end: 24px;
+          height: 56px;
+          margin: 0;
+          padding: 0;
+          border: 0;
+        }
+      }
+      .controls button:first-child {
+        --fill: var(--accent);
+        min-width: 80px;
+        border-color: transparent;
+        color: var(--on-accent);
+      }
+      .controls label {
+        margin-inline-start: 16px;
+      }
+      .controls select {
+        margin-inline-start: 4px;
+      }
+      @media (width < 40rem) {
+        .controls label {
+          margin-inline-start: 0;
+        }
+      }
+      /* No border: the pointer finds its cell by the board's box. Touches draw: they do not
+         scroll */
+      .board {
+        display: grid;
+        /* As wide as the page, but no taller than the window */
+        max-width: max(640px, calc((100dvh - 170px) * 96 / 56));
+        outline: 1px solid var(--line);
+        touch-action: none;
+      }
+      /* The colour is the data: forced colours keep it */
+      .on {
+        forced-color-adjust: none;
+        background: #2f8f4f;
+      }
+      .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 24px;
+      }
+      .stats div {
+        display: flex;
+        gap: 8px;
+      }
+      .stats dd {
+        min-width: 4ch;
+        font-weight: 600;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Game of Life</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        Conway's game, in which a step works out only the cells next to a change: a signal and a
+        <code>computed</code> per cell, and one <code>batch</code> per step so that every cell
+        changes at once, on the semilite tier.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Step the glider gun, and compare the cells recalculated with the 5,376 on the board: the
+        first step reads them all, and the next only those near a change. Play the diehard: it is
+        gone after 130 generations, and the game pauses. Draw on the board with the pointer. Its
+        edges wrap around.
+      </p>
+      <h2>The rules</h2>
+      <p>
+        At each step, a live cell with two or three live neighbours lives on, a dead cell with
+        exactly three comes alive, and every other cell is dead.
+      </p>
+    </aside>
+  </body>
+</html>
