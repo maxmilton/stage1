@@ -35,7 +35,10 @@ document.querySelector<HTMLButtonElement>("#burst")!.onclick = () => {
 };
 
 const log = document.querySelector(".log")!;
-/** Gives the log the rows that fill the window, less 120 pixels for what is under it. */
+/**
+ * Gives the log the rows that fill the window, less 120 pixels: for the button under it, and the
+ * gallery's bar at the bottom of a phone.
+ */
 const fit = (): void => {
   const top = log.getBoundingClientRect().top + window.scrollY;
   set(rows, Math.max(12, Math.floor((window.innerHeight - top - 120) / ROW)));

@@ -3,7 +3,7 @@
 // tree. The page's clock is paused: each test runs it past the fake server's answers. The title is
 // typed key by key.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, small, test } from "../e2e.ts";
 
 /** The fake server's answer time, as main.ts sets it. */
 const LATENCY = 500;
@@ -25,6 +25,20 @@ const values = (page: Page): Promise<string[][]> =>
 const typeTitle = async (page: Page, text: string): Promise<void> => {
   await page.getByRole("textbox", { name: "Title" }).click();
   await page.keyboard.type(text);
+};
+
+/** Loads the lists again, and fails that load: each picker offers Retry. */
+const failLoad = async (page: Page): Promise<void> => {
+  await page.getByRole("checkbox", { name: "Fail the next request" }).check();
+  // Every picker out of the page and back: the lists' next first holder loads them again
+  await page.evaluate(async () => {
+    const pickers = [...document.querySelectorAll("repo-picker")];
+    const parent = pickers[0].parentElement!;
+    for (const each of pickers) each.remove();
+    await Promise.resolve(); // after the releases
+    parent.append(...pickers);
+  });
+  await page.clock.runFor(LATENCY);
 };
 
 test.describe("issues", () => {
@@ -157,16 +171,7 @@ test.describe("issues", () => {
   });
 
   test("after a failed load, Enter on Retry loads the lists again", async ({ page }) => {
-    await page.getByRole("checkbox", { name: "Fail the next request" }).check();
-    // Every picker out of the page and back: the lists' next first holder loads them again
-    await page.evaluate(async () => {
-      const pickers = [...document.querySelectorAll("repo-picker")];
-      const parent = pickers[0].parentElement!;
-      for (const each of pickers) each.remove();
-      await Promise.resolve(); // after the releases
-      parent.append(...pickers);
-    });
-    await page.clock.runFor(LATENCY);
+    await failLoad(page);
     const labels = page.getByRole("group", { name: "Labels" });
     await labels.getByRole("button", { name: "Retry" }).focus();
     await page.keyboard.press("Enter");
@@ -174,5 +179,15 @@ test.describe("issues", () => {
     await page.clock.runFor(LATENCY);
     await expect(box(page, "Alan Turing")).toBeVisible();
     await expect(box(page, "Bug")).toBeFocused();
+  });
+
+  test.describe("under a finger", () => {
+    test.use({ hasTouch: true, viewport: { width: 375, height: 667 } });
+
+    test("the Retry of a failed load is at least 40 pixels high", async ({ page }) => {
+      await failLoad(page);
+      await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
+      expect(await small(page)).toEqual([]);
+    });
   });
 });

@@ -22,7 +22,6 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], channel: "chromium" } },
-    // It emulates no coarse pointer
-    { name: "firefox", use: devices["Desktop Firefox"], grepInvert: /under a finger/u },
+    { name: "firefox", use: devices["Desktop Firefox"] },
   ],
 });

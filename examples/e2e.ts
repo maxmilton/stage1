@@ -16,6 +16,16 @@ export const pauseClock = async (page: Page): Promise<void> => {
   await page.clock.pauseAt(3_600_000);
 };
 
+/** The buttons and fields that show under 40 pixels high. */
+export const small = (page: Page): Promise<string[]> =>
+  page
+    .locator(":is(button, select, textarea, input:not([type=checkbox], [type=radio])):visible")
+    .evaluateAll((controls) =>
+      controls
+        .filter((control) => control.getBoundingClientRect().height < 40)
+        .map((control) => control.outerHTML),
+    );
+
 export const test = base.extend({
   context: async ({ context }, use) => {
     const { origin } = new URL(gallery());
