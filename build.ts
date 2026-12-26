@@ -92,6 +92,10 @@ console.time("dts");
 
 const declarations = await rolldown({
   input: {
+    index: "src/index.ts",
+    semilite: "src/semilite/index.ts",
+    lite: "src/lite/index.ts",
+    ultralite: "src/ultralite/index.ts",
     macro: "src/macro.ts",
     standalone: "src/standalone/index.ts",
     "legacy/index": "src/legacy/index.ts",
@@ -104,5 +108,15 @@ const declarations = await rolldown({
 });
 await declarations.write({ dir: "dist", format: "es", chunkFileNames: "[name].js" });
 await declarations.close();
+
+// Reading a member of a declared `const enum` is an error under isolatedModules and
+// verbatimModuleSyntax (TS2748). The source keeps it const (Bun inlines the members and emits the
+// object only where code uses it), so the declarations name it a plain enum.
+for (const path of new Bun.Glob("dist/**/*.d.ts").scanSync()) {
+  const text = await Bun.file(path).text();
+  if (text.includes("declare const enum")) {
+    await Bun.write(path, text.replaceAll("declare const enum", "declare enum"));
+  }
+}
 
 console.timeEnd("dts");

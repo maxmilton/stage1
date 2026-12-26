@@ -17,12 +17,24 @@
   "sideEffects": false,
   "main": "./src/index.ts",
   "browser": "dist/standalone.js",
-  "types": "src/index.ts",
+  "types": "dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./semilite": "./src/semilite/index.ts",
-    "./lite": "./src/lite/index.ts",
-    "./ultralite": "./src/ultralite/index.ts",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./src/index.ts"
+    },
+    "./semilite": {
+      "types": "./dist/semilite.d.ts",
+      "default": "./src/semilite/index.ts"
+    },
+    "./lite": {
+      "types": "./dist/lite.d.ts",
+      "default": "./src/lite/index.ts"
+    },
+    "./ultralite": {
+      "types": "./dist/ultralite.d.ts",
+      "default": "./src/ultralite/index.ts"
+    },
     "./macro": {
       "types": "./dist/macro.d.ts",
       "default": "./dist/macro.js"

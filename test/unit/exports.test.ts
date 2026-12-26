@@ -1,7 +1,12 @@
 import { describe, expect, expectTypeOf, test } from "bun:test";
+import { TaskStatus as PublishedTaskStatus } from "stage1";
+import type * as publishedIndex from "stage1";
 import type * as publishedLegacy from "stage1/legacy";
+import type * as publishedLite from "stage1/lite";
 import type * as publishedMacro from "stage1/macro";
+import type * as publishedSemilite from "stage1/semilite";
 import type * as publishedStandalone from "stage1/standalone";
+import type * as publishedUltralite from "stage1/ultralite";
 import type { Reloadable } from "../../src/composables/reloadable.ts";
 import type { Idle, Task, TaskState, TaskStatus } from "../../src/composables/task.ts";
 import type { Transactable } from "../../src/composables/transact.ts";
@@ -56,12 +61,22 @@ import type {
 describe("index", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<keyof typeof publishedIndex>().toEqualTypeOf<keyof typeof indexExports>();
+    // Declared as a plain enum: a const one fails to read under verbatimModuleSyntax (TS2748)
+    expectTypeOf(PublishedTaskStatus.Ready).toExtend<number>();
     expectTypeOf<indexExports.Lease>().toEqualTypeOf<() => () => void>();
+    expectTypeOf<publishedIndex.Lease>().toEqualTypeOf<indexExports.Lease>();
     expectTypeOf<indexExports.Source<number>>().toEqualTypeOf<
       indexExports.ReadonlySignal<number> | indexExports.Computed<number>
     >();
+    expectTypeOf<publishedIndex.Source<number>>().toEqualTypeOf<
+      publishedIndex.ReadonlySignal<number> | publishedIndex.Computed<number>
+    >();
     expectTypeOf<indexExports.ReadonlyTask>().toEqualTypeOf<
       indexExports.ReadonlySignal<indexExports.TaskState>
+    >();
+    expectTypeOf<publishedIndex.ReadonlyTask>().toEqualTypeOf<
+      publishedIndex.ReadonlySignal<publishedIndex.TaskState>
     >();
     expectTypeOf<indexExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<indexExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
@@ -165,9 +180,14 @@ describe("index", () => {
 describe("semilite", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<keyof typeof publishedSemilite>().toEqualTypeOf<keyof typeof semiliteExports>();
     expectTypeOf<semiliteExports.Lease>().toEqualTypeOf<() => () => void>();
+    expectTypeOf<publishedSemilite.Lease>().toEqualTypeOf<semiliteExports.Lease>();
     expectTypeOf<semiliteExports.Source<number>>().toEqualTypeOf<
       semiliteExports.ReadonlySignal<number> | semiliteExports.Computed<number>
+    >();
+    expectTypeOf<publishedSemilite.Source<number>>().toEqualTypeOf<
+      publishedSemilite.ReadonlySignal<number> | publishedSemilite.Computed<number>
     >();
     expectTypeOf<semiliteExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<semiliteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
@@ -256,7 +276,9 @@ describe("semilite", () => {
 describe("lite", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<keyof typeof publishedLite>().toEqualTypeOf<keyof typeof liteExports>();
     expectTypeOf<liteExports.Lease>().toEqualTypeOf<() => () => void>();
+    expectTypeOf<publishedLite.Lease>().toEqualTypeOf<liteExports.Lease>();
     expectTypeOf<liteExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<liteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<liteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
@@ -335,7 +357,9 @@ describe("lite", () => {
 describe("ultralite", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<keyof typeof publishedUltralite>().toEqualTypeOf<keyof typeof ultraliteExports>();
     expectTypeOf<ultraliteExports.Lease>().toEqualTypeOf<() => () => void>();
+    expectTypeOf<publishedUltralite.Lease>().toEqualTypeOf<ultraliteExports.Lease>();
     expectTypeOf<ultraliteExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<ultraliteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<ultraliteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();

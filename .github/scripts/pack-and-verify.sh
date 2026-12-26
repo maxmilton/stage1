@@ -26,6 +26,24 @@ name="$(jq -c '.[keys[0]].name' "$pack_json")" \
 LC_ALL=C sort > "$pack_dir/expected-files" <<'EOF'
 LICENSE
 README.md
+dist/index.d.ts
+dist/index.d.ts.map
+dist/lease.d.ts
+dist/lease.d.ts.map
+dist/lite.d.ts
+dist/lite.d.ts.map
+dist/reconcile.d.ts
+dist/reconcile.d.ts.map
+dist/refs.d.ts
+dist/refs.d.ts.map
+dist/semilite.d.ts
+dist/semilite.d.ts.map
+dist/transaction.d.ts
+dist/transaction.d.ts.map
+dist/ultralite.d.ts
+dist/ultralite.d.ts.map
+dist/utils.d.ts
+dist/utils.d.ts.map
 dist/legacy/index.d.ts
 dist/legacy/index.d.ts.map
 dist/legacy/index.js
