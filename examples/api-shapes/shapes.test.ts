@@ -2,7 +2,7 @@
 // by hand in place of the clock. Then what each shape adds, and what no shape changes.
 
 import { describe, expect, test } from "bun:test";
-import { batch, computed, dispose, effect, get, scope, sub } from "stage1";
+import { batch, computed, dispose, effect, get, scope, set, signal, sub } from "stage1";
 import * as accessor from "./accessor.ts";
 import * as callable from "./callable.ts";
 import * as plain from "./plain.ts";
@@ -370,6 +370,56 @@ describe("store", () => {
     readonly age: number;
   }
   const bear = () => store.createStore<Bear>(() => ({ name: "Bruin", age: 1 }));
+
+  test("the state cannot be read or updated before init returns", () => {
+    expect.assertions(2);
+    expect(() => store.createStore<Bear>((_, getState) => getState())).toThrow(
+      "The store is still initializing",
+    );
+    expect(() =>
+      store.createStore<Bear>((setState) => {
+        setState((state) => state);
+        return { name: "Bruin", age: 1 };
+      }),
+    ).toThrow("The store is still initializing");
+  });
+
+  test("an allocating selector runs once on subscription without notifying", () => {
+    expect.assertions(2);
+    const bears = bear();
+    let selections = 0;
+    const seen: number[][] = [];
+    const unsubscribe = bears.subscribe(
+      (state) => {
+        selections++;
+        return [state.age];
+      },
+      (age, previous) => {
+        seen.push([...previous, ...age]);
+      },
+    );
+    bears.setState({ age: 2 });
+    unsubscribe();
+    expect(selections).toBe(2);
+    expect(seen).toStrictEqual([[1, 2]]);
+  });
+
+  test("the initial selection does not subscribe the enclosing effect", () => {
+    expect.assertions(1);
+    const bears = bear();
+    const extra = signal(0);
+    let runs = 0;
+    const reader = effect(() => {
+      runs++;
+      bears.subscribe(
+        (state) => state.age + get(extra),
+        () => {},
+      );
+    });
+    set(extra, 1);
+    dispose(reader);
+    expect(runs).toBe(1);
+  });
 
   test("setState merges a part into the state", () => {
     expect.assertions(1);

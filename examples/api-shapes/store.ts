@@ -5,14 +5,24 @@
 // Only the shape is Zustand's. In stage1, slices compare with `===`, a write in a listener reaches
 // the other listeners after it returns, and a listener that throws does not stop the others.
 
-import { computed, defer, dispose, get, type ReadonlySignal, set, signal, sub } from "stage1";
+import {
+  computed,
+  defer,
+  dispose,
+  get,
+  type ReadonlySignal,
+  set,
+  type Signal,
+  signal,
+  sub,
+} from "stage1";
 import { addLap, type Lap, shortest, type Stopwatch, type Ticker } from "./stopwatch.ts";
 
 // ── The shape ────────────────────────────────────────────────────────────────
 
 export type Update<T> = Partial<T> | ((state: T) => Partial<T>);
 
-export interface Store<T> {
+export interface Store<in out T> {
   /** The state's signal, for `useStore`. */
   readonly $state: ReadonlySignal<T>;
   readonly getState: () => T;
@@ -24,31 +34,44 @@ export interface Store<T> {
   ) => () => void;
 }
 
+/** Actions may close over setState and getState. Neither can run until init returns. */
 export const createStore = <T extends object>(
   init: (setState: Store<T>["setState"], getState: () => T) => T,
 ): Store<T> => {
-  // Filled below: init's actions close over setState
-  const $state = signal<T>(undefined as never);
-  const getState = (): T => $state.v;
+  // oxlint-disable-next-line prefer-const -- init needs both functions before it gives us the state
+  let $state: Signal<T> | undefined;
+  const initialized = (): Signal<T> => {
+    if (!$state) throw new Error("The store is still initializing");
+    return $state;
+  };
+  const getState = (): T => initialized().v;
   // oxlint-disable-next-line oxclippy/similar-names -- Zustand's names
   const setState = (update: Update<T>): void => {
-    const next = typeof update === "function" ? update($state.v) : update;
+    const current = initialized();
+    const next = typeof update === "function" ? update(current.v) : update;
     // As Zustand's: an updater returning the state changes nothing, a part merges into a new state
-    if (next !== $state.v) set($state, { ...$state.v, ...next });
+    if (next !== current.v) set(current, { ...current.v, ...next });
   };
-  set($state, init(setState, getState));
+  $state = signal(init(setState, getState));
   return {
     $state,
     getState,
     setState,
     subscribe: (select, fn) => {
-      let slice = select($state.v);
+      let first = true;
+      let slice: ReturnType<typeof select>;
       // Made under the current owner, if any, and disposed with it
       const subscription = sub($state, (state) => {
-        const previous = slice;
-        slice = select(state);
-        // The first call finds the slice taken above: only a change calls fn
-        if (slice !== previous) fn(slice, previous);
+        // The initial call takes the first slice, untracked like every later selection.
+        const next = select(state);
+        if (first) {
+          first = false;
+          slice = next;
+        } else if (next !== slice) {
+          const previous = slice;
+          slice = next;
+          fn(next, previous);
+        }
       });
       return () => {
         dispose(subscription);

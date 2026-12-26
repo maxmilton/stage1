@@ -280,7 +280,8 @@ export const TodoMVC = (
 
   // One handler for a row's three controls. At rest, a row's item is in todos.v
   todoList.onclick = (event) => {
-    const control = event.target as Element;
+    const control = (event.target as Element).closest("button, input");
+    if (!control) return;
     const { className } = control;
     if (className === "edit-button") {
       edit(control.closest("li") as Row);

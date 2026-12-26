@@ -14,7 +14,7 @@ const settled = (): Promise<void> =>
     setImmediate(resolve);
   });
 
-interface Call<In, Out> {
+interface Call<out In, in Out> {
   readonly input: In;
   readonly abort: AbortSignal;
   /** Answers the call; returns once what the form chained on it has run. */

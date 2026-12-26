@@ -57,7 +57,7 @@ export const Counter = (parent: Element): (() => void) => {
     set(step, Number(select.value));
   };
   refs[meta.ref.reset].onclick = () => {
-    // One delivery: nothing repaints between the two writes
+    // One delivery boundary: nothing repaints between the two writes
     batch(() => {
       set(count, 0);
       set(step, 1);

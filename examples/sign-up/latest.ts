@@ -20,7 +20,7 @@ export type Outcome<T> =
   | [outcome: "ready", payload: T]
   | [outcome: "error", payload: unknown];
 
-export interface Latest<T> {
+export interface Latest<in T> {
   /** Drops the load in flight, if any, and begins another. */
   readonly start: (fn: (abort: AbortSignal) => T | PromiseLike<T>) => void;
   /** Drops the load in flight, if any. The handler is told nothing. */

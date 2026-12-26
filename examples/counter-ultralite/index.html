@@ -59,13 +59,13 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        The same counter on the ultralite tier: one <code>sub</code> per signal and no
-        <code>batch</code>, so two writes repaint twice.
+        The same counter on the ultralite tier: one subscription per signal and no
+        <code>batch</code>, so the count's subscription sees the old step during Reset.
       </p>
       <h2>Try this</h2>
       <p>
         Count up by 1, set the step to 5, and the button that counts down turns off: it would go
-        below zero. Reset sets the count and the step together.
+        below zero. Reset sets the count first, then the step.
       </p>
     </aside>
   </body>

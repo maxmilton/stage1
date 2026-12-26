@@ -1,5 +1,5 @@
-// A counter with a step, on stage1/ultralite: one subscription per signal, and no batch. Reset
-// writes two signals, so the page is painted twice, before the browser shows either. Nothing here
+// A counter with a step, on stage1/ultralite: one subscription per signal, and no batch. When
+// Reset changes both, the count's subscription sees the old step. Nothing here
 // outlives the counter, so unmounting only removes the DOM.
 
 import { compile } from "stage1/macro" with { type: "macro" };

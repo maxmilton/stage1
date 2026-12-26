@@ -17,7 +17,13 @@ const lineMeta = compile(`
 `);
 const lineView = h(lineMeta.html);
 
-type Row = HTMLLIElement & { item: Line; quantity: HTMLInputElement; total: Text };
+type Row = HTMLLIElement & {
+  item: Line;
+  product: HTMLAnchorElement;
+  quantity: HTMLInputElement;
+  total: Text;
+  removeButton: HTMLButtonElement;
+};
 
 // The shop's currency, whatever the reader's locale
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
@@ -33,7 +39,14 @@ const quantityOf = (text: string): number | undefined => {
   return Number.isInteger(quantity) && quantity > 0 ? Math.min(quantity, MAX) : undefined;
 };
 
+const nameRow = (row: Row, name: string): void => {
+  row.product.textContent = name;
+  row.quantity.setAttribute("aria-label", `Quantity of ${name}`);
+  row.removeButton.setAttribute("aria-label", `Remove ${name}`);
+};
+
 const paintRow = (row: Row, item: Line): void => {
+  if (item.name !== row.item.name) nameRow(row, item.name);
   // Only a quantity that changed: a reload from another tab makes every line new, and must leave
   // a field being typed in alone
   if (item.quantity !== row.item.quantity) row.quantity.value = String(item.quantity);
@@ -60,13 +73,12 @@ export const CartLines = (main: Element, cart: Cart): (() => void) => {
       const { id, name } = item;
       const li = clone(lineView) as Row;
       const cells = collect(li, lineMeta.p);
-      const product = cells[lineMeta.ref.name];
-      product.href = `./#${id}`;
-      product.textContent = name;
+      li.product = cells[lineMeta.ref.name];
+      li.product.href = `./#${id}`;
       li.quantity = cells[lineMeta.ref.quantity];
-      li.quantity.setAttribute("aria-label", `Quantity of ${name}`);
+      li.removeButton = cells[lineMeta.ref.remove];
+      nameRow(li, name);
       li.quantity.value = String(item.quantity);
-      cells[lineMeta.ref.remove].setAttribute("aria-label", `Remove ${name}`);
       li.total = cells[lineMeta.ref.total];
       li.total.nodeValue = money(item.price * item.quantity);
       li.item = item;

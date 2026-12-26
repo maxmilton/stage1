@@ -18,7 +18,7 @@ import { addLap, type Lap, shortest, type Stopwatch, type Ticker } from "./stopw
 
 // ── The shape ────────────────────────────────────────────────────────────────
 
-export interface Writable<T> {
+export interface Writable<in out T> {
   (): T;
   (value: T): void;
 }

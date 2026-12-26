@@ -98,7 +98,7 @@ export const parse = (text: string, cellAt: (name: string) => Cell): Formula => 
       if (!take(")")) throw SYNTAX;
       return inner;
     }
-    if (/^[\d.]/u.test(tokens[at] ?? "")) {
+    if (/^\.?\d/u.test(tokens[at] ?? "")) {
       const number = Number(tokens[at++]);
       return () => number;
     }

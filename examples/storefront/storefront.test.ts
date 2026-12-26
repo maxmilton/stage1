@@ -404,6 +404,18 @@ describe.serial("storefront", () => {
       expect(status("green-tea")).toBe("4 in your cart");
     });
 
+    test("a renamed product keeps its row and updates both control labels", () => {
+      expect.assertions(3);
+      const storage = holding(TEA);
+      using _ = visit(CART, storage, linesIsland);
+      const input = field(TEA.name);
+      const remove = labelled("Remove Green tea");
+      otherTab(storage, { ...TEA, name: "Sencha", price: 1400 });
+      expect(lines()).toStrictEqual([["Sencha", "1", "$14.00"]]);
+      expect(field("Sencha")).toBe(input);
+      expect(labelled("Remove Sencha")).toBe(remove);
+    });
+
     test("the lines follow another tab", () => {
       expect.assertions(1);
       const storage = holding(TEA);

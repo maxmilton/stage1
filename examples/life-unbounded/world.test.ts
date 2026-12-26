@@ -320,6 +320,20 @@ describe("extent", () => {
 });
 
 describe("load", () => {
+  test("ignores cells beyond either limit while keeping the last cell inside", () => {
+    expect.assertions(3);
+    const [world] = made(1, []);
+    const width = SIZE + 1;
+    const pattern = new Uint8Array(width * width);
+    pattern[(SIZE - 1) * width + SIZE - 1] = 1;
+    pattern[SIZE] = 1;
+    pattern[SIZE * width] = 1;
+    world.load(pattern, width);
+    expect(world.population).toBe(1);
+    expect(world.has(SIZE - 1, SIZE - 1)).toBe(true);
+    expect(world.tiles.size).toBe(4);
+  });
+
   test("replaces the cells with the pattern's, rows of the width given from the origin", () => {
     expect.assertions(4);
     const [world] = made(8, GLIDER, 100, 100);

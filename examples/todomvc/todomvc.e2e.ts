@@ -44,6 +44,12 @@ const rendered = (page: Page) =>
   );
 
 test.describe("todomvc", () => {
+  test("clicking the cross inside Delete removes its todo", async ({ page }) => {
+    const { todos } = await opened(page, "a", "b");
+    await page.getByRole("button", { name: "Delete a" }).locator("svg").click();
+    await expect(todos).toHaveText(["b"]);
+  });
+
   test("the new todo's field has the focus on load", async ({ page }) => {
     const { newTodo } = await opened(page);
     await expect(newTodo).toBeFocused();

@@ -195,7 +195,7 @@ export class World {
 
   /**
    * Starts again at generation 0 from `pattern`, rows of `width` cells from the origin: a 1 for
-   * each live cell, a 0 for each dead one.
+   * each live cell, a 0 for each dead one. Cells beyond the limit are ignored.
    */
   public load(pattern: ArrayLike<number>, width: number): void {
     batch(() => {
@@ -208,9 +208,11 @@ export class World {
           const row = (index - column) / width;
           const east = Math.floor(column / SIZE);
           const south = Math.floor(row / SIZE);
-          const tile = this.#at(east, south) ?? this.#make(east, south);
-          tile.cells[(row - south * SIZE) * SIZE + column - east * SIZE] = 1;
-          this.population++;
+          if (this.#isInside(east, south)) {
+            const tile = this.#at(east, south) ?? this.#make(east, south);
+            tile.cells[(row - south * SIZE) * SIZE + column - east * SIZE] = 1;
+            this.population++;
+          }
         }
       }
       // The tiles made around a tile come later in the map: they are empty, and add none

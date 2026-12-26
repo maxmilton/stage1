@@ -70,7 +70,7 @@ const stripMaps = (code: string): string => code.replace(/\n\/\/# debugId=[^]*$/
 
 /** Bytes: minified (or as served, for native modules), and brotli 11, each file on its own. */
 type Size = [min: number, brotli: number];
-type Sizes = Record<"initial" | "lazy", Size> & { stage1: number };
+type Sizes = Record<"initial" | "lazy", Size> & { stage1: number; native: boolean };
 
 /** A link to an example from another's page. */
 const link = ({ name, title }: Item, html: string, attributes = ""): string =>
@@ -166,7 +166,7 @@ const build = async (at: number): Promise<Sizes> => {
       element: (lesson) => void lesson.append(readFirst, { html: true }),
     })
     .on("body", { element: (body) => void body.append(nav(at), { html: true }) });
-  const sizes: Sizes = { initial: [0, 0], lazy: [0, 0], stage1: 0 };
+  const sizes: Sizes = { initial: [0, 0], lazy: [0, 0], stage1: 0, native: await isNative(name) };
   const emit = async (path: string, file: Blob, initial = true): Promise<void> => {
     const isPage = path.endsWith(".html");
     await Bun.write(`${out}/${name}/${path}`, isPage ? page.transform(await file.text()) : file);
@@ -176,7 +176,7 @@ const build = async (at: number): Promise<Sizes> => {
     size[0] += Buffer.byteLength(code);
     size[1] += brotliCompressSync(code).length;
   };
-  if (await isNative(name)) {
+  if (sizes.native) {
     // The library as a CDN would serve it: the prebuilt file, without its source map comments
     const code = stripMaps(await Bun.file(lib).text());
     sizes.stage1 = Buffer.byteLength(code);
@@ -215,8 +215,8 @@ const build = async (at: number): Promise<Sizes> => {
   return sizes;
 };
 
-const label = ({ initial, lazy, stage1 }: Sizes): string =>
-  `JS ${initial[1]} B brotli${lazy[1] > 0 ? `, ${lazy[1]} B more on demand` : ""}; ${initial[0] + lazy[0]} B minified, ${stage1} B of it stage1`;
+const label = ({ initial, lazy, stage1, native }: Sizes): string =>
+  `JS ${initial[1]} B brotli${lazy[1] > 0 ? `, ${lazy[1]} B more on demand` : ""}; ${initial[0] + lazy[0]} B ${native ? "as served" : "minified"}, ${stage1} B of it stage1`;
 
 /**
  * Pictures of every example, light and dark, for the index: false without Playwright's Chromium,

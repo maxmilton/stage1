@@ -21,7 +21,7 @@ const squares = new WeakMap<Element, number[][]>();
 const mount: Mount = (parent, options) => {
   const filled: number[][] = [];
   squares.set(parent, filled);
-  const context = {
+  const context: Partial<CanvasRenderingContext2D> = {
     fillStyle: "",
     clearRect() {
       filled.length = 0;
@@ -32,7 +32,7 @@ const mount: Mount = (parent, options) => {
   };
   const life = (() => {
     using _ = spyOn(window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-      context as never,
+      context as CanvasRenderingContext2D,
     );
     return Life(parent, options);
   })();

@@ -65,6 +65,14 @@ const RAN: Record<string, (app: Pick<Page, "getByRole">) => Locator> = {
 const links = (page: Page): Locator => page.getByRole("navigation", { name: "Examples" });
 
 test.describe("gallery", () => {
+  test("the standalone size is labelled as served", async ({ page }) => {
+    await page.goto(gallery());
+    const entry = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("link", { name: "Standalone" }) });
+    await expect(entry.locator("small")).toHaveAttribute("title", / B as served/u);
+  });
+
   test("lists every example with its size", async ({ page }) => {
     await page.goto(gallery());
     const list = page.getByRole("main");

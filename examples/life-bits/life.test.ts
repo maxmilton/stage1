@@ -20,8 +20,8 @@ const mount: Mount = (parent, options) => {
   const { width, height } = options;
   const canvas: Canvas = { shown: new Uint32Array(width * height), puts: 0 };
   canvases.set(parent, canvas);
-  const context = {
-    createImageData: () => ({ data: new Uint8ClampedArray(width * height * 4) }),
+  const context: Partial<CanvasRenderingContext2D> = {
+    createImageData: () => new window.ImageData(width, height),
     putImageData(image: { data: Uint8ClampedArray }) {
       canvas.puts++;
       canvas.shown.set(new Uint32Array(image.data.buffer));
@@ -29,7 +29,7 @@ const mount: Mount = (parent, options) => {
   };
   const life = (() => {
     using _ = spyOn(window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-      context as never,
+      context as CanvasRenderingContext2D,
     );
     return Life(parent, options);
   })();

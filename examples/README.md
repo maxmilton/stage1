@@ -29,11 +29,11 @@ the gallery and runs the browser tests on it. Both need the repository root's `b
 ## Smaller tiers
 
 - [Counter, semilite](counter-semilite/): the same counter on the semilite tier: `computed` and `effect`, without owners. Read [`counter.ts`](counter-semilite/counter.ts) first.
-- [Counter, lite](counter-lite/): the same counter on the lite tier: only `sub`, with one paint following two signals. Read [`counter.ts`](counter-lite/counter.ts) first.
-- [Counter, ultralite](counter-ultralite/): the same counter on the ultralite tier: one `sub` per signal and no `batch`, so two writes repaint twice. Read [`counter.ts`](counter-ultralite/counter.ts) first.
-- [Cart, lite](cart-lite/): the same cart on the lite tier: a second `sub` adds the lines up. Read [`cart.ts`](cart-lite/cart.ts) first.
-- [Tic-tac-toe](tic-tac-toe/): a game whose rules are pure functions, apart from the page: one signal and one `sub`, on the ultralite tier. Read [`tic-tac-toe.ts`](tic-tac-toe/tic-tac-toe.ts) first.
-- [TodoMVC](todomvc/): the classic todo app, saved in the browser: the rows, the footer, and localStorage each `sub` to one signal of todos, on the lite tier. Read [`todomvc.ts`](todomvc/todomvc.ts) first.
+- [Counter, lite](counter-lite/): the same counter on the lite tier: Reset uses `batch` so both subscriptions see the new count and step. Read [`counter.ts`](counter-lite/counter.ts) first.
+- [Counter, ultralite](counter-ultralite/): the same counter on the ultralite tier: one subscription per signal and no `batch`, so the count's subscription sees the old step during Reset. Read [`counter.ts`](counter-ultralite/counter.ts) first.
+- [Cart, lite](cart-lite/): the same cart on the lite tier: a second subscription adds the lines up. Read [`cart.ts`](cart-lite/cart.ts) first.
+- [Tic-tac-toe](tic-tac-toe/): a game whose rules are pure functions, apart from the page: one signal and one subscription, on the ultralite tier. Read [`tic-tac-toe.ts`](tic-tac-toe/tic-tac-toe.ts) first.
+- [TodoMVC](todomvc/): the classic todo app, saved in the browser: the rows, the footer, and localStorage each subscribe to one signal of todos, on the lite tier. Read [`todomvc.ts`](todomvc/todomvc.ts) first.
 
 ## Everyday patterns
 

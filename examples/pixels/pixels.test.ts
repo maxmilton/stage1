@@ -20,7 +20,7 @@ const mount = (tool: Tool = pencil) => {
   // What fillRect painted, by "column,row", and how many pixels it painted
   const painted = new Map<string, string>();
   let fills = 0;
-  const context = {
+  const context: Partial<CanvasRenderingContext2D> & { fillStyle: string } = {
     fillStyle: "",
     fillRect(column: number, row: number) {
       painted.set(`${column},${row}`, this.fillStyle);
@@ -32,7 +32,7 @@ const mount = (tool: Tool = pencil) => {
   const editor = new Editor(6, 4, 7, tool);
   const page = (() => {
     using _ = spyOn(window.HTMLCanvasElement.prototype, "getContext").mockReturnValue(
-      context as never,
+      context as CanvasRenderingContext2D,
     );
     return Pixels(parent, editor, (run) => {
       frames.push(run);

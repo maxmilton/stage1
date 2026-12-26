@@ -1,5 +1,5 @@
 // A counter with a step, on stage1/lite, which has subscriptions only. A subscription follows one
-// signal, and "can it go down?" reads two, so one paint function subscribes to both. Nothing here
+// signal, and "can it go down?" reads two, so both subscriptions call paintDown. Nothing here
 // outlives the counter, so unmounting only removes the DOM.
 
 import { batch, collect, h, set, signal, sub } from "stage1/lite";
@@ -56,7 +56,7 @@ export const Counter = (parent: Element): (() => void) => {
     set(step, Number(select.value));
   };
   refs[meta.ref.reset].onclick = () => {
-    // Delivered at the end: each subscription runs once, with both values written
+    // When both change, paintDown runs twice. Both calls see the reset count and step.
     batch(() => {
       set(count, 0);
       set(step, 1);
