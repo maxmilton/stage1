@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tic-tac-toe</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#7c3aed, #a78bfa);
+        --width: 560px;
+      }
+      .game {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px 48px;
+      }
+      /* Ruled with two lines each way: the board's own colour, in the gaps between the squares */
+      .board {
+        display: grid;
+        grid-template-columns: repeat(3, 80px);
+        grid-auto-rows: 80px;
+        align-self: start;
+        gap: 2px;
+        background: var(--edge);
+      }
+      @media (forced-colors: active) {
+        .board {
+          background: CanvasText;
+        }
+      }
+      .board button {
+        border: 0;
+        border-radius: 0;
+        font-size: 2.25rem;
+      }
+      .board [aria-disabled="true"] {
+        opacity: 1;
+        cursor: default;
+      }
+      .board .won {
+        --fill: var(--tint);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .game > :last-child {
+        flex: 1;
+        min-width: 180px;
+      }
+      [role="status"] {
+        margin-bottom: 16px;
+        font-size: 1.125rem;
+      }
+      /* The moves as a score sheet: a line each, the one shown marked */
+      ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: move -1;
+      }
+      li {
+        counter-increment: move;
+        border-top: 1px solid var(--line);
+      }
+      li:last-child {
+        border-bottom: 1px solid var(--line);
+      }
+      li button {
+        display: flex;
+        gap: 12px;
+        width: 100%;
+        border: 0;
+        border-radius: 0;
+      }
+      li button::before {
+        content: counter(move);
+        width: 1ch;
+        color: var(--muted);
+      }
+      li button[aria-current]::before {
+        color: inherit;
+      }
+      li button[aria-current] {
+        --fill: var(--tint);
+        font-weight: 600;
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Tic-tac-toe</h1>
+    </main>
+    <aside aria-label="Notes">
+      <p>
+        A game whose rules are pure functions, apart from the page: one signal and one
+        <code>sub</code>, on the ultralite tier.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Play a few moves, then choose an earlier one to go back to it. A different move from there
+        replaces the moves after it.
+      </p>
+    </aside>
+  </body>
+</html>

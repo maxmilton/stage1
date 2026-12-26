@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TodoMVC · stage1/lite</title>
+    <link rel="stylesheet" href="../theme.css" />
+    <style>
+      :root {
+        --accent: light-dark(#d11541, #ff6b9d);
+        --width: 560px;
+      }
+      /* The look of the public spec's template: a thin, wide title over a card of large rows, each
+         with a round box to check */
+      .todoapp h1 {
+        min-height: 0;
+        margin: 0;
+        padding: 16px 0 8px;
+        border: 0;
+        color: var(--accent);
+        font-size: 5rem;
+        font-weight: 200;
+        line-height: 1.2;
+        text-align: center;
+      }
+      .main,
+      .footer {
+        border: 1px solid var(--line);
+        border-top: 0;
+      }
+      .new-todo {
+        width: 100%;
+        min-height: 64px;
+        padding-inline: 60px 16px;
+        border-color: var(--line);
+        border-radius: 0;
+        font-size: 1.5rem;
+      }
+      .new-todo::placeholder {
+        color: var(--muted);
+        font-style: italic;
+      }
+      .main > label {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 8px 14px;
+        color: var(--muted);
+        font-size: 0.875rem;
+      }
+      .todoapp [type="checkbox"] {
+        display: grid;
+        flex: none;
+        place-items: center;
+        appearance: none;
+        width: 32px;
+        height: 32px;
+        margin: 0;
+        border: 1px solid var(--edge);
+        border-radius: 50%;
+      }
+      .todoapp [type="checkbox"]:checked {
+        border-color: var(--good);
+      }
+      /* A tick: two sides of a box, turned */
+      .todoapp [type="checkbox"]:checked::before {
+        content: "";
+        width: 8px;
+        height: 15px;
+        margin-top: -4px;
+        border: solid var(--good);
+        border-width: 0 2px 2px 0;
+        rotate: 45deg;
+      }
+      .todo-list {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .todo-list li {
+        min-height: 60px;
+        border-top: 1px solid var(--line);
+      }
+      .view {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 11px 14px;
+      }
+      .view label {
+        flex: 1;
+        font-size: 1.5rem;
+        overflow-wrap: anywhere;
+      }
+      .completed label {
+        color: var(--muted);
+        text-decoration: line-through;
+      }
+      .destroy svg {
+        display: block;
+        width: 12px;
+        fill: none;
+        stroke: currentcolor;
+        stroke-width: 1.5;
+      }
+      /* Shown on hover, and to the keyboard: still focusable while transparent. Always where nothing
+         hovers */
+      @media (hover: hover) {
+        li:not(:hover, :focus-within) :is(.edit-button, .destroy) {
+          opacity: 0;
+        }
+      }
+      .edit {
+        width: 100%;
+        min-height: 59px;
+        padding-inline: 60px 16px;
+        border-radius: 0;
+        font-size: 1.5rem;
+      }
+      li:not(.editing) .edit,
+      .editing .view {
+        display: none;
+      }
+      .footer {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px 16px;
+        padding: 8px 14px;
+        font-size: 0.875rem;
+      }
+      .filters {
+        display: flex;
+        gap: 4px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .filters a {
+        display: block;
+        padding: 4px 8px;
+        border: 1px solid transparent;
+        border-radius: var(--radius);
+        color: inherit;
+        text-decoration: none;
+      }
+      .filters a:hover {
+        text-decoration: underline;
+      }
+      .filters .selected {
+        border-color: var(--accent);
+      }
+      .clear-completed {
+        margin-inline-start: auto;
+      }
+      @media (width < 40rem) {
+        .view {
+          gap: 8px;
+        }
+        .new-todo,
+        .edit,
+        .view label {
+          font-size: 1.125rem;
+        }
+      }
+    </style>
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <main></main>
+    <aside aria-label="Notes">
+      <p>
+        The classic todo app, saved in the browser: the rows, the footer, and localStorage each
+        <code>sub</code> to one signal of todos, on the lite tier.
+      </p>
+      <h2>Try this</h2>
+      <p>
+        Add a few todos, and double-click one, or use its Edit button, to change it. Open the page
+        in a second tab, or reload it: the todos are still there.
+      </p>
+    </aside>
+  </body>
+</html>
