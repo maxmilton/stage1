@@ -2,7 +2,7 @@
 // its row goes, keys that type, send, and undo, and the undo window's end. The page's clock is
 // paused: each test runs it past the fake server's answers and the undo window.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../e2e.ts";
 
 /** The fake server's answer time and the undo window, as main.ts sets them. */
 const LATENCY = 600;
@@ -21,8 +21,7 @@ const send = async (page: Page, subject: string): Promise<void> => {
 
 test.describe("inbox", () => {
   test.beforeEach(async ({ page }) => {
-    await page.clock.install({ time: 0 });
-    await page.clock.pauseAt(0);
+    await pauseClock(page);
     await page.goto(gallery("inbox/"));
     await page.clock.runFor(LATENCY);
     await expect(messages(page)).toHaveCount(3);
@@ -46,6 +45,14 @@ test.describe("inbox", () => {
     await expect(messages(page)).toHaveCount(0); // hidden: no role
     await page.getByRole("button", { name: "Close message" }).click();
     await expect(messages(page)).toHaveCount(3);
+  });
+
+  test("on a phone, Refresh with a message open says it is loading", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await messages(page).first().getByRole("button").click();
+    await page.clock.runFor(LATENCY);
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(page.getByText("Loading…")).toBeVisible();
   });
 
   test("a message typed key by key, sent, and opened shows as typed", async ({ page }) => {

@@ -228,24 +228,57 @@ test.describe("gallery", () => {
     expect(wide).toEqual([]);
   });
 
+  // In Chromium alone (playwright.config.ts): Firefox emulates no coarse pointer
   test.describe("under a finger", () => {
-    test.use({ hasTouch: true });
-    test.skip(({ browserName }) => browserName === "firefox", "emulates no coarse pointer");
+    test.use({ hasTouch: true, viewport: { width: 375, height: 667 } });
 
-    test("every button is at least 40 pixels high", async ({ page }) => {
-      await page.setViewportSize({ width: 375, height: 667 });
-      const small = [];
+    /** The buttons and fields that show under 40 pixels high. */
+    const small = (page: Page): Promise<string[]> =>
+      page
+        .locator(":is(button, select, textarea, input:not([type=checkbox], [type=radio])):visible")
+        .evaluateAll((controls) =>
+          controls
+            .filter((control) => control.getBoundingClientRect().height < 40)
+            .map((control) => control.outerHTML),
+        );
+
+    test("every button and field is at least 40 pixels high", async ({ page }) => {
+      const found = [];
       // oxlint-disable no-await-in-loop -- one page visits each
       for (const [name, made] of Object.entries(RAN)) {
         await page.goto(gallery(`${name}/`));
         await expect(made(page)).toBeVisible();
-        for (const button of await page.locator("button:visible").all()) {
-          const { height } = (await button.boundingBox())!;
-          if (height < 40) small.push(`${name}: ${await button.textContent()} ${height}`);
-        }
+        const controls = await small(page);
+        found.push(...controls.map((html) => `${name}: ${html}`));
       }
       // oxlint-enable no-await-in-loop
-      expect(small).toEqual([]);
+      expect(found).toEqual([]);
+    });
+
+    test("a comment's button is at least 40 pixels high", async ({ page }) => {
+      await page.goto(gallery("hacker-news/"));
+      await page
+        .getByRole("link", { name: /comments?$/u })
+        .first()
+        .click();
+      await expect(page.getByRole("button", { name: /s comment$/u }).first()).toBeVisible();
+      expect(await small(page)).toEqual([]);
+    });
+
+    test("the Retry of a failed load is at least 40 pixels high", async ({ page }) => {
+      await page.goto(gallery("issues/"));
+      await expect(page.getByRole("checkbox", { name: "Bug" })).toBeVisible();
+      await page.getByRole("checkbox", { name: "Fail the next request" }).check();
+      // Every picker out of the page and back: the lists' next first holder loads them again
+      await page.evaluate(async () => {
+        const pickers = [...document.querySelectorAll("repo-picker")];
+        const parent = pickers[0].parentElement!;
+        for (const each of pickers) each.remove();
+        await Promise.resolve(); // after the releases
+        parent.append(...pickers);
+      });
+      await expect(page.getByRole("button", { name: "Retry" }).first()).toBeVisible();
+      expect(await small(page)).toEqual([]);
     });
   });
 

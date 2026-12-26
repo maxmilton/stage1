@@ -3,7 +3,7 @@
 // tree. The page's clock is paused: each test runs it past the fake server's answers. The title is
 // typed key by key.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../e2e.ts";
 
 /** The fake server's answer time, as main.ts sets it. */
 const LATENCY = 500;
@@ -29,8 +29,7 @@ const typeTitle = async (page: Page, text: string): Promise<void> => {
 
 test.describe("issues", () => {
   test.beforeEach(async ({ page }) => {
-    await page.clock.install({ time: 0 });
-    await page.clock.pauseAt(0);
+    await pauseClock(page);
     await page.goto(gallery("issues/"));
     await page.clock.runFor(LATENCY);
   });

@@ -4,7 +4,8 @@
 // it, and nothing here knows who they are. What outlives the streams is in stable signals: a new
 // holder shows a quote's last price at once.
 //
-// Read next: watchlist.ts, positions.ts, and chart.ts, which hold quotes, then app.ts, the page.
+// Read next: watchlist.ts, positions.ts, and chart.ts, which hold quotes, then app.ts (the page) and
+// feed.ts (the fake exchange).
 
 import { type Lease, lease, type ReadonlySignal, set, signal } from "stage1";
 import type { Feed, Listing } from "./feed.ts";
@@ -62,7 +63,7 @@ export const createMarket = (catalogue: readonly Listing[], connect: () => Feed)
       set(streaming, streaming.v + 1);
       return () => {
         set(streaming, streaming.v - 1);
-        // The next stream starts with the last prices again: kept, they would show twice
+        // While no one watches it is empty: the next stream starts with the last prices again
         history.length = 0;
         unsubscribe();
         release();

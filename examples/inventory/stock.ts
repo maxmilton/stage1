@@ -5,7 +5,8 @@
 //
 // A receipt acquires nothing it would have to release if it failed, so it needs no `transact`.
 //
-// Read next: delivery.ts (a delivery being received), then inventory.ts (the page).
+// Read next: delivery.ts (a delivery being received), inventory.ts (the page), and fake.ts (the
+// fake catalogue).
 //
 //   const room = new StockRoom([{ code: "GT-250", name: "Green tea", shelf: 24, stock: 10, due: 12 }]);
 //   room.receive([{ id: 1, code: "GT-250", quantity: 6 }]); // [{ id: 1, …, refusal: "" }]

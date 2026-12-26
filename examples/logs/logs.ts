@@ -3,7 +3,7 @@
 // many ticks came. The rows are a fixed pool, as many as the box has room for: as the window
 // (window.ts) moves over the lines, the same rows show other ones.
 //
-// Read next: tail.ts, then window.ts.
+// Read next: tail.ts, window.ts, and fake.ts (the fake service).
 //
 //   const unmount = Logs(main, createTail(2000, connect), requestAnimationFrame, signal(24));
 

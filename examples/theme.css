@@ -166,16 +166,6 @@
     border-color: transparent;
     color: var(--on-accent);
   }
-  /* Under a finger. Important: a page's smaller button grows too */
-  @media (pointer: coarse) {
-    button,
-    select {
-      min-height: 40px !important;
-    }
-    input:not([type="checkbox"], [type="radio"]) {
-      min-height: 40px;
-    }
-  }
   button:disabled,
   [aria-disabled="true"] {
     opacity: 0.45;
@@ -191,6 +181,16 @@
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--ink);
+  }
+  /* Under a finger. Important: a page's smaller button grows too */
+  @media (pointer: coarse) {
+    button,
+    select {
+      min-height: 40px !important;
+    }
+    input:not([type="checkbox"], [type="radio"]) {
+      min-height: 40px;
+    }
   }
   [type="checkbox"],
   [type="radio"] {

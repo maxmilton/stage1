@@ -15,12 +15,6 @@
         :root {
           --flash: Highlight;
         }
-        /* Else the browser drops the mark */
-        [role="gridcell"] {
-          forced-color-adjust: none;
-          border-color: CanvasText;
-          color: CanvasText;
-        }
       }
       h1 {
         margin-bottom: 0;
@@ -89,6 +83,14 @@
       }
       .error {
         color: var(--bad);
+      }
+      @media (forced-colors: active) {
+        /* Else the browser drops a changed cell's mark */
+        [role="gridcell"] {
+          forced-color-adjust: none;
+          border-color: CanvasText;
+          color: CanvasText;
+        }
       }
       [aria-selected="true"] {
         outline: 2px solid var(--edge);

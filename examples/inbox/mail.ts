@@ -5,7 +5,7 @@
 // Each send is a scope under the mail's root, not under what shows it. It owns its undo timer and
 // its request, and Undo, Discard, and Retry each end it by disposing it.
 //
-// Read next: inbox.ts (the page), pane.ts, and composer.ts.
+// Read next: inbox.ts (the page), pane.ts, composer.ts, and fake.ts (the fake server).
 //
 //   const mail = new Mail(server, hold, () => crypto.randomUUID()); // under the app's root
 //   mail.send({ to, subject, body });

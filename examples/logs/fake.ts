@@ -1,14 +1,14 @@
 // The Fake service: stands in for the log stream of a checkout service. While a connection is open,
 // every `TICK` ms it sends about a tenth of `rate()` lines from its two web instances; one time in
-// twenty it is ten times as many, from its import job, which logs only then. They go in messages of
+// twenty it is ten times as many, from its import job, which logs only then. They go in batches of
 // at most `BATCH` lines, so several can come between two frames. The same seed sends the same lines.
 
 export const LEVELS = ["debug", "info", "warn", "error"] as const;
 export type Level = (typeof LEVELS)[number];
 
 /**
- * Opens a stream of messages, a batch of lines each: `onLine` for each line, then `onBatch` once
- * per message. Returns its close.
+ * Opens a stream of lines, sent in batches: `onLine` for each line, then `onBatch` once per batch.
+ * Returns its close.
  */
 export type Connect = (
   onLine: (level: Level, instance: string, text: string) => void,
@@ -23,7 +23,7 @@ export interface Fake {
 
 /** Milliseconds between the times it sends. */
 export const TICK = 100;
-/** The most lines in a message. */
+/** The most lines in a batch. */
 export const BATCH = 10;
 
 const MESSAGES: Record<Level, (id: number) => string> = {

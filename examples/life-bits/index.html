@@ -16,7 +16,8 @@
         /* A drag that leaves the board selects no text (Chromium would) */
         user-select: none;
       }
-      /* In the app's bar: beside the title where there is room, else under it */
+      /* In the app's bar: beside the title where there is room for the page's font (ch), else under
+         it */
       main {
         position: relative;
         container-type: inline-size;
@@ -34,7 +35,7 @@
         padding: 0 calc(50cqi - 50%) 12px;
         border-bottom: 1px solid var(--line);
       }
-      @container (width >= 60rem) {
+      @container (width >= calc(31rem + 54ch)) {
         h1 {
           margin-bottom: 24px;
           border-bottom: 1px solid var(--line);

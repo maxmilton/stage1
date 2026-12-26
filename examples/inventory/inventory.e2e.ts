@@ -3,7 +3,7 @@
 // the code field after Back. The page's clock is paused: a test runs it past the pause and the
 // fake catalogue's answer. Fields are typed key by key.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../e2e.ts";
 
 /**
  * The pause before a lookup and the fake catalogue's answer time, as delivery.ts and main.ts set
@@ -33,8 +33,7 @@ const add = async (page: Page, product: string, count: string): Promise<void> =>
 
 test.describe("inventory", () => {
   test.beforeEach(async ({ page }) => {
-    await page.clock.install({ time: 0 });
-    await page.clock.pauseAt(0);
+    await pauseClock(page);
     await page.goto(gallery("inventory/"));
   });
 

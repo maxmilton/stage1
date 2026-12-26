@@ -274,7 +274,7 @@ describe("createFake", () => {
     expect(batches).not.toHaveLength(0);
   });
 
-  test("more lines than a message holds come in several, at once", () => {
+  test("more lines than a batch holds come in several, at once", () => {
     expect.assertions(1);
     const fake = createFake(7, () => 0);
     const { batches, close } = record(fake, 0);

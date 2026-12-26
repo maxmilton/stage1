@@ -3,13 +3,13 @@
 
 import { expect, test } from "bun:test";
 
-test("bun start serves the page, the examples' stylesheet, and the script", async () => {
+test("bun start serves the stylesheet the page links, and its script", async () => {
   expect.assertions(2);
   await using server = Bun.spawn(["bun", "serve.ts"], {
     cwd: import.meta.dir,
     env: { ...process.env, PORT: "0" },
     stdout: "pipe",
-    stderr: "ignore",
+    stderr: "inherit",
   });
   const { value } = await server.stdout.getReader().read();
   const [url] = /http\S+/u.exec(new TextDecoder().decode(value))!;

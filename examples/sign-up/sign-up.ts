@@ -6,7 +6,8 @@
 // Semilite has no owners, so an effect lasts until it is disposed: the unmount SignUp returns does
 // it.
 //
-// Read next: account.ts (what is asked of the server, and the rules), check.ts, and latest.ts.
+// Read next: account.ts (what is asked of the server, and the rules), check.ts, latest.ts,
+// and fake.ts (the fake server).
 //
 //   const unmount = SignUp(main, server);
 

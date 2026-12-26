@@ -1,7 +1,8 @@
 // The seat map, drawn by stage1 in an element Preact renders: a sale repaints one seat, and no
 // component renders. One tab stop for the whole map; the arrow keys move it (an ARIA grid).
 //
-// Read next: hall.ts (the state), bridge.ts (Preact's way to it), and seats.tsx (the order).
+// Read next: hall.ts (the state), bridge.ts (Preact's way to it), seats.tsx (the order), and
+// buyers.ts (the fake sales).
 import { clone, defer, h, type Scope, scope, sub } from "stage1";
 import type { Hall, Seat } from "./hall.ts";
 

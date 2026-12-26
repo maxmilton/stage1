@@ -2,7 +2,9 @@
 // change, the selection and the sheet, are signals the grid follows.
 //
 //   const { edit, leave } = createEditing(sheet, selected, grid, editor, status);
-//   grid.ondblclick = edit;
+//   grid.ondblclick = (event) => {
+//     if ((event.target as Element).closest("[role=gridcell]")) edit();
+//   };
 
 import { set, type Signal } from "stage1";
 import { address, locate } from "./formula.ts";

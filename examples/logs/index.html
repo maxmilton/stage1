@@ -21,6 +21,7 @@
       }
       .logs form {
         display: flex;
+        order: -1;
         flex-wrap: wrap;
         align-items: center;
         gap: 12px 32px;
@@ -49,15 +50,10 @@
       }
       .logs {
         display: grid;
-        justify-items: start;
         gap: 12px;
       }
       .logs > * {
         min-width: 0;
-        justify-self: stretch;
-      }
-      .logs form {
-        order: -1;
       }
       .logs > p {
         margin: 0;
@@ -136,12 +132,12 @@
       <h2>Try this</h2>
       <p>
         Scroll up, and the log stays on its line while a button counts the new ones. Send a burst:
-        5,000 lines come at once, in 500 messages, and take one paint.
+        5,000 lines come at once, in 500 batches, and take one paint.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake service</h2>
         <p>
-          Two web instances log every 0.1 s, in messages of at most ten lines; now and then the
+          Two web instances log every 0.1 s, in batches of at most ten lines; now and then the
           import job wakes up and logs ten times as much. The log holds the last 2,000 lines.
         </p>
         <p>
@@ -156,7 +152,7 @@
         </p>
         <button id="burst" type="button">Burst of 5,000 lines</button>
         <dl>
-          <dt>Messages received</dt>
+          <dt>Batches received</dt>
           <dd id="received">0</dd>
           <dt>Paints</dt>
           <dd id="paints">1</dd>

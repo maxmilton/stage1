@@ -2,7 +2,8 @@
 // loads, its effects, and its DOM) and makes the next page in a scope of its own. Refresh and Retry
 // load again inside the same page, which keeps what it shows until the answer lands.
 //
-// Read next: route.ts, feed.ts and stories.ts (a list), item.ts, user.ts, and parts.ts.
+// Read next: route.ts, feed.ts and stories.ts (a list), item.ts, user.ts, parts.ts,
+// api.ts (what is asked of the server), and fake.ts (the fake one).
 //
 //   const hash = signal(location.hash);
 //   window.onhashchange = () => {

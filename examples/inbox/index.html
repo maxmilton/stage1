@@ -158,9 +158,8 @@
         main h1 {
           margin-inline: -16px;
         }
-        /* What is open takes the list's place, and Close gives it back. The note on signing out, after
-           the header, stays */
-        .inbox:has(article, form) > :not(header, header + p, .side) {
+        /* What is open takes the list's place, and Close gives it back. What the page says stays */
+        .inbox:has(article, form) > :not(header, [role="status"], .side) {
           display: none;
         }
         .inbox > header {

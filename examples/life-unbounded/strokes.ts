@@ -1,5 +1,7 @@
 // Drawing on the board with a pointer. A press makes its cell the opposite of what it was, and a
 // drag paints that on every cell the pointer crosses, until the release.
+//
+//   strokes(canvas, held, find, (...cell) => world.has(...cell), (...cell) => world.flip(...cell));
 
 import { type AnySignal, set } from "stage1";
 

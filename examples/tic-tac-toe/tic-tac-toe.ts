@@ -1,6 +1,8 @@
 // Tic-tac-toe on stage1/ultralite. The rules are pure functions, tested without a DOM (game.ts).
 // The game is one signal, an immutable record of every position so far and the one shown, and its
 // one subscription writes only what differs from what the page shows.
+//
+// Read next: game.ts (the rules).
 
 import { compile } from "stage1/macro" with { type: "macro" };
 import { clone, collect, h, set, signal, sub } from "stage1/ultralite";

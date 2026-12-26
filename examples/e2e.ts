@@ -7,6 +7,15 @@ import { test as base, expect, type Page } from "@playwright/test";
 /** The gallery's root URL (set by e2e-server.ts), under its path prefix. */
 export const gallery = (path = ""): string => `${process.env["BASE_URL"]}${path}`;
 
+/**
+ * Pauses the clock of `page`, before it opens anything: a test then runs it. An hour on, since the
+ * clock runs until the pause reaches it, and pausing in its past throws.
+ */
+export const pauseClock = async (page: Page): Promise<void> => {
+  await page.clock.install({ time: 0 });
+  await page.clock.pauseAt(3_600_000);
+};
+
 export const test = base.extend({
   context: async ({ context }, use) => {
     const { origin } = new URL(gallery());

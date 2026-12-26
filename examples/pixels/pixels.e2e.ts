@@ -3,7 +3,7 @@
 // pixel through CSS scaling and the device's pixel ratio; a mouse released off the canvas; a touch;
 // real keys; and the focus on Undo as it becomes unavailable.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../e2e.ts";
 
 const SIZE = 32;
 const WHITE = "fff1e8";
@@ -11,8 +11,7 @@ const BLACK = "000000";
 
 /** The editor, its clock paused: frames run only with `frame`. */
 const open = async (page: Page) => {
-  await page.clock.install({ time: 0 });
-  await page.clock.pauseAt(0);
+  await pauseClock(page);
   await page.goto(gallery("pixels/"));
   const canvas = page.getByRole("application", { name: "Image" });
   const box = (await canvas.boundingBox())!;

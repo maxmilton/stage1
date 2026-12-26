@@ -4,15 +4,14 @@
 // the browser's, which dispatches scroll events before its frame callbacks: a test waits for a
 // scroll to end before it runs the clock, unless the page handles the key itself (End).
 import { expect, type Locator, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../e2e.ts";
 
 /** The time between the fake's sends, as fake.ts sets it. */
 const TICK = 100;
 
 /** The log, two seconds of lines in. */
 const opened = async (page: Page) => {
-  await page.clock.install({ time: 0 });
-  await page.clock.pauseAt(0);
+  await pauseClock(page);
   await page.goto(gallery("logs/"));
   await page.clock.runFor(20 * TICK);
   return {
@@ -48,6 +47,15 @@ const scrolled = async (
 const atEnd = (log: Locator): Promise<boolean> =>
   log.evaluate((box) => box.scrollTop + box.clientHeight >= box.scrollHeight - 1);
 
+/** Expects `log` to end within a row of the 120 pixels kept under it (and its borders). */
+const expectFilled = (log: Locator, height: number): Promise<void> =>
+  expect(async () => {
+    const box = (await log.boundingBox())!;
+    const left = height - 120 - box.y - box.height;
+    expect(left).toBeGreaterThan(-3);
+    expect(left).toBeLessThan(20);
+  }).toPass({ timeout: 5000 });
+
 test.describe("logs", () => {
   test("the log follows the tail to the end of its box", async ({ page }) => {
     const { log, more } = await opened(page);
@@ -56,23 +64,32 @@ test.describe("logs", () => {
     await expect(more).toBeHidden();
   });
 
-  test("the log fills the window, and still does once that is resized", async ({ page }) => {
+  test("the log fills the window", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
     const { log } = await opened(page);
-    for (const height of [720, 1000]) {
-      // oxlint-disable no-await-in-loop -- one window, resized
-      await page.setViewportSize({ width: 1280, height });
-      await expect(async () => {
-        const box = (await log.boundingBox())!;
-        // To within a row of the 80 pixels kept under it (and its borders)
-        const left = height - 80 - box.y - box.height;
-        expect(left).toBeGreaterThan(-3);
-        expect(left).toBeLessThan(20);
-      }).toPass();
-      // oxlint-enable no-await-in-loop
-    }
+    await expectFilled(log, 720);
   });
 
-  test("a burst of 5,000 lines comes in 500 messages and takes one paint", async ({ page }) => {
+  test("the log fills the window once that is resized", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const { log } = await opened(page);
+    await expectFilled(log, 720); // settled: only the resize changes it from here
+    await page.setViewportSize({ width: 1280, height: 1000 });
+    await expectFilled(log, 1000);
+  });
+
+  test("on a phone, the new lines button is clear of the gallery's bar", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const { log, more } = await opened(page);
+    await log.focus();
+    await scrolled(log, () => page.keyboard.press("PageUp"));
+    await page.clock.runFor(TICK);
+    const button = (await more.boundingBox())!;
+    const bar = (await page.getByRole("navigation", { name: "Examples" }).boundingBox())!;
+    expect(button.y + button.height).toBeLessThanOrEqual(bar.y);
+  });
+
+  test("a burst of 5,000 lines comes in 500 batches and takes one paint", async ({ page }) => {
     await opened(page);
     const numbers = page.getByRole("region", { name: "Fake service" }).getByRole("definition");
     const read = async (): Promise<number[]> => {
@@ -81,10 +98,10 @@ test.describe("logs", () => {
     };
     // Between two sends, the last one painted: the burst is all that comes
     await page.clock.runFor(TICK / 2);
-    const [messages, paints] = await read();
+    const [batches, paints] = await read();
     await page.getByRole("button", { name: "Burst of 5,000 lines" }).click();
     await page.clock.runFor(TICK / 4);
-    expect(await read()).toEqual([messages + 500, paints + 1]);
+    expect(await read()).toEqual([batches + 500, paints + 1]);
   });
 
   test("a click on a line gives the focus to the log, not the line", async ({ page }) => {

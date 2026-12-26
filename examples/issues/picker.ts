@@ -8,7 +8,7 @@
 // in the constructor, and survive a move. What it holds of the page, a lease on the repository's
 // lists, lives only while it is connected: an element made and never connected loads nothing.
 //
-// Read next: repository.ts (the lease), then new-issue.ts (the form).
+// Read next: repository.ts (the lease), new-issue.ts (the form), and fake.ts (the fake tracker).
 
 import { clone, collect, dispose, type Effect, h, set, signal, sub } from "stage1/lite";
 import { compile } from "stage1/macro" with { type: "macro" };

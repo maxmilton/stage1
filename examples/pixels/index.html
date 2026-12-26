@@ -38,6 +38,7 @@
       }
       .controls {
         display: flex;
+        grid-area: 1 / 1 / auto / -1;
         flex-wrap: wrap;
         align-items: center;
         gap: 4px;
@@ -59,15 +60,12 @@
           padding: 0;
           border: 0;
         }
-      }
-      @container (width >= 36rem) {
         /* The controls' row is empty then: its gap goes too */
-        .pixels {
-          margin-top: -16px;
+        @media (width >= 40rem) {
+          .pixels {
+            margin-top: -16px;
+          }
         }
-      }
-      .controls {
-        grid-area: 1 / 1 / auto / -1;
       }
       [role="toolbar"] {
         display: flex;
@@ -113,7 +111,9 @@
       .frame {
         position: relative;
         grid-area: 2 / 1 / span 4;
-        /* The canvas lies on a checkerboard. As a border, it leaves the cursor its place in the box */
+        /* The canvas lies on a checkerboard, in forced colours too. As a border, it leaves the cursor
+           its place in the box */
+        forced-color-adjust: none;
         border: 12px solid transparent;
         background: repeating-conic-gradient(var(--line) 0 25%, var(--page) 0 50%) border-box 0 0 /
           16px 16px;

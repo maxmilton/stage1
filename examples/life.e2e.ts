@@ -3,7 +3,7 @@
 // whose release the board still hears (pointer capture); and real frames, run one at a time on
 // the page's paused clock. A canvas is read back at the middle of each cell.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "./e2e.ts";
+import { gallery, pauseClock, test } from "./e2e.ts";
 
 // Tall enough for the whole board and the space under it: the mouse acts only inside the viewport
 test.use({ viewport: { width: 1280, height: 1200 } });
@@ -17,8 +17,7 @@ for (const [name, WIDTH, HEIGHT, PIXELS] of [
   test.describe(name, () => {
     /** The game, its clock paused: frames run only with `frame`. */
     const open = async (page: Page) => {
-      await page.clock.install({ time: 0 });
-      await page.clock.pauseAt(0);
+      await pauseClock(page);
       await page.goto(gallery(`${name}/`));
       await page.getByRole("combobox", { name: "Pattern" }).selectOption("Empty");
       const board = page.getByRole("img", { name: "Board" });

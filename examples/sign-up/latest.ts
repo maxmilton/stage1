@@ -1,5 +1,5 @@
 // Loads that an event starts (a submit, a button), one at a time: only the newest start's outcome
-// is told. For a load that follows signals, use an effect's cleanup (sign-up.ts), or `task` on
+// is told. For a load that follows signals, use an effect's cleanup (check.ts), or `task` on
 // stage1. It uses nothing of stage1's, so it works with every tier; call `stop` on unmount.
 //
 //   const saved = latest<Receipt>((outcome, payload) => {
