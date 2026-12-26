@@ -127,6 +127,9 @@ export interface Computed<out T> {
   readonly [valueType]: T;
 }
 
+/** A signal or computed that can be read with `get` or observed with `sub` or `scheduledSub`. */
+export type Source<T> = ReadonlySignal<T> | Computed<T>;
+
 /** A handle for disposing an effect or subscription, including scheduled runners. */
 export interface Effect {
   readonly [brand]: "effect";
@@ -156,7 +159,7 @@ export const signal = <T>(value: T): Signal<T> =>
   }) satisfies Node as unknown as Signal<T>;
 
 /** Reads a signal or computed. A tracked read records the outcome even if the computed throws. */
-export const get: <T>(source: ReadonlySignal<T> | Computed<T>) => T = ((s: Node): unknown => {
+export const get: <T>(source: Source<T>) => T = ((s: Node): unknown => {
   if (process.env.NODE_ENV !== "production") {
     checkNode(s, "get", true);
     if (evaluating.has(s)) report("critical", "cycle: a computed read itself");
@@ -220,7 +223,7 @@ export const effect = (fn: () => void | (() => void)): Effect => init(node(fn, F
  * A failed computed read throws before `fn` starts. Self-writes can cause another call
  * after `fn` returns.
  */
-export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) => void): Effect => {
+export const sub = <T>(source: Source<T>, fn: (value: T) => void): Effect => {
   const s = source as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(s, "sub", true);
   const e = node(fn as () => unknown, F.Runner);
@@ -628,7 +631,7 @@ export const scheduledEffect = (
  * cause further calls during a live pass.
  */
 export const scheduledSub = <T>(
-  source: ReadonlySignal<T> | Computed<T>,
+  source: Source<T>,
   fn: (value: T) => void,
   schedule: Scheduler = queueMicrotask,
 ): Effect => {

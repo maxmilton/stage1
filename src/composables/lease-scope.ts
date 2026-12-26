@@ -29,7 +29,7 @@
 //   disposal, acquisitions and releases still change the count but cannot start a generation.
 
 import { dispose, type Scope, scope, within } from "../signal.ts";
-import { lease } from "./lease.ts";
+import { type Lease, lease } from "./lease.ts";
 
 /**
  * Runs `init` in a child scope of `provider` on the first acquisition. The last release
@@ -37,7 +37,7 @@ import { lease } from "./lease.ts";
  * Balance every acquisition with a release even after provider disposal.
  */
 // oxlint-disable-next-line typescript/no-invalid-void-type
-export const leaseScope = (provider: Scope, init: () => void | (() => void)): (() => () => void) =>
+export const leaseScope = (provider: Scope, init: () => void | (() => void)): Lease =>
   lease(() => {
     // A disposed provider yields no scope. Falling back to the provider here could
     // re-enter its disposal during teardown (I8 in ../signal.ts).

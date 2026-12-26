@@ -56,6 +56,13 @@ import type {
 describe("index", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<indexExports.Lease>().toEqualTypeOf<() => () => void>();
+    expectTypeOf<indexExports.Source<number>>().toEqualTypeOf<
+      indexExports.ReadonlySignal<number> | indexExports.Computed<number>
+    >();
+    expectTypeOf<indexExports.ReadonlyTask>().toEqualTypeOf<
+      indexExports.ReadonlySignal<indexExports.TaskState>
+    >();
     expectTypeOf<indexExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<indexExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<indexExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
@@ -158,6 +165,10 @@ describe("index", () => {
 describe("semilite", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<semiliteExports.Lease>().toEqualTypeOf<() => () => void>();
+    expectTypeOf<semiliteExports.Source<number>>().toEqualTypeOf<
+      semiliteExports.ReadonlySignal<number> | semiliteExports.Computed<number>
+    >();
     expectTypeOf<semiliteExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<semiliteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<semiliteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
@@ -245,6 +256,7 @@ describe("semilite", () => {
 describe("lite", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<liteExports.Lease>().toEqualTypeOf<() => () => void>();
     expectTypeOf<liteExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<liteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<liteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();
@@ -323,6 +335,7 @@ describe("lite", () => {
 describe("ultralite", () => {
   test("types", () => {
     expect.assertions(0);
+    expectTypeOf<ultraliteExports.Lease>().toEqualTypeOf<() => () => void>();
     expectTypeOf<ultraliteExports.Refs>().toEqualTypeOf<Refs>();
     expectTypeOf<ultraliteExports.InferRefs<Refs>>().toEqualTypeOf<InferRefs<Refs>>();
     expectTypeOf<ultraliteExports.FlatRefs<Refs>>().toEqualTypeOf<FlatRefs<Refs>>();

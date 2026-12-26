@@ -136,9 +136,9 @@ const mutations: readonly Mutation[] = [
     transform: (source) =>
       replaceOnce(
         source,
-        `export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
+        `export const get = <T>(source: Source<T>): T => {
   const n = source as unknown as Node;`,
-        `export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
+        `export const get = <T>(source: Source<T>): T => {
   const n = source as unknown as Node;
   if (n.f & F.Computed) n.f |= F.Marked;`,
       ),

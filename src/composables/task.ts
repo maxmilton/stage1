@@ -93,7 +93,7 @@
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 
 import { report, taskRunners } from "../dev.ts";
-import { effect, owner, set, type Signal, signal } from "../signal.ts";
+import { effect, owner, type ReadonlySignal, set, type Signal, signal } from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 
 /** The status of a task. Pending is zero. */
@@ -108,13 +108,18 @@ export const enum TaskStatus {
  * Each state is one immutable record. Pending and Error retain the previous value.
  * The initial and idle value is the fallback (undefined by default).
  */
-export type TaskState<T, Fallback = undefined> =
+export type TaskState<T = unknown, Fallback = undefined> =
   | { readonly status: TaskStatus.Pending; readonly value: T | Fallback }
   | { readonly status: TaskStatus.Ready; readonly value: T }
   | { readonly status: TaskStatus.Idle; readonly value: T | Fallback }
   | { readonly status: TaskStatus.Error; readonly value: T | Fallback; readonly error: unknown };
 
-/** What `task` returns, a signal holding the task's state. */
+/** A read-only view of a task. Omit the type arguments to observe just status and errors. */
+export type ReadonlyTask<T = unknown, Fallback = undefined> = ReadonlySignal<
+  TaskState<T, Fallback>
+>;
+
+/** The writable signal returned by `task`. A local write leaves the load in flight. */
 export type Task<T, Fallback = undefined> = Signal<TaskState<T, Fallback>>;
 
 // A property no other type has: a value type that happens to match would be taken for Idle

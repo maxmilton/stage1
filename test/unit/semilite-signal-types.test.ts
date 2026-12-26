@@ -122,6 +122,11 @@ describe("get", () => {
       [source: ReadonlySignal<number> | Computed<number>]
     >();
     expectTypeOf(get<number>).returns.toEqualTypeOf<number>();
+    expectTypeOf<semilite.Source<number>>().toEqualTypeOf<
+      ReadonlySignal<number> | Computed<number>
+    >();
+    expectTypeOf<semilite.Source<number>>().not.toExtend<full.Source<number>>();
+    expectTypeOf((source: semilite.Source<number>) => get(source)).returns.toEqualTypeOf<number>();
     expectTypeOf((s: Signal<number>) => get(s)).returns.toEqualTypeOf<number>();
     expectTypeOf((c: Computed<string>) => get(c)).returns.toEqualTypeOf<string>();
     expectTypeOf((source: ReadonlySignal<number> | Computed<string>) =>
@@ -149,6 +154,12 @@ describe("set", () => {
     >();
     expectTypeOf(set).returns.toBeVoid();
     expectTypeOf(set).returns.not.toBeUndefined();
+    expectTypeOf((answer: Signal<string | undefined>) => {
+      const output: AnySignal<unknown, string> = answer;
+      set(output, "yes");
+      // @ts-expect-error - this view only accepts strings
+      set(output, undefined);
+    }).toBeFunction();
     expectTypeOf(set<number>).parameters.toEqualTypeOf<
       [signal: AnySignal<unknown, number>, value: number]
     >();

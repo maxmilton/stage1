@@ -25,6 +25,7 @@ import {
   set,
   type Signal,
   signal,
+  type Source,
   sub,
   trigger,
   untracked,
@@ -128,6 +129,22 @@ describe("get", () => {
       [source: ReadonlySignal<number> | Computed<number>]
     >();
     expectTypeOf(get<number>).returns.toEqualTypeOf<number>();
+    expectTypeOf<Source<number>>().toEqualTypeOf<ReadonlySignal<number> | Computed<number>>();
+    expectTypeOf<Source<"a">>().toExtend<Source<string>>();
+    expectTypeOf((source: Source<number>) => {
+      expectTypeOf(get(source)).toEqualTypeOf<number>();
+      sub(source, (value) => {
+        expectTypeOf(value).toEqualTypeOf<number>();
+      });
+      // @ts-expect-error - a computed has no untracked field
+      expectTypeOf(source.v).toBeNumber();
+      // @ts-expect-error - a source grants no writes
+      set(source, 1);
+      // @ts-expect-error - a source cannot be triggered
+      trigger(source);
+      // @ts-expect-error - a source need not be disposable
+      dispose(source);
+    }).toBeFunction();
     expectTypeOf((s: Signal<number>) => get(s)).returns.toEqualTypeOf<number>();
     expectTypeOf((c: Computed<string>) => get(c)).returns.toEqualTypeOf<string>();
     expectTypeOf((source: ReadonlySignal<number> | Computed<string>) =>
@@ -216,6 +233,12 @@ describe("trigger", () => {
     expectTypeOf(trigger).returns.toBeVoid();
     expectTypeOf(trigger).returns.not.toBeUndefined();
     expectTypeOf(trigger<number[]>).parameters.toEqualTypeOf<[signal: AnySignal<number[]>]>();
+    expectTypeOf((image: AnySignal<Uint8Array>) => {
+      image.v[0] = 1;
+      trigger(image);
+      // @ts-expect-error - a tool may edit the buffer in place but cannot replace it
+      set(image, new Uint8Array(1));
+    }).toBeFunction();
     expectTypeOf<ReadonlySignal<number[]>>().not.toExtend<
       Parameters<typeof trigger<number[]>>[0]
     >();

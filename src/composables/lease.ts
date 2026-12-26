@@ -28,11 +28,14 @@
 
 import { report } from "../dev.ts";
 
+/** Call to acquire a shared resource. Call the returned release once per acquisition. */
+export type Lease = () => () => void;
+
 /**
  * The first acquisition calls `start`. The last release calls its cleanup.
  * Every acquisition returns the same release function. Call it once per acquisition.
  */
-export const lease = (start: () => () => void): (() => () => void) => {
+export const lease = (start: () => () => void): Lease => {
   let count = 0;
   // The running generation's cleanup; undefined while stopped or starting
   let cleanup: (() => void) | undefined;

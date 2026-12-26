@@ -150,6 +150,9 @@ export interface Computed<out T> {
   readonly [valueType]: T;
 }
 
+/** A signal or computed that can be read with `get` or observed with `sub` or `scheduledSub`. */
+export type Source<T> = ReadonlySignal<T> | Computed<T>;
+
 /** A handle for disposing an effect or subscription, including scheduled runners. */
 export interface Effect {
   readonly [brand]: "effect";
@@ -276,7 +279,7 @@ export const effect = (fn: () => void | (() => void)): Effect =>
  * A failed computed read throws before `fn` starts. Self-writes can cause another call
  * after `fn` returns. Owned resources survive subsequent calls.
  */
-export const sub = <T>(source: ReadonlySignal<T> | Computed<T>, fn: (value: T) => void): Effect =>
+export const sub = <T>(source: Source<T>, fn: (value: T) => void): Effect =>
   init(
     create(
       F.Runner | F.Persistent,
@@ -314,7 +317,7 @@ export const defer = (fn: () => void): void => {
 };
 
 /** Reads a signal or computed. A tracked read records the outcome even if the computed throws. */
-export const get = <T>(source: ReadonlySignal<T> | Computed<T>): T => {
+export const get = <T>(source: Source<T>): T => {
   const n = source as unknown as Node;
   if (process.env.NODE_ENV !== "production") checkNode(n, "get", "a signal or computed");
   // Keep successful cached reads on the signal path. Reject runners and scopes in development
@@ -890,7 +893,7 @@ export const scheduledEffect = (
  * cause further calls during a live pass. Owned resources survive across calls.
  */
 export const scheduledSub = <T>(
-  source: ReadonlySignal<T> | Computed<T>,
+  source: Source<T>,
   fn: (value: T) => void,
   schedule: Scheduler = queueMicrotask,
 ): Effect => {

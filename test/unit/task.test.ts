@@ -13,11 +13,13 @@ import { reloadable } from "../../src/composables/reloadable.ts";
 import {
   type Idle,
   IDLE,
+  type ReadonlyTask,
   type Task,
   task,
   type TaskState,
   TaskStatus,
 } from "../../src/composables/task.ts";
+import { transaction } from "../../src/composables/transaction.ts";
 import {
   batch,
   computed,
@@ -30,6 +32,7 @@ import {
   set,
   type Signal,
   signal,
+  trigger,
   untracked,
 } from "../../src/signal.ts";
 import { after, type Call, catching, loader, noop, report, turn } from "../fixtures/async.ts";
@@ -38,7 +41,7 @@ import { after, type Call, catching, loader, noop, report, turn } from "../fixtu
 const DEV = process.env.NODE_ENV !== "production";
 
 /** A state's status as a reader names it, by comparing it to TaskStatus's members. */
-const named = (s: TaskState<unknown>): string => {
+const named = (s: TaskState): string => {
   if (s.status === TaskStatus.Pending) return "pending";
   if (s.status === TaskStatus.Idle) return "idle";
   return s.status === TaskStatus.Ready ? "ready" : "error";
@@ -60,7 +63,7 @@ describe("task", () => {
   };
 
   /** Each state an effect subscribed to `t` sees, as "status:value". */
-  const seen = (t: ReadonlySignal<TaskState<unknown>>): string[] => {
+  const seen = (t: ReadonlyTask): string[] => {
     const log: string[] = [];
     effect(() => {
       const s = get(t);
@@ -1152,6 +1155,26 @@ describe("task", () => {
     expectTypeOf<Task<number, string>>().toEqualTypeOf<Signal<TaskState<number, string>>>();
     expectTypeOf<Task<"a">>().toExtend<ReadonlySignal<TaskState<string>>>();
     expectTypeOf<Task<"a">>().not.toExtend<Task<string>>();
+    expectTypeOf<TaskState["value"]>().toBeUnknown();
+    expectTypeOf<ReadonlyTask>().toEqualTypeOf<ReadonlySignal<TaskState>>();
+    expectTypeOf<ReadonlyTask<number, string>>().toEqualTypeOf<
+      ReadonlySignal<TaskState<number, string>>
+    >();
+    expectTypeOf<Task<"a", number>>().toExtend<ReadonlyTask>();
+    expectTypeOf<Task<"a", number>>().toExtend<ReadonlyTask<string, number>>();
+    expectTypeOf<Task<"a", number>>().not.toExtend<ReadonlyTask<string>>();
+    expectTypeOf((view: ReadonlyTask<number, string>) => {
+      expectTypeOf(get(view).value).toEqualTypeOf<number | string>();
+      // @ts-expect-error - a reader cannot replace the task's state
+      set(view, view.v);
+      // @ts-expect-error - a reader cannot trigger a task
+      trigger(view);
+      transaction((tx) => {
+        expectTypeOf(tx.get(view)).toEqualTypeOf<TaskState<number, string>>();
+        // @ts-expect-error - a reader cannot stage a write either
+        tx.set(view, view.v);
+      });
+    }).toBeFunction();
     // The four members are a status's only values
     expectTypeOf<TaskStatus>().toEqualTypeOf<
       TaskStatus.Pending | TaskStatus.Ready | TaskStatus.Error | TaskStatus.Idle
