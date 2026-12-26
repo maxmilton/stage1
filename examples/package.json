@@ -2,6 +2,11 @@
   "name": "stage1-examples",
   "private": true,
   "type": "module",
+  "scripts": {
+    "gallery": "bun gallery.ts --serve",
+    "gallery:build": "bun gallery.ts",
+    "test:e2e": "bun gallery.ts && playwright test"
+  },
   "dependencies": {
     "preact": "11.3.0",
     "stage1": "link:.."

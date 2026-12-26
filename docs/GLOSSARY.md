@@ -201,3 +201,45 @@ One attempt to execute a **Cell**.
 
 **Result cell**:
 The operation count and samples across **Rounds** for one **Engine**, **Case**, and **Column**.
+
+## Examples
+
+**Example**:
+A small, independently runnable application that teaches one **Lesson**.
+_Avoid_: demo, sample, snippet
+
+**Lesson**:
+One line describing what an **Example** does and which Stage1 features it uses.
+_Avoid_: description, tagline
+
+**Twin**:
+An **Example** that shares its behaviour with another and differs in one respect, such as the signal tier.
+_Avoid_: version, port
+
+**Recipe**:
+A tested pattern or standalone module intended for reuse in an application.
+_Avoid_: example, utility
+
+**Component**:
+A part of an **Example** with its own mount and disposal. It reads state owned elsewhere.
+_Avoid_: widget, view
+
+**Fake**:
+Deterministic data or a simulated service supplied with an **Example**.
+_Avoid_: mock, seed data, fixture
+
+**Catalogue**:
+The ordered list of every **Example** with its title and **Lesson**.
+_Avoid_: manifest, registry, index
+
+**Gallery**:
+The static site built from the **Catalogue**, with an index and a linked page for each runnable **Example**.
+_Avoid_: showcase, docs, playground
+
+**Size**:
+The JavaScript byte count for an **Example**, split between the initial page and code loaded on demand.
+_Avoid_: bundle size, package size
+
+**Stamp**:
+The library version and Git description a **Gallery** was built from.
+_Avoid_: build number
