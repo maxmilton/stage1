@@ -25,7 +25,7 @@ export const turn = async (): Promise<void> => {
   await promise;
 };
 
-export interface Call<A, T> {
+export interface Call<out A, in T> {
   readonly arg: A;
   /** The AbortSignal passed with the call, if any. */
   readonly abort: AbortSignal | undefined;

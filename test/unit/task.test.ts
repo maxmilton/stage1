@@ -530,14 +530,15 @@ describe("task", () => {
     expect(runs).toBe(1);
   });
 
-  test("a subscriber's throw while a load lands is not the task's error", async () => {
+  // catching temporarily replaces Promise.prototype.then.
+  test.serial("a subscriber's throw while a load lands is not the task's error", async () => {
     expect.assertions(1);
     const user = Promise.resolve({
       get name(): string {
         throw new Error("reader");
       },
     });
-    const { r: t, errors } = catching(() =>
+    const { r, errors } = catching(() =>
       own(() => {
         const u = task(() => user);
         const el = document.createElement("p");
@@ -547,16 +548,16 @@ describe("task", () => {
         return u;
       }),
     );
+    using t = r;
     await turn();
-    t[Symbol.dispose]();
     expect([t.r.v.status, errors]).toStrictEqual([TaskStatus.Ready, [new Error("reader")]]);
   });
 
-  test("a subscriber's throw while a rejection lands is not the task's error", async () => {
+  test.serial("a subscriber's throw while a rejection lands is not the task's error", async () => {
     expect.assertions(1);
     const boom = new Error("load");
     const load = Promise.reject(boom);
-    const { r: t, errors } = catching(() =>
+    const { r, errors } = catching(() =>
       own(() => {
         const u = task<string>(() => load);
         effect(() => {
@@ -565,8 +566,8 @@ describe("task", () => {
         return u;
       }),
     );
+    using t = r;
     await turn();
-    t[Symbol.dispose]();
     expect([t.r.v, errors]).toStrictEqual([
       { status: TaskStatus.Error, value: undefined, error: boom },
       [new Error("reader")],
