@@ -485,6 +485,51 @@ describe("task", () => {
     expect(t.r.v).toEqual({ status: TaskStatus.Pending, value: "local" });
   });
 
+  test("a thrown error keeps its identity even if reading its message would throw", () => {
+    expect.assertions(1);
+    const failure = Object.defineProperty(new Error("load"), "message", {
+      get() {
+        throw new Error("message");
+      },
+    });
+    using state = own(() =>
+      task(() => {
+        throw failure;
+      }),
+    );
+    expect(state.r.v.status === TaskStatus.Error && state.r.v.error).toBe(failure);
+  });
+
+  test("a rejection keeps its identity even if reading its message would throw", async () => {
+    expect.assertions(1);
+    const failure = Object.defineProperty(new Error("load"), "message", {
+      get() {
+        throw new Error("message");
+      },
+    });
+    const load = Promise.reject(failure);
+    using state = own(() => task(() => load));
+    await after(load);
+    expect(state.r.v.status === TaskStatus.Error && state.r.v.error).toBe(failure);
+  });
+
+  test("reads in an error's message getter cannot restart a task", () => {
+    expect.assertions(1);
+    const detail = signal("first");
+    const failure = Object.defineProperty(new Error("load"), "message", {
+      get: () => get(detail),
+    });
+    let runs = 0;
+    using _ = own(() =>
+      task(() => {
+        runs++;
+        throw failure;
+      }),
+    );
+    set(detail, "second");
+    expect(runs).toBe(1);
+  });
+
   test("a subscriber's throw while a load lands is not the task's error", async () => {
     expect.assertions(1);
     const user = Promise.resolve({

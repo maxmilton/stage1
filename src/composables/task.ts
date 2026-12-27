@@ -93,7 +93,15 @@
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 
 import { report, taskRunners } from "../dev.ts";
-import { effect, owner, type ReadonlySignal, set, type Signal, signal } from "../signal.ts";
+import {
+  effect,
+  owner,
+  type ReadonlySignal,
+  set,
+  type Signal,
+  signal,
+  untracked,
+} from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 
 /** The status of a task. Pending is zero. */
@@ -370,9 +378,17 @@ const land = <T, Fallback>(
   }
 };
 
-/** Dev builds only: logs a stage1 development check's error (`report`): a misuse, not a load's. */
+/** Logs a development check's error without invoking a load error's message getter. */
 const checkError = (error: unknown): void => {
-  const message: unknown = error instanceof Error ? error.message : undefined;
+  // A proxy can read signals or throw even during inspection.
+  let message: unknown;
+  try {
+    message = untracked((): unknown =>
+      error instanceof Error ? Object.getOwnPropertyDescriptor(error, "message")?.value : undefined,
+    );
+  } catch {
+    return;
+  }
   if (typeof message === "string" && message.startsWith("stage1: ")) {
     report("error", "a development check's error became a task's error state", error);
   }
