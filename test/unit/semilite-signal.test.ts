@@ -845,15 +845,17 @@ describe.if(DEV)("dev checks", () => {
     lite.dispose(handle);
   });
 
-  test("a write loop that never settles throws once a pass ran a million times", () => {
+  test("a write loop that never settles exceeds the runner candidate limit", () => {
     expect.assertions(1);
     const source = signal(0);
-    sub(source, (value) => {
+    const handle = sub(source, (value) => {
       if (value > 0) set(source, value + 1);
     });
+    // runPending counts candidates before validation, including subscriptions like this one.
     expect(() => {
       set(source, 1);
-    }).toThrow(/^stage1: cycle: a pass ran effects a million times$/u);
+    }).toThrow(/^stage1: cycle: a pass checked a million runner candidates$/u);
+    dispose(handle);
   });
 
   // A shape check cannot tell copies of the module apart

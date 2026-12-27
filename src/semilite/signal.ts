@@ -688,7 +688,7 @@ let attempts = 0;
 
 /** Throw inside the pass's catch boundary so an over-limit pass still drains. */
 const checkPass = (): void => {
-  checkCycle(++attempts, "cycle: a pass ran effects a million times");
+  checkCycle(++attempts, "cycle: a pass checked a million runner candidates");
 };
 
 /**
