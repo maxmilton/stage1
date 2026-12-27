@@ -116,7 +116,8 @@ const ready = async (overrides?: Partial<Server>) => {
   return app;
 };
 
-describe("SignUp: the confirmation", () => {
+// These tests replace the global clock.
+describe.serial("SignUp: the confirmation", () => {
   test("one that differs from the password is invalid, in its own words", () => {
     expect.assertions(1);
     using app = mounted();
@@ -148,7 +149,7 @@ describe("SignUp: the confirmation", () => {
   });
 });
 
-describe("SignUp: the email", () => {
+describe.serial("SignUp: the email", () => {
   test("an address without a domain is invalid", () => {
     expect.assertions(1);
     using app = mounted();
@@ -157,7 +158,7 @@ describe("SignUp: the email", () => {
   });
 });
 
-describe("SignUp: the name's check", () => {
+describe.serial("SignUp: the name's check", () => {
   test("a fresh form says nothing and sets no error of its own", () => {
     expect.assertions(1);
     using app = mounted();
@@ -324,7 +325,7 @@ describe("SignUp: the name's check", () => {
   });
 });
 
-describe("SignUp: signing up", () => {
+describe.serial("SignUp: signing up", () => {
   test("refuses while the name is being checked, focusing its field", () => {
     expect.assertions(1);
     using app = mounted();
@@ -487,7 +488,7 @@ describe("SignUp: signing up", () => {
   });
 });
 
-describe("SignUp: reading the fields", () => {
+describe.serial("SignUp: reading the fields", () => {
   test("a name filled with no input event is checked at submit, which refuses until it lands", () => {
     expect.assertions(1);
     using app = mounted();

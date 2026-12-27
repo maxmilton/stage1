@@ -178,7 +178,8 @@ describe("Tail", () => {
   });
 });
 
-describe("Tail over the fake, a long run", () => {
+// These tests replace the global clock.
+describe.serial("Tail over the fake, a long run", () => {
   beforeEach(() => {
     jest.useFakeTimers();
   });
@@ -188,7 +189,7 @@ describe("Tail over the fake, a long run", () => {
   });
 
   // Loose: a tail that kept every line would grow by some 30 MB here
-  test("memory stays flat", () => {
+  test("line storage stays bounded with a fixed set of instances", () => {
     expect.assertions(1);
     const tail = createTail(2000, createFake(1, () => 20_000).connect);
     const release = tail.follow();
@@ -202,7 +203,7 @@ describe("Tail over the fake, a long run", () => {
   });
 });
 
-describe("createFake", () => {
+describe.serial("createFake", () => {
   beforeEach(() => {
     jest.useFakeTimers();
   });

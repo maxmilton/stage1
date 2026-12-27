@@ -173,7 +173,8 @@ const mounted = () => {
   };
 };
 
-describe("Inbox: the list", () => {
+// These tests replace the global clock.
+describe.serial("Inbox: the list", () => {
   test("shows each listed message's sender and subject", async () => {
     expect.assertions(1);
     using inbox = mounted();
@@ -203,7 +204,7 @@ describe("Inbox: the list", () => {
   });
 });
 
-describe("Inbox: composing", () => {
+describe.serial("Inbox: composing", () => {
   test("Compose opens a form, its To field focused", () => {
     expect.assertions(1);
     using inbox = mounted();
@@ -254,7 +255,7 @@ describe("Inbox: composing", () => {
   });
 });
 
-describe("Inbox: a sending message's row", () => {
+describe.serial("Inbox: a sending message's row", () => {
   test("offers Undo while the message is held", () => {
     expect.assertions(1);
     using inbox = mounted();
@@ -383,7 +384,7 @@ describe("Inbox: a sending message's row", () => {
   });
 });
 
-describe("Inbox: the reading pane", () => {
+describe.serial("Inbox: the reading pane", () => {
   test("shows the message opened once it loads", async () => {
     expect.assertions(1);
     using inbox = mounted();
@@ -537,7 +538,7 @@ describe("Inbox: the reading pane", () => {
   });
 });
 
-describe("Inbox: Sign out", () => {
+describe.serial("Inbox: Sign out", () => {
   test("waits while a message is being sent", () => {
     expect.assertions(1);
     using inbox = mounted();
@@ -585,7 +586,7 @@ describe("Inbox: Sign out", () => {
   });
 });
 
-describe("Inbox: the app's root", () => {
+describe.serial("Inbox: the app's root", () => {
   test("disposed, aborts the list's load, every send, and the pane's load", async () => {
     expect.assertions(1);
     using inbox = mounted();

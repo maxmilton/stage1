@@ -116,7 +116,8 @@ const mount = ({ honour = true, search }: { honour?: boolean; search?: Search } 
   };
 };
 
-describe("Typeahead: searching", () => {
+// These tests replace the global clock.
+describe.serial("Typeahead: searching", () => {
   test("starts no search before typing pauses", () => {
     expect.assertions(1);
     using app = mount();
@@ -332,7 +333,7 @@ describe("Typeahead: searching", () => {
   });
 });
 
-describe("Typeahead: the active option", () => {
+describe.serial("Typeahead: the active option", () => {
   test.each([
     [["ArrowDown"], "Peaches"],
     [["ArrowDown", "ArrowDown"], "Pears"],
@@ -395,7 +396,7 @@ describe("Typeahead: the active option", () => {
   });
 });
 
-describe("Typeahead: choosing", () => {
+describe.serial("Typeahead: choosing", () => {
   test("Enter chooses the active product", async () => {
     expect.assertions(1);
     using app = mount();
@@ -457,7 +458,7 @@ describe("Typeahead: choosing", () => {
   });
 });
 
-describe("Typeahead: the listbox", () => {
+describe.serial("Typeahead: the listbox", () => {
   test("shows once a search finds products", async () => {
     expect.assertions(1);
     using app = mount();
@@ -524,7 +525,7 @@ describe("Typeahead: the listbox", () => {
   });
 });
 
-describe("Typeahead: in a list of its own", () => {
+describe.serial("Typeahead: in a list of its own", () => {
   test("a click on the listbox but on no option chooses nothing", async () => {
     expect.assertions(1);
     using app = mount();
@@ -540,7 +541,7 @@ describe("Typeahead: in a list of its own", () => {
   });
 });
 
-describe("Typeahead: disposal", () => {
+describe.serial("Typeahead: disposal", () => {
   test("aborts the search in flight", () => {
     expect.assertions(1);
     using app = mount();

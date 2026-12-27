@@ -125,7 +125,8 @@ const mounted = () => {
   };
 };
 
-describe("Inventory: the stock", () => {
+// These tests replace the global clock.
+describe.serial("Inventory: the stock", () => {
   test("shows each product's level and the space left on its shelf", () => {
     expect.assertions(1);
     using page = mounted();
@@ -136,7 +137,7 @@ describe("Inventory: the stock", () => {
   });
 });
 
-describe("Inventory: the code's lookup", () => {
+describe.serial("Inventory: the code's lookup", () => {
   test("asks nothing before typing pauses", () => {
     expect.assertions(1);
     using page = mounted();
@@ -233,7 +234,7 @@ describe("Inventory: the code's lookup", () => {
   });
 });
 
-describe("Inventory: the draft", () => {
+describe.serial("Inventory: the draft", () => {
   test("Add line adds a row with the product's name and what Receive will do with it", () => {
     expect.assertions(1);
     using page = mounted();
@@ -323,7 +324,7 @@ describe("Inventory: the draft", () => {
   });
 });
 
-describe("Inventory: Remove", () => {
+describe.serial("Inventory: Remove", () => {
   test("hands the focus to the next row's Remove", () => {
     expect.assertions(1);
     using page = mounted();
@@ -353,7 +354,7 @@ describe("Inventory: Remove", () => {
   });
 });
 
-describe("Inventory: a click between the Remove buttons", () => {
+describe.serial("Inventory: a click between the Remove buttons", () => {
   test("removes nothing and throws nothing", () => {
     expect.assertions(1);
     using page = mounted();
@@ -369,7 +370,7 @@ describe("Inventory: a click between the Remove buttons", () => {
   });
 });
 
-describe("Inventory: Receive", () => {
+describe.serial("Inventory: Receive", () => {
   test("publishes the lines it does not refuse", () => {
     expect.assertions(1);
     using page = mounted();
@@ -444,7 +445,7 @@ describe("Inventory: Receive", () => {
   });
 });
 
-describe("Inventory: Cancel", () => {
+describe.serial("Inventory: Cancel", () => {
   test("writes no stock, and says so", () => {
     expect.assertions(1);
     using page = mounted();
@@ -484,7 +485,7 @@ describe("Inventory: Cancel", () => {
   });
 });
 
-describe("Inventory: unmount", () => {
+describe.serial("Inventory: unmount", () => {
   test("removes what it showed", () => {
     expect.assertions(1);
     using page = mounted();

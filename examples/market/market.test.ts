@@ -27,7 +27,7 @@ const sentBy = (seed: number): number[] => {
   return sent;
 };
 
-describe("Market", () => {
+describe.serial("Market", () => {
   test("watching a first quote connects the feed", () => {
     expect.assertions(2);
     const market = open();
@@ -146,7 +146,7 @@ describe("Market", () => {
   });
 });
 
-describe("simulatedFeed", () => {
+describe.serial("simulatedFeed", () => {
   test("the same seed sends the same prices", () => {
     expect.assertions(1);
     expect(sentBy(7)).toEqual(sentBy(7));
@@ -170,10 +170,12 @@ describe("simulatedFeed", () => {
     const connect = simulatedFeed(LISTINGS, 7, INTERVAL);
     const first: number[] = [];
     const later: number[] = [];
-    connect().subscribe("ALDR", (price) => {
+    const original = connect();
+    original.subscribe("ALDR", (price) => {
       first.push(price);
     });
     jest.advanceTimersByTime(2 * INTERVAL);
+    original.close();
     const feed = connect();
     feed.subscribe("ALDR", (price) => {
       later.push(price);
@@ -184,7 +186,7 @@ describe("simulatedFeed", () => {
   });
 });
 
-describe("format", () => {
+describe.serial("format", () => {
   test("money shows cents as dollars", () => {
     expect.assertions(1);
     expect(money(1_234_567)).toBe("$12,345.67");

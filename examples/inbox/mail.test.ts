@@ -102,7 +102,8 @@ const open = () => {
   };
 };
 
-describe("Mail: the list", () => {
+// These tests replace the global clock.
+describe.serial("Mail: the list", () => {
   test("shows what the server lists", async () => {
     expect.assertions(1);
     using box = open();
@@ -120,7 +121,7 @@ describe("Mail: the list", () => {
   });
 });
 
-describe("Mail: sending", () => {
+describe.serial("Mail: sending", () => {
   test("a send shows at once, first, held", async () => {
     expect.assertions(1);
     using box = open();
@@ -243,7 +244,7 @@ describe("Mail: sending", () => {
   });
 });
 
-describe("Mail: a send and the list's loads", () => {
+describe.serial("Mail: a send and the list's loads", () => {
   test("a list that lands while a message is on its way keeps it", async () => {
     expect.assertions(1);
     using box = open();
@@ -294,7 +295,7 @@ describe("Mail: a send and the list's loads", () => {
   });
 });
 
-describe("Mail: sending, as Sign out reads it", () => {
+describe.serial("Mail: sending, as Sign out reads it", () => {
   test("is true while a message is held", () => {
     expect.assertions(1);
     using box = open();
@@ -323,7 +324,7 @@ describe("Mail: sending, as Sign out reads it", () => {
   });
 });
 
-describe("Mail: its root", () => {
+describe.serial("Mail: its root", () => {
   test("disposed, aborts the list's load and every send on its way", () => {
     expect.assertions(1);
     using box = open();

@@ -70,7 +70,8 @@ describe("latency", () => {
   });
 });
 
-describe("fakeCatalogue", () => {
+// These tests replace the global clock.
+describe.serial("fakeCatalogue", () => {
   const silent = () => () => {};
 
   test.each([
