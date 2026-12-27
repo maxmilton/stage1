@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { dispose, sub } from "stage1";
 import { LISTINGS, simulatedFeed } from "./feed.ts";
 import { createMarket, dayChange, HISTORY, money, trend } from "./market.ts";
 
@@ -28,6 +29,23 @@ const sentBy = (seed: number): number[] => {
 };
 
 describe.serial("Market", () => {
+  test("a quote reacquired on the last release keeps receiving prices", () => {
+    expect.assertions(1);
+    const market = open();
+    const [quote] = market.quotes;
+    const release = quote.watch();
+    let renewed!: () => void;
+    const observer = sub(market.streaming, (count) => {
+      if (count === 0) renewed = quote.watch();
+    });
+    release();
+    dispose(observer);
+    const before = quote.ticks.v;
+    jest.advanceTimersByTime(INTERVAL);
+    renewed();
+    expect(quote.ticks.v).toBe(before + 1);
+  });
+
   test("watching a first quote connects the feed", () => {
     expect.assertions(2);
     const market = open();

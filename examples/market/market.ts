@@ -7,7 +7,7 @@
 // Read next: watchlist.ts, positions.ts, and chart.ts, which hold quotes, then app.ts (the page) and
 // feed.ts (the fake exchange).
 
-import { type Lease, lease, type ReadonlySignal, set, signal } from "stage1";
+import { batch, type Lease, lease, type ReadonlySignal, set, signal } from "stage1";
 import type { Feed, Listing } from "./feed.ts";
 
 /** Prices received that a quote keeps for its chart. */
@@ -38,7 +38,7 @@ export const createMarket = (catalogue: readonly Listing[], connect: () => Feed)
   const connected = signal(false);
   const connections = signal(0);
   const streaming = signal(0);
-  // The connection, open while `hold` is held
+  // Every symbol lease acquires this shared connection lease
   let feed: Feed;
   const hold = lease(() => {
     feed = connect();
@@ -53,6 +53,7 @@ export const createMarket = (catalogue: readonly Listing[], connect: () => Feed)
     const price = signal(listing.close);
     const ticks = signal(0);
     const history: number[] = [];
+    // The first consumer opens one symbol stream; later consumers share it until the last releases
     const watch = lease(() => {
       const release = hold();
       const unsubscribe = feed.subscribe(listing.symbol, (next) => {
@@ -61,12 +62,14 @@ export const createMarket = (catalogue: readonly Listing[], connect: () => Feed)
         set(price, next);
       });
       set(streaming, streaming.v + 1);
+      // An observer can watch the same symbol again as soon as the count falls.
       return () => {
-        set(streaming, streaming.v - 1);
-        // While no one watches it is empty: the next stream starts with the last prices again
-        history.length = 0;
-        unsubscribe();
-        release();
+        batch(() => {
+          history.length = 0;
+          unsubscribe();
+          release();
+          set(streaming, streaming.v - 1);
+        });
       };
     });
     return { ...listing, price, ticks, history, watch };
