@@ -36,6 +36,7 @@ import {
   within,
 } from "../../src/signal.ts";
 import { loader, never, noop, own, shown, turn } from "../fixtures/async.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -269,6 +270,7 @@ describe("a teardown", () => {
   });
 
   test.serial("that throws keeps the new key's load from nothing", async () => {
+    captureReports();
     expect.assertions(1);
     using _ = spyOn(console, "error").mockImplementation(noop);
     const m = tearing(() => {

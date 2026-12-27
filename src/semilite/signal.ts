@@ -38,6 +38,7 @@
 // Source stamps and runner modes share `o`. The node kind determines how to read it.
 // oxlint-disable typescript/no-unsafe-enum-comparison
 
+import { reportLater } from "../composables/_internal.ts";
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
 import type { Scheduler } from "../signal.ts";
 
@@ -445,7 +446,8 @@ const cleanup = (e: Node): void => {
     try {
       (c as () => void)();
     } catch (error) {
-      if (process.env.NODE_ENV !== "production") report("error", "a cleanup threw", error);
+      if (process.env.NODE_ENV === "production") reportLater(error);
+      else report("error", "a cleanup threw", error);
     }
     tracker = pt;
   }

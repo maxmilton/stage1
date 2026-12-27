@@ -9,6 +9,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 const { batch, computed, dispose, effect, get, set, signal, sub, trigger, untracked } = semilite;
 
@@ -316,8 +317,9 @@ describe("effect cleanup", () => {
   });
 
   // LIFE-01 reports cleanup failures in development and continues the rerun in both modes.
-  test.serial("a cleanup failure leaves the effect subscribed to the new branch", () => {
-    expect.assertions(2);
+  test.serial("a cleanup failure leaves the effect subscribed to the new branch", async () => {
+    const reports = captureReports();
+    expect.assertions(4);
     using spy = spyOn(console, "error").mockImplementation(() => {});
     const select = signal(false);
     const left = signal(0);
@@ -337,12 +339,16 @@ describe("effect cleanup", () => {
       set(right, 3);
       expect(seen).toEqual([0, 1, 3]);
       expect(spy).toHaveBeenCalledTimes(DEV ? 1 : 0);
+      expect(reports).not.toHaveBeenCalled();
+      await Promise.resolve();
+      expect(reports.mock.calls).toEqual(DEV ? [] : [[error]]);
     } finally {
       dispose(handle);
     }
   });
 
   test.serial("a throwing cleanup runs only once on disposal", () => {
+    captureReports();
     expect.assertions(2);
     using spy = spyOn(console, "error").mockImplementation(() => {});
     const x = signal(0);

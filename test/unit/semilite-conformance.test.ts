@@ -17,6 +17,7 @@ import {
   runProbe,
 } from "reactive-framework-test-suite";
 import * as source from "../../src/semilite/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 import { loadProduction } from "../fixtures/signal-module.ts";
 
 const adapter = (api: typeof source): ReactiveFramework => ({
@@ -123,6 +124,7 @@ describe.each(frameworks)("%s", (_, fw, dev) => {
         } else {
           test(name, () => {
             expect.assertions(1);
+            if (c.id === 90) captureReports();
             expect(runCase(fw, c)).toEqual({ status: "pass" });
           });
         }

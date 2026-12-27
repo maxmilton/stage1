@@ -15,6 +15,7 @@ import * as lite from "../../src/lite/signal.ts";
 import { list } from "../../src/reconcile.ts";
 import * as semilite from "../../src/semilite/signal.ts";
 import * as stage1 from "../../src/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -930,6 +931,7 @@ describe.each(GRAPHS)("scheduled cleanup on %s", (_name, api) => {
   test.serial(
     "a throwing cleanup neither stops the scheduled run nor loses the next request",
     () => {
+      captureReports();
       expect.assertions(2);
       using spy = spyOn(console, "error").mockImplementation(() => {});
       const m = manual();

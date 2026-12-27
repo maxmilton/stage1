@@ -30,6 +30,7 @@ import {
   within,
 } from "../../src/signal.ts";
 import * as ultralite from "../../src/ultralite/index.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 const DEV = process.env.NODE_ENV !== "production";
 
@@ -1710,8 +1711,9 @@ describe("rows that own effects (through drop)", () => {
     });
 
     test.serial(
-      "a throwing row cleanup leaves the rows matching the items (dropped; dev logs it)",
+      "a throwing row cleanup leaves the rows matching the items after reconciliation",
       () => {
+        captureReports();
         expect.assertions(1);
         const rendered = owned(lettered("abc"), (item) => {
           defer(() => {

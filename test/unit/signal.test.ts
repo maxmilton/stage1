@@ -32,6 +32,7 @@ import {
   within,
 } from "../../src/signal.ts";
 import type * as Core from "../../src/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -72,26 +73,16 @@ const ignoring = (fn: () => void): void => {
   }
 };
 
-/**
- * What became of a cleanup's `error` while `fn` ran: "logged" (passed to console.error), "reached
- * the caller" or "dropped". Dev expects "logged" (whether it also reaches the caller is not
- * pinned), production "dropped". Any other error `fn` throws propagates.
- */
-const fate = (error: Error, fn: () => void): string => {
-  using spy = spyOn(console, "error").mockImplementation(() => {});
-  let thrown: unknown;
-  try {
-    fn();
-  } catch (error_) {
-    thrown = error_;
-  }
-  const logged = spy.mock.calls.some((args) => args.includes(error));
-  if (thrown !== undefined && thrown !== error) throw thrown as Error;
-  if (logged) return "logged";
-  return thrown === error ? "reached the caller" : "dropped";
+const checkCleanupError = async (error: Error, run: () => void): Promise<void> => {
+  const reports = captureReports();
+  using logs = spyOn(console, "error").mockImplementation(() => {});
+  run();
+  expect(logs.mock.calls).toEqual(DEV ? [["stage1: a cleanup threw", error]] : []);
+  expect(reports).not.toHaveBeenCalled();
+  // oxlint-disable-next-line promise/no-promise-in-callback -- wait for the reporting microtask
+  await Promise.resolve();
+  expect(reports.mock.calls).toEqual(DEV ? [] : [[error]]);
 };
-/** What `fate` reports in this mode: cleanup errors are logged in dev and dropped in production. */
-const EXPECTED_FATE = DEV ? "logged" : "dropped";
 
 /** What `read` returns, or the error it throws (dev builds may throw on a disposed computed). */
 const attempt = (read: () => unknown): unknown => {
@@ -2519,6 +2510,7 @@ describe("errors", () => {
   test.serial(
     "a dispose whose child cleanup throws runs the other cleanups and leaves later writes working",
     () => {
+      captureReports();
       expect.assertions(1);
       const source = signal(0);
       const seen: string[] = [];
@@ -2553,6 +2545,7 @@ describe("errors", () => {
   test.serial(
     "a cleanup that throws as its effect re-runs leaves the re-run and later writes working",
     () => {
+      captureReports();
       expect.assertions(1);
       const source = signal(0);
       const seen: number[] = [];
@@ -2782,27 +2775,25 @@ describe("errors", () => {
 
 describe("cleanup errors", () => {
   test.serial(
-    "a child's cleanup error in a dispose is dropped in production and logged in dev",
-    () => {
-      expect.assertions(1);
+    "a child's cleanup error in a dispose is reported asynchronously in production and logged in dev",
+    async () => {
+      expect.assertions(3);
       const error = new Error("cleanup");
       const parent = effect(() => {
         effect(() => () => {
           throw error;
         });
       });
-      expect(
-        fate(error, () => {
-          dispose(parent);
-        }),
-      ).toBe(EXPECTED_FATE);
+      await checkCleanupError(error, () => {
+        dispose(parent);
+      });
     },
   );
 
   test.serial(
-    "an effect's cleanup error as it re-runs is dropped in production and logged in dev",
-    () => {
-      expect.assertions(1);
+    "an effect's cleanup error as it re-runs is reported asynchronously in production and logged in dev",
+    async () => {
+      expect.assertions(3);
       const source = signal(0);
       const error = new Error("cleanup");
       const handle = effect(() => {
@@ -2811,11 +2802,9 @@ describe("cleanup errors", () => {
           throw error;
         };
       });
-      expect(
-        fate(error, () => {
-          set(source, 1);
-        }),
-      ).toBe(EXPECTED_FATE);
+      await checkCleanupError(error, () => {
+        set(source, 1);
+      });
       ignoring(() => {
         dispose(handle);
       });
@@ -2823,9 +2812,9 @@ describe("cleanup errors", () => {
   );
 
   test.serial(
-    "a registered cleanup's error at a batch end is dropped in production and logged in dev",
-    () => {
-      expect.assertions(1);
+    "a registered cleanup's error at a batch end is reported asynchronously in production and logged in dev",
+    async () => {
+      expect.assertions(3);
       const source = signal(0);
       const error = new Error("cleanup");
       const handle = effect(() => {
@@ -2834,13 +2823,11 @@ describe("cleanup errors", () => {
           throw error;
         });
       });
-      expect(
-        fate(error, () => {
-          batch(() => {
-            set(source, 1);
-          });
-        }),
-      ).toBe(EXPECTED_FATE);
+      await checkCleanupError(error, () => {
+        batch(() => {
+          set(source, 1);
+        });
+      });
       ignoring(() => {
         dispose(handle);
       });
@@ -2848,26 +2835,25 @@ describe("cleanup errors", () => {
   );
 
   test.serial(
-    "a scope's cleanup error on dispose is dropped in production and logged in dev",
-    () => {
-      expect.assertions(1);
+    "a scope's cleanup error on dispose is reported asynchronously in production and logged in dev",
+    async () => {
+      expect.assertions(3);
       const error = new Error("cleanup");
       const handle = scope(() => {
         defer(() => {
           throw error;
         });
       });
-      expect(
-        fate(error, () => {
-          dispose(handle);
-        }),
-      ).toBe(EXPECTED_FATE);
+      await checkCleanupError(error, () => {
+        dispose(handle);
+      });
     },
   );
 
   test.serial(
     "a throwing registered cleanup stops neither the other cleanups nor the re-run",
     () => {
+      captureReports();
       expect.assertions(1);
       const source = signal(0);
       const seen: string[] = [];
@@ -2908,6 +2894,7 @@ describe("cleanup errors", () => {
   );
 
   test.serial("a scope disposal whose cleanup throws still stops the scope's effects", () => {
+    captureReports();
     expect.assertions(1);
     const source = signal(0);
     let runs = 0;
@@ -2930,6 +2917,7 @@ describe("cleanup errors", () => {
   test.serial(
     "a flush in which a cleanup and an effect throw rethrows the effect's error in production",
     () => {
+      captureReports();
       expect.assertions(1);
       const source = signal(0);
       const handles = [
@@ -2959,6 +2947,7 @@ describe("cleanup errors", () => {
   test.serial(
     "effect() whose failed first run disposes a child with a throwing cleanup rethrows the run's error in production",
     () => {
+      captureReports();
       expect.assertions(1);
       expect(() => {
         silenced(() => {
@@ -2976,6 +2965,7 @@ describe("cleanup errors", () => {
   test.serial(
     "a throwing child cleanup during dispose stops no other cleanup and wedges nothing",
     () => {
+      captureReports();
       expect.assertions(1);
       const s = signal(0);
       const log: string[] = [];
@@ -4711,6 +4701,7 @@ describe("subscription errors", () => {
   test.serial(
     "a throwing cleanup stops neither the other cleanups nor the disposal, and the core still flushes",
     () => {
+      captureReports();
       expect.assertions(3);
       using spy = spyOn(console, "error").mockImplementation(() => {});
       const s = signal(0);
@@ -4740,7 +4731,7 @@ describe("subscription errors", () => {
       });
       set(t, 1);
       expect(runs).toBe(2);
-      // Dev builds log each dropped cleanup error; production drops it silently
+      // Only development logs directly to the console
       expect(errors).toBe(DEV ? 2 : 0);
     },
   );

@@ -26,9 +26,9 @@
 // promises are never awaited.
 //
 // If a compensation callback throws, development builds log the error and production
-// ignores it. The remaining callbacks still run and the failing transaction or savepoint
-// rethrows the original error. If that error escapes a batch whose delivery also throws,
-// the caller may receive either error.
+// queues a microtask to report it where reportError is available. Remaining callbacks
+// still run and the failing transaction or savepoint rethrows the original error. If that
+// error escapes a batch whose delivery also throws, the caller may receive either error.
 //
 // Keeping a separate implementation avoids the wrapper overhead seen on V8 in
 // bench/suites/transaction. Using both APIs bundles both. Only the first `errdefer`
@@ -37,10 +37,11 @@
 // Short names and casts keep the bundle small, as in ./transaction.ts.
 // oxlint-disable id-length no-multi-assign node/no-process-env no-use-before-define
 // oxlint-disable typescript/non-nullable-type-assertion-style unicorn/prefer-spread
-// oxlint-disable unicorn/consistent-existence-index-check no-negated-condition unicorn/no-negated-condition
+// oxlint-disable unicorn/consistent-existence-index-check
 
 import { checkTransactionClosed, checkTransactionResult, report } from "../dev.ts";
 import { batch, type ReadonlySignal, set, type Signal, untracked } from "../signal.ts";
+import { reportLater } from "./_internal.ts";
 import type { Sync, Transaction } from "./transaction.ts";
 
 /** Synchronous compensation for work outside staged writes. */
@@ -66,19 +67,11 @@ const unwind = (c: Compensation[] | undefined, mark: number, error: unknown): vo
   if (c !== undefined && c.length > mark) {
     untracked(() => {
       while (c.length > mark) {
-        // Separate catches avoid a production error binding.
-        if (process.env.NODE_ENV !== "production") {
-          try {
-            (c.pop() as Compensation)(error);
-          } catch (error_) {
-            report("error", "an errdefer callback threw", error_);
-          }
-        } else {
-          try {
-            (c.pop() as Compensation)(error);
-          } catch {
-            // Keep unwinding and preserve the original transaction error.
-          }
+        try {
+          (c.pop() as Compensation)(error);
+        } catch (error_) {
+          if (process.env.NODE_ENV === "production") reportLater(error_);
+          else report("error", "an errdefer callback threw", error_);
         }
       }
     });

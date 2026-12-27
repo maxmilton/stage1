@@ -57,6 +57,7 @@
 // Both const enums compile to numbers.
 // oxlint-disable oxc/bad-bitwise-operator
 
+import { reportLater } from "./composables/_internal.ts";
 import {
   checkCycle,
   checkedSchedule,
@@ -660,19 +661,11 @@ const teardown = (n: Node): void => {
     const pt = tracker;
     tracker = undefined;
     // Cleanup inherits the rerunning effect or the explicit disposer's current owner.
-    // Separate catches avoid a production error binding.
-    if (process.env.NODE_ENV !== "production") {
-      try {
-        cleanup();
-      } catch (error) {
-        report("error", "a cleanup threw", error);
-      }
-    } else {
-      try {
-        cleanup();
-      } catch {
-        // Cleanup failures must not interrupt teardown or replacement (I9).
-      }
+    try {
+      cleanup();
+    } catch (error) {
+      if (process.env.NODE_ENV === "production") reportLater(error);
+      else report("error", "a cleanup threw", error);
     }
     tracker = pt;
   }

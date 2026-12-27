@@ -17,6 +17,7 @@ import {
   runProbe,
 } from "reactive-framework-test-suite";
 import * as source from "../../src/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 // TODO: Reuse or share code with test/unit/semilite-conformance.test.ts to reduce duplication.
 
@@ -145,6 +146,7 @@ describe.each(frameworks)("%s", (_, ng, dev) => {
         } else {
           test(quiet, () => {
             expect.assertions(1);
+            if (c.id === 90) captureReports();
             expect(runCase(ng, c)).toEqual({ status: "pass" });
           });
         }

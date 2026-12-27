@@ -32,6 +32,7 @@ import {
   within,
 } from "../../src/signal.ts";
 import type * as Core from "../../src/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const PROD = process.env.NODE_ENV === "production";
@@ -942,8 +943,9 @@ describe("errors", () => {
   });
 
   test.serial(
-    "a throwing cleanup leaves the other cleanups run; its error is logged in dev, dropped in production",
+    "a throwing cleanup leaves the other cleanups run; its error is logged in dev, reported asynchronously in production",
     () => {
+      captureReports();
       expect.assertions(3);
       const order: string[] = [];
       const error = new Error("b");
@@ -973,6 +975,7 @@ describe("errors", () => {
   test.serial(
     "an effect whose previous cleanup throws still re-runs, and the write does not throw",
     () => {
+      captureReports();
       expect.assertions(1);
       const s = signal(0);
       const seen: number[] = [];
@@ -990,7 +993,8 @@ describe("errors", () => {
     },
   );
 
-  test.serial("a cleanup throwing undefined is dropped too", () => {
+  test.serial("a cleanup throwing undefined still allows teardown", () => {
+    captureReports();
     expect.assertions(1);
     const order: string[] = [];
     const s = scope(() => {

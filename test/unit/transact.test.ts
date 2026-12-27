@@ -28,6 +28,7 @@ import {
   type Signal,
   signal,
 } from "../../src/signal.ts";
+import { captureReports } from "../fixtures/reports.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const DEV = process.env.NODE_ENV !== "production";
@@ -761,7 +762,8 @@ describe("transact: handles", () => {
     expect(a.v).toBe(2);
   });
 
-  test("a transact call in an errdefer fn compensates on its own throw", () => {
+  test.serial("a transact call in an errdefer fn compensates on its own throw", () => {
+    captureReports();
     expect.assertions(1);
     const log: string[] = [];
     // Its throw is the outer fn's: logged in development builds
@@ -787,7 +789,8 @@ describe("transact: handles", () => {
 });
 
 describe("transact: errors", () => {
-  test("errdefer fns that throw leave the rest to run", () => {
+  test.serial("errdefer fns that throw leave the rest to run", () => {
+    captureReports();
     expect.assertions(1);
     const log: string[] = [];
     using _ = spyOn(console, "error").mockImplementation(() => {});
@@ -810,7 +813,8 @@ describe("transact: errors", () => {
     expect(log).toEqual(["c", "b", "a"]);
   });
 
-  test("an errdefer fn's throw leaves the callback's error to propagate", () => {
+  test.serial("an errdefer fn's throw leaves the callback's error to propagate", () => {
+    captureReports();
     expect.assertions(1);
     const error = new Error("abort");
     using _ = spyOn(console, "error").mockImplementation(() => {});
@@ -848,19 +852,32 @@ describe("transact: errors", () => {
     ]);
   });
 
-  test.if(!DEV)("a production build drops an errdefer fn's throw unlogged", () => {
-    expect.assertions(1);
-    using spy = spyOn(console, "error").mockImplementation(() => {});
-    thrown(() => {
-      transact((tx) => {
-        tx.errdefer(() => {
-          throw new Error("compensation failed");
-        });
-        throw new Error("abort");
-      });
-    });
-    expect(spy).not.toHaveBeenCalled();
-  });
+  test.serial(
+    "errdefer failures are reported in unwind order after the original throw",
+    async () => {
+      expect.assertions(4);
+      const reports = captureReports();
+      using logs = spyOn(console, "error").mockImplementation(() => {});
+      const original = new Error("abort");
+      const second = new Error("second");
+      const first = new Error("compensation");
+      expect(() =>
+        transact((tx) => {
+          tx.errdefer(() => {
+            throw second;
+          });
+          tx.errdefer(() => {
+            throw first;
+          });
+          throw original;
+        }),
+      ).toThrow(original);
+      expect(logs).toHaveBeenCalledTimes(DEV ? 2 : 0);
+      expect(reports).not.toHaveBeenCalled();
+      await Promise.resolve();
+      expect(reports.mock.calls).toEqual(DEV ? [] : [[first], [second]]);
+    },
+  );
 
   test("a subscriber's throw after publishing runs no errdefer fn", () => {
     expect.assertions(2);
@@ -885,7 +902,8 @@ describe("transact: errors", () => {
     expect(log).toEqual([]);
   });
 
-  test("a subscriber's throw on an errdefer fn's write counts as that fn's throw", () => {
+  test.serial("a subscriber's throw on an errdefer fn's write counts as that fn's throw", () => {
+    captureReports();
     expect.assertions(2);
     const status = signal("open");
     const error = new Error("abort");

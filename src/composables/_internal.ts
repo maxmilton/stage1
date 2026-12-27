@@ -1,16 +1,20 @@
-// For task and abortable without handlers, returning undefined tells the caller to use
-// the result as a plain value. Check for a callable `then` first so plain values need
-// no global Promise. Even a native promise with a non-callable `then` counts as a value.
-// - Promise.resolve passes an ordinary native promise through without adding a job.
-//   Callers use the intrinsic reaction method even if the promise has its own `then`.
-// - For thenables outside this realm's Promise class, preserve the receiver and read
-//   `then` only once. Promise.resolve invokes the bound function in a job.
-// - A Promise instance that Promise.resolve wraps (e.g. a subclass) may expose its `then`
-//   getter twice.
-// With handlers, abortable uses Promise.resolve directly. A native promise that passes
-// through it delivers its outcome even with a non-callable `then`.
-// See test/unit/async-outcome.test.ts.
+// Shared by the signal cores and composables. Keep this module dependency-free.
 
+/**
+ * For `task` and `abortable` without handlers, return a promise for a thenable or
+ * `undefined` for a plain value. Check `then` first so plain values need no global
+ * `Promise`. Even a native promise counts as a plain value if its `then` is not callable.
+ *
+ * - `Promise.resolve` passes an ordinary native promise through without adding a job. Callers use the
+ *   intrinsic reaction method even if the promise has its own `then`.
+ * - For thenables outside this realm's `Promise` class, bind `then` to preserve the receiver and read
+ *   it only once. `Promise.resolve` calls the bound function in a job.
+ * - Wrapping a `Promise` instance (e.g. a subclass) can read its `then` getter twice.
+ *
+ * With handlers, `abortable` uses `Promise.resolve` directly. A native promise that
+ * passes through it delivers its outcome even with a non-callable `then`.
+ * See test/unit/async-outcome.test.ts.
+ */
 export const loadPromise = <T>(result: unknown): Promise<T> | undefined => {
   // oxlint-disable-next-line typescript/unbound-method -- bind it to the original receiver below
   const then = (result as PromiseLike<T> | undefined)?.then;
@@ -21,3 +25,8 @@ export const loadPromise = <T>(result: unknown): Promise<T> | undefined => {
   }
   return Promise.resolve(result as PromiseLike<T>);
 };
+
+/** Global error handlers run synchronously. Keep them out of teardown and compensation. */
+export const reportLater = (error: unknown): void =>
+  // oxlint-disable-next-line typescript/no-confusing-void-expression typescript/no-unnecessary-condition -- compact arrows, optional host API
+  queueMicrotask(() => globalThis.reportError?.(error));

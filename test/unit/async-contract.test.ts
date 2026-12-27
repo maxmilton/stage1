@@ -1263,16 +1263,22 @@ describe("in an app's build", () => {
   });
 
   test.each([
-    ["{ effect, signal }", "(abortable|reloadable|task|_internal)"],
-    ["{ task }", "(abortable|reloadable)"],
-    ["{ reloadable }", "(abortable|task|_internal)"],
-    ["{ abortable }", "(reloadable|task)"],
-  ])("a production app that uses %s bundles nothing of %s", async (names, modules) => {
-    expect.assertions(1);
-    // Unminified, Bun heads each bundled module's code with a comment naming its path
-    const head = new RegExp(`^// (?:.*/)?src/composables/${modules}\\.ts$`, "mu");
-    expect(head.exec(await bundle(names, "production"))).toBeNull();
-  });
+    ["{ effect, signal }", "(abortable|reloadable|task)", false],
+    ["{ task }", "(abortable|reloadable)", true],
+    ["{ reloadable }", "(abortable|task)", false],
+    ["{ abortable }", "(reloadable|task)", true],
+  ])(
+    "a production app that uses %s bundles nothing of %s",
+    async (names, modules, loadsPromise) => {
+      expect.assertions(2);
+      // Unminified, Bun heads each bundled module's code with a comment naming its path
+      const head = new RegExp(`^// (?:.*/)?src/composables/${modules}\\.ts$`, "mu");
+      const code = await bundle(names, "production");
+      expect(head.exec(code)).toBeNull();
+      // _internal.ts also supplies reportLater to the core.
+      expect(code.includes("loadPromise")).toBe(loadsPromise);
+    },
+  );
 
   // Guards the test above
   test.each(["abortable", "reloadable", "task"])(

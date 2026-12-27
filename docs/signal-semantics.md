@@ -265,9 +265,10 @@ a runner ends only that runner. An effect's returned cleanup runs once, untracke
 replacement or on disposal, including at completion after self-disposal.
 
 In both graph tiers, cleanup failures leave remaining teardown and replacement in force.
-Development reports cleanup failures and production suppresses them. Delivery caused by
-cleanup writes can still throw at the disposal boundary. Disposal promises no collection
-deadline.
+Development logs cleanup failures. Production queues one microtask per failure to pass
+the thrown value to `reportError` if available. This keeps synchronous global error
+handlers out of teardown. Delivery caused by cleanup writes can still throw at the disposal
+boundary. Disposal promises no collection deadline.
 
 **Ultralite** returns the signal itself as its subscription handle. To replace a subscription,
 dispose it before calling `sub` again. Disposal is idempotent only until the replacement is
