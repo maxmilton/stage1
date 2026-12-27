@@ -66,7 +66,7 @@ const unwind = (c: Compensation[] | undefined, mark: number, error: unknown): vo
   if (c !== undefined && c.length > mark) {
     untracked(() => {
       while (c.length > mark) {
-        // Dropped in production (two copies: a catch binding would cost bytes there)
+        // Separate catches avoid a production error binding.
         if (process.env.NODE_ENV !== "production") {
           try {
             (c.pop() as Compensation)(error);
@@ -77,9 +77,7 @@ const unwind = (c: Compensation[] | undefined, mark: number, error: unknown): vo
           try {
             (c.pop() as Compensation)(error);
           } catch {
-            // dropped
-            // TODO: Consider using reportError. Bad browser coverage but can be polyfilled.
-            // reportError(error);
+            // Keep unwinding and preserve the original transaction error.
           }
         }
       }
