@@ -8,11 +8,11 @@ import { gallery, pauseClock, test } from "./e2e.ts";
 // Tall enough for the whole board and the space under it: the mouse acts only inside the viewport
 test.use({ viewport: { width: 1280, height: 1200 } });
 
-// Each game's board in cells (life-unbounded's first view), and its canvas's pixels to a cell
+// Board dimensions in cells and canvas pixels per cell. For life-tile, use the initial view.
 for (const [name, WIDTH, HEIGHT, PIXELS] of [
-  ["life-cells", 96, 56, 0],
-  ["life-bits", 960, 540, 1],
-  ["life-unbounded", 96, 56, 10],
+  ["life-cell", 96, 56, 0],
+  ["life-board", 960, 540, 1],
+  ["life-tile", 96, 56, 10],
 ] as const) {
   test.describe(name, () => {
     /** The game, its clock paused: frames run only with `frame`. */

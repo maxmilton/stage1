@@ -2,8 +2,8 @@
 // and checked after each action. How to read the board is each twin's (cells' classes, or what a
 // canvas was painted), as a "#" for each live cell and a "." for each dead one, row by row. The
 // cells repainted are the same on every twin; what a twin recalculates is its own (its tests).
-// life-unbounded is no twin in two things, which it leaves out: its plane has no edges to wrap, and
-// it paints every live cell again, so it counts none.
+// life-tile skips the wrapping and repaint count checks. Its plane has no edges to wrap
+// and it redraws every live cell.
 
 import { describe, expect, test } from "bun:test";
 

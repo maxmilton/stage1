@@ -55,9 +55,9 @@ the gallery and runs the browser tests on it. Both need the repository root's `b
 
 ## Game of Life
 
-- [Signal per cell](life-cells/): Conway's game, in which a step works out only the cells next to a change: a signal and a `computed` per cell, and one `batch` per step so that every cell changes at once, on the semilite tier. Read [`cells.ts`](life-cells/cells.ts) first.
-- [Signal per tile](life-unbounded/): the same game on a plane with no edges, in a view that follows the population: a tick and a `computed` per tile of cells, made `within` the page's scope as the population spreads and disposed behind it, and a `computed` for the view. Read [`world.ts`](life-unbounded/world.ts) first.
-- [Signal per board](life-bits/): the same game on a board a hundred times larger, at up to a hundred generations a frame: no signal holds a cell, one tick counts the updates, and a canvas follows it, once a `batch`. Read [`bits.ts`](life-bits/bits.ts) first.
+- [Signal per cell](life-cell/): Conway's game, in which a step works out only the cells next to a change: a signal and a `computed` per cell, and one `batch` per step so that every cell changes at once, on the semilite tier. Read [`cells.ts`](life-cell/cells.ts) first.
+- [Signal per tile](life-tile/): the same game on a plane with no edges, in a view that follows the population: a tick and a `computed` per tile of cells, made `within` the page's scope as the population spreads and disposed behind it, and a `computed` for the view. Read [`world.ts`](life-tile/world.ts) first.
+- [Signal per board](life-board/): the same game on a board a hundred times larger, at up to a hundred generations a frame: no signal holds a cell, one tick counts the updates, and a canvas follows it, once a `batch`. Read [`bits.ts`](life-board/bits.ts) first.
 
 ## Pages
 

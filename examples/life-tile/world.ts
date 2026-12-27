@@ -2,7 +2,7 @@
 // 32 by 32, made where the population goes and dropped where it has left. Each tile has a tick,
 // which counts its changes (README "Mutable data"), and a computed for its next cells, which reads
 // its own tick and those of the tiles around it. So a step works out only the tiles in or next to
-// which something changed: reading any other is one flag test. As in life-cells a step reads every
+// which something changed: reading any other is one flag test. As in life-cell a step reads every
 // next state first, then swaps the changed tiles in one batch, so every cell changes at once.
 //
 // The plane does end, far out: no tile is made beyond `limit` tiles from the origin, and what
