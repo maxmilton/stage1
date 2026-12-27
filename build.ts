@@ -1,5 +1,4 @@
 import { rolldown } from "rolldown";
-import { dts } from "rolldown-plugin-dts";
 
 console.time("prebuild");
 await Bun.$`rm -rf dist`;
@@ -90,32 +89,17 @@ await Bun.build({
 console.timeEnd("build:2");
 console.time("dts");
 
-const declarations = await rolldown({
-  input: {
-    index: "src/index.ts",
-    semilite: "src/semilite/index.ts",
-    lite: "src/lite/index.ts",
-    ultralite: "src/ultralite/index.ts",
-    macro: "src/macro.ts",
-    standalone: "src/standalone/index.ts",
-    "legacy/index": "src/legacy/index.ts",
-    "legacy/reconcile/keyed": "src/legacy/reconcile/keyed.ts",
-    "legacy/reconcile/non-keyed": "src/legacy/reconcile/non-keyed.ts",
-    "legacy/reconcile/reuse-nodes": "src/legacy/reconcile/reuse-nodes.ts",
-    "legacy/reconcile/reuse-lite": "src/legacy/reconcile/reuse-lite.ts",
-  },
-  plugins: [dts({ dtsOnly: true, sourcemap: true, tsconfig: "tsconfig.dts.json" })],
-});
-await declarations.write({ dir: "dist", format: "es", chunkFileNames: "[name].js" });
-await declarations.close();
+// Mirror src/ so entry points and stage1/src/*.ts share each module's private symbols.
+await Bun.$`bun -b tsc -p tsconfig.dts.json`;
 
 // Reading a member of a declared `const enum` is an error under isolatedModules and
 // verbatimModuleSyntax (TS2748). The source keeps it const (Bun inlines the members and emits the
 // object only where code uses it), so the declarations name it a plain enum.
 for (const path of new Bun.Glob("dist/**/*.d.ts").scanSync()) {
   const text = await Bun.file(path).text();
+  // Keep the declaration map columns intact.
   if (text.includes("declare const enum")) {
-    await Bun.write(path, text.replaceAll("declare const enum", "declare enum"));
+    await Bun.write(path, text.replaceAll("declare const enum", "declare       enum"));
   }
 }
 

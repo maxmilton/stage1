@@ -7,58 +7,32 @@ describe("dist files", () => {
   // Unknown types (e.g. symlinks, which Bun.file() doesn't follow) report application/octet-stream.
 
   const distFiles: [filename: string, type: string, minBytes?: number, maxBytes?: number][] = [
-    ["legacy/reconcile/keyed.d.ts", "text/javascript;charset=utf-8"],
-    ["legacy/reconcile/keyed.d.ts.map", "application/json;charset=utf-8"],
     ["legacy/reconcile/keyed.js", "text/javascript;charset=utf-8", 2000, 3500],
     ["legacy/reconcile/keyed.js.map", "application/json;charset=utf-8"],
-    ["legacy/reconcile/non-keyed.d.ts", "text/javascript;charset=utf-8"],
-    ["legacy/reconcile/non-keyed.d.ts.map", "application/json;charset=utf-8"],
     ["legacy/reconcile/non-keyed.js", "text/javascript;charset=utf-8", 2000, 3500],
     ["legacy/reconcile/non-keyed.js.map", "application/json;charset=utf-8"],
-    ["legacy/reconcile/reuse-nodes.d.ts", "text/javascript;charset=utf-8"],
-    ["legacy/reconcile/reuse-nodes.d.ts.map", "application/json;charset=utf-8"],
     ["legacy/reconcile/reuse-nodes.js", "text/javascript;charset=utf-8", 500, 1000],
     ["legacy/reconcile/reuse-nodes.js.map", "application/json;charset=utf-8"],
-    ["legacy/reconcile/reuse-lite.d.ts", "text/javascript;charset=utf-8"],
-    ["legacy/reconcile/reuse-lite.d.ts.map", "application/json;charset=utf-8"],
     ["legacy/reconcile/reuse-lite.js", "text/javascript;charset=utf-8", 250, 400],
     ["legacy/reconcile/reuse-lite.js.map", "application/json;charset=utf-8"],
-    ["legacy/index.d.ts", "text/javascript;charset=utf-8"],
-    ["legacy/index.d.ts.map", "application/json;charset=utf-8"],
     ["legacy/index.js", "text/javascript;charset=utf-8", 1000, 1500],
     ["legacy/index.js.map", "application/json;charset=utf-8"],
-    ["index.d.ts", "text/javascript;charset=utf-8"],
-    ["index.d.ts.map", "application/json;charset=utf-8"],
-    ["lease.d.ts", "text/javascript;charset=utf-8"],
-    ["lease.d.ts.map", "application/json;charset=utf-8"],
-    ["lite.d.ts", "text/javascript;charset=utf-8"],
-    ["lite.d.ts.map", "application/json;charset=utf-8"],
-    ["macro.d.ts", "text/javascript;charset=utf-8"],
-    ["macro.d.ts.map", "application/json;charset=utf-8"],
     // Looser ceiling: macro.js runs in Bun at build time and never ships to a browser.
     ["macro.js", "text/javascript;charset=utf-8", 1000, 12_000],
     ["macro.js.map", "application/json;charset=utf-8"],
-    ["reconcile.d.ts", "text/javascript;charset=utf-8"],
-    ["reconcile.d.ts.map", "application/json;charset=utf-8"],
-    ["refs.d.ts", "text/javascript;charset=utf-8"],
-    ["refs.d.ts.map", "application/json;charset=utf-8"],
-    ["semilite.d.ts", "text/javascript;charset=utf-8"],
-    ["semilite.d.ts.map", "application/json;charset=utf-8"],
-    ["standalone.d.ts", "text/javascript;charset=utf-8"],
-    ["standalone.d.ts.map", "application/json;charset=utf-8"],
     ["standalone.js", "text/javascript;charset=utf-8", 1000, 1500],
     ["standalone.js.map", "application/json;charset=utf-8"],
     ["standalone.mjs", "text/javascript;charset=utf-8", 1000, 1500],
     ["standalone.mjs.map", "application/json;charset=utf-8"],
-    ["transaction.d.ts", "text/javascript;charset=utf-8"],
-    ["transaction.d.ts.map", "application/json;charset=utf-8"],
-    ["types.d.ts", "text/javascript;charset=utf-8"],
-    ["types.d.ts.map", "application/json;charset=utf-8"],
-    ["ultralite.d.ts", "text/javascript;charset=utf-8"],
-    ["ultralite.d.ts.map", "application/json;charset=utf-8"],
-    ["utils.d.ts", "text/javascript;charset=utf-8"],
-    ["utils.d.ts.map", "application/json;charset=utf-8"],
   ];
+
+  for (const path of new Bun.Glob("**/*.ts").scanSync({ cwd: "src" })) {
+    const declaration = `${path.slice(0, -3)}.d.ts`;
+    distFiles.push(
+      [declaration, "text/javascript;charset=utf-8"],
+      [`${declaration}.map`, "application/json;charset=utf-8"],
+    );
+  }
 
   describe.each(distFiles)("%s", (filename, type, minBytes, maxBytes) => {
     const file = Bun.file(`dist/${filename}`);
@@ -335,6 +309,8 @@ describe("package.json", () => {
       "./legacy/reconcile/non-keyed",
       "./legacy/reconcile/reuse-nodes",
       "./legacy/reconcile/reuse-lite",
+      "./src/*.ts",
+      "./src/*.js",
       "./src/*",
       "./package.json",
     ]);

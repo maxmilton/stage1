@@ -23,59 +23,34 @@ name="$(jq -c '.[keys[0]].name' "$pack_json")" \
 [[ "$name" == '"stage1"' ]] \
   || fail "Unexpected package name (expected \"stage1\", got $name)"
 
-LC_ALL=C sort > "$pack_dir/expected-files" <<'EOF'
+# Every listed source module ships with its declaration and declaration map.
+awk '
+  { print }
+  /^src\// {
+    sub(/^src\//, "dist/")
+    sub(/\.ts$/, ".d.ts")
+    print
+    print $0 ".map"
+  }
+' <<'EOF' | LC_ALL=C sort > "$pack_dir/expected-files"
 LICENSE
 README.md
-dist/index.d.ts
-dist/index.d.ts.map
-dist/lease.d.ts
-dist/lease.d.ts.map
-dist/lite.d.ts
-dist/lite.d.ts.map
-dist/reconcile.d.ts
-dist/reconcile.d.ts.map
-dist/refs.d.ts
-dist/refs.d.ts.map
-dist/semilite.d.ts
-dist/semilite.d.ts.map
-dist/transaction.d.ts
-dist/transaction.d.ts.map
-dist/ultralite.d.ts
-dist/ultralite.d.ts.map
-dist/utils.d.ts
-dist/utils.d.ts.map
-dist/legacy/index.d.ts
-dist/legacy/index.d.ts.map
 dist/legacy/index.js
 dist/legacy/index.js.map
-dist/legacy/reconcile/keyed.d.ts
-dist/legacy/reconcile/keyed.d.ts.map
 dist/legacy/reconcile/keyed.js
 dist/legacy/reconcile/keyed.js.map
-dist/legacy/reconcile/non-keyed.d.ts
-dist/legacy/reconcile/non-keyed.d.ts.map
 dist/legacy/reconcile/non-keyed.js
 dist/legacy/reconcile/non-keyed.js.map
-dist/legacy/reconcile/reuse-lite.d.ts
-dist/legacy/reconcile/reuse-lite.d.ts.map
 dist/legacy/reconcile/reuse-lite.js
 dist/legacy/reconcile/reuse-lite.js.map
-dist/legacy/reconcile/reuse-nodes.d.ts
-dist/legacy/reconcile/reuse-nodes.d.ts.map
 dist/legacy/reconcile/reuse-nodes.js
 dist/legacy/reconcile/reuse-nodes.js.map
-dist/macro.d.ts
-dist/macro.d.ts.map
 dist/macro.js
 dist/macro.js.map
-dist/standalone.d.ts
-dist/standalone.d.ts.map
 dist/standalone.js
 dist/standalone.js.map
 dist/standalone.mjs
 dist/standalone.mjs.map
-dist/types.d.ts
-dist/types.d.ts.map
 package.json
 src/composables/_internal.ts
 src/composables/abortable.ts

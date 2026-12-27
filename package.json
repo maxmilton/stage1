@@ -24,15 +24,15 @@
       "default": "./src/index.ts"
     },
     "./semilite": {
-      "types": "./dist/semilite.d.ts",
+      "types": "./dist/semilite/index.d.ts",
       "default": "./src/semilite/index.ts"
     },
     "./lite": {
-      "types": "./dist/lite.d.ts",
+      "types": "./dist/lite/index.d.ts",
       "default": "./src/lite/index.ts"
     },
     "./ultralite": {
-      "types": "./dist/ultralite.d.ts",
+      "types": "./dist/ultralite/index.d.ts",
       "default": "./src/ultralite/index.ts"
     },
     "./macro": {
@@ -40,7 +40,7 @@
       "default": "./dist/macro.js"
     },
     "./standalone": {
-      "types": "./dist/standalone.d.ts",
+      "types": "./dist/standalone/index.d.ts",
       "bun": "./src/standalone/index.ts",
       "import": "./dist/standalone.mjs",
       "default": "./dist/standalone.js"
@@ -70,6 +70,14 @@
       "bun": "./src/legacy/reconcile/reuse-lite.ts",
       "default": "./dist/legacy/reconcile/reuse-lite.js"
     },
+    "./src/*.ts": {
+      "types": "./dist/*.d.ts",
+      "default": "./src/*.ts"
+    },
+    "./src/*.js": {
+      "types": "./dist/*.d.ts",
+      "default": "./src/*.ts"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json"
   },
@@ -97,7 +105,6 @@
     "oxlint-tsgolint": "7.1.2000",
     "reactive-framework-test-suite": "0.2.0",
     "rolldown": "1.5.1",
-    "rolldown-plugin-dts": "0.31.3",
     "typescript": "7.1.2"
   }
 }
