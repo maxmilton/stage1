@@ -830,6 +830,27 @@ describe("transact: errors", () => {
     ).toBe(error);
   });
 
+  test.serial.if(!DEV)("compensation and rethrow survive a queueMicrotask failure", () => {
+    expect.assertions(3);
+    const original = new Error("abort");
+    const conn = resource("connection");
+    using queue = spyOn(globalThis, "queueMicrotask").mockImplementation(() => {
+      throw new Error("cannot queue a microtask");
+    });
+    const error = thrown(() => {
+      transact((tx) => {
+        tx.errdefer(conn.close);
+        tx.errdefer(() => {
+          throw new Error("compensation failed");
+        });
+        throw original;
+      });
+    });
+    expect(queue).toHaveBeenCalledTimes(1);
+    expect(conn.closed).toBe(true);
+    expect(error).toBe(original);
+  });
+
   test.if(DEV)("a development build logs each errdefer fn's throw", () => {
     expect.assertions(1);
     const first = new Error("b failed");

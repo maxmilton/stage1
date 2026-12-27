@@ -1106,9 +1106,9 @@ If using the standalone mode, synthetic click events, or `list`:
 
 `task` also needs `Promise` (Chrome 32, Firefox 29, Opera 19), native or polyfilled, for what it loads (a plain value and `IDLE` need none).
 
-In production, full and semilite cleanup failures and `transact` compensation failures use [`queueMicrotask`](https://developer.mozilla.org/en-US/docs/Web/API/Window/queueMicrotask#browser_compatibility) and `globalThis` to call [`reportError`](https://developer.mozilla.org/en-US/docs/Web/API/Window/reportError#browser_compatibility) (Chrome 95, Firefox 93, Safari 15.4). If only `reportError` is missing, the failure goes unreported. Without `globalThis`, the microtask throws. Without `queueMicrotask`, reporting can interrupt teardown or compensation.
+In production, Stage1 reports full and semilite cleanup failures and `transact` compensation failures using [`queueMicrotask`](https://developer.mozilla.org/en-US/docs/Web/API/Window/queueMicrotask#browser_compatibility) and `globalThis` to call [`reportError`](https://developer.mozilla.org/en-US/docs/Web/API/Window/reportError#browser_compatibility) (Chrome 95, Firefox 93, Safari 15.4). If any of these APIs are missing or queuing the microtask throws, the failure goes unreported and teardown or compensation continues.
 
-If your target browsers lack these APIs and reporting these failures is optional, drop the `reportLater` calls from Stage1's source before bundling (e.g. replace each call with `void 0`). Keep the `catch` blocks so the remaining callbacks still run.
+If your target browsers lack these APIs and reporting these failures is optional, drop the `reportLater` calls from Stage1's source before bundling.
 
 Some syntax require higher browser versions but can be transpiled e.g., arrow function expressions; [requirements](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Functions/Arrow_functions#browser_compatibility)
 

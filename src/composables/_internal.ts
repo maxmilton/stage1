@@ -27,6 +27,11 @@ export const loadPromise = <T>(result: unknown): Promise<T> | undefined => {
 };
 
 /** Global error handlers run synchronously. Keep them out of teardown and compensation. */
-export const reportLater = (error: unknown): void =>
-  // oxlint-disable-next-line typescript/no-confusing-void-expression typescript/no-unnecessary-condition -- compact arrows, optional host API
-  queueMicrotask(() => globalThis.reportError?.(error));
+export const reportLater = (error: unknown): void => {
+  try {
+    // oxlint-disable-next-line typescript/no-confusing-void-expression typescript/no-unnecessary-condition -- compact arrows, optional host API
+    globalThis.queueMicrotask(() => globalThis.reportError?.(error));
+  } catch {
+    // Reporting is best-effort.
+  }
+};
