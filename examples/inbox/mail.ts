@@ -115,6 +115,7 @@ export class Mail {
     this.#reload = load.reload;
     this.listing = within(this.root, () => task(load, EMPTY))!;
     this.#listed = computed(() => get(this.listing).value);
+    // The outbox stays visible until the loaded list contains its message id
     this.shown = computed(() => {
       const { messages } = get(this.#listed);
       const unlisted = get(this.#outbox).filter(
@@ -152,9 +153,11 @@ export class Mail {
 
   #open(message: Message, held: boolean): void {
     const { id, from, subject } = message;
-    const send = within(this.root, () =>
+    within(this.root, () =>
       scope(() => {
-        const self = owner()!;
+        // An observer can undo the send as soon as it appears in the outbox.
+        const self = owner() as Scope;
+        this.#sends.set(id, self);
         const move = (state: SendState): void => {
           this.#put({ id, from, subject, state, message });
         };
@@ -168,8 +171,10 @@ export class Mail {
           );
         });
         const start = (): void => {
+          // Publishing "sending" can synchronously sign out and dispose this scope. `within` skips
+          // the request if that happened.
+          move("sending");
           within(self, () => {
-            move("sending");
             abortable(
               (abort) => this.server.send(message, abort),
               () => {
@@ -193,14 +198,13 @@ export class Mail {
         };
         if (held) {
           move("held");
-          defer(this.#hold(start));
+          // Skip the undo timer if a subscriber cancelled this send before `move` returned.
+          if (this.#sends.get(id) === self) defer(this.#hold(start));
         } else {
           start();
         }
       }),
     );
-    // None once the root is disposed
-    if (send) this.#sends.set(id, send);
   }
 
   /** Publishes `record` in place of its send's last one, or first. */

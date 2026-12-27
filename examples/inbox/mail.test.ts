@@ -2,7 +2,7 @@
 // come in. The server answers only when told; the undo window runs on Bun's fake timers.
 
 import { describe, expect, jest, test } from "bun:test";
-import { dispose, get } from "stage1";
+import { dispose, get, sub, within } from "stage1";
 import { type Hold, Mail, type Outgoing, type Server, type Summary } from "./mail.ts";
 
 const UNDO = 5000;
@@ -122,6 +122,34 @@ describe.serial("Mail: the list", () => {
 });
 
 describe.serial("Mail: sending", () => {
+  test("an observer can undo a send as soon as it appears", () => {
+    expect.assertions(1);
+    using box = open();
+    within(box.mail.root, () =>
+      sub(box.mail.shown, (items) => {
+        const item = items.at(0);
+        if (item && "state" in item && item.state === "held") box.mail.cancel(item.id);
+      }),
+    );
+    box.send("Hello");
+    jest.advanceTimersByTime(UNDO);
+    expect([box.shown(), box.paths()]).toEqual([[], ["list"]]);
+  });
+
+  test("signing out on the transition to sending prevents the request", () => {
+    expect.assertions(1);
+    using box = open();
+    within(box.mail.root, () =>
+      sub(box.mail.shown, (items) => {
+        const item = items.at(0);
+        if (item && "state" in item && item.state === "sending") dispose(box.mail.root);
+      }),
+    );
+    box.send("Hello");
+    jest.advanceTimersByTime(UNDO);
+    expect(box.paths()).toEqual(["list"]);
+  });
+
   test("a send shows at once, first, held", async () => {
     expect.assertions(1);
     using box = open();
