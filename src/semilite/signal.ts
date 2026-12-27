@@ -695,7 +695,7 @@ const checkPass = (): void => {
  * Signals and clean computeds share flags. Remember only computeds since F.Runner already
  * identifies effects and subscriptions.
  */
-const computeds = new WeakSet<Node>();
+const computeds = /* @__PURE__ */ new WeakSet<Node>();
 
 /** Active getters, including those currently inside `untracked`. */
-const evaluating = new Set<Node>();
+const evaluating = /* @__PURE__ */ new Set<Node>();

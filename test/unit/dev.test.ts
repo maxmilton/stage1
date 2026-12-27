@@ -79,6 +79,19 @@ const bundle = async (entry: string, nodeEnv: string): Promise<string> => {
 const DEV_MODULE = /^\/\/ (?:.*\/)?src\/dev\.ts$/mu;
 
 describe("bundle", () => {
+  // Both graph tiers use sets for diagnostics. No such allocation belongs in production.
+  test.each(["src/signal.ts", "src/semilite/signal.ts"])(
+    "an unminified production build of %s drops the diagnostic sets",
+    async (entry) => {
+      expect.assertions(2);
+      const allocation = /\bnew (?:Weak)?Set\b/gu;
+      const development = await bundle(entry, "development");
+      const production = await bundle(entry, "production");
+      expect(development.match(allocation)).not.toBeNull();
+      expect(production.match(allocation)).toBeNull();
+    },
+  );
+
   test.each([
     "src/index.ts",
     "src/semilite/index.ts",
