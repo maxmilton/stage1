@@ -1,14 +1,10 @@
-// Add to cart: an island over the products the server listed. It reads each one's id, name, and
-// price from the markup, shows the button and the status the server wrote hidden, and says how many
-// the cart holds.
+// The server supplies each product's id, name and price in the HTML. Read them from the page
+// once when the page loads, then follow the cart to show each product's quantity.
 
 import { dispose, handleClick, listen, ONCLICK, sub } from "stage1/lite";
 import type { Cart, Product } from "./cart.ts";
 
-/**
- * Adds Add to cart to each product in `list`, for `cart`. Returns its unmount, which leaves `list`
- * as it was sent.
- */
+/** Connects each product's button to the cart. The returned function restores the original list. */
 export const Shelf = (list: Element, cart: Cart): (() => void) => {
   const release = cart.follow();
   const offers: { id: string; buy: HTMLElement; status: Element }[] = [];
@@ -30,11 +26,11 @@ export const Shelf = (list: Element, cart: Cart): (() => void) => {
     for (const { id, status } of offers) {
       const quantity = lines.find((each) => each.id === id)?.quantity;
       const text = quantity ? `${quantity} in your cart` : "";
-      // A status is read out at each write: only the product whose line changed
+      // Avoid announcing quantities for products whose lines didn't change.
       if (status.textContent !== text) status.textContent = text;
     }
   });
-  // On the server's HTML, which outlives the island, so the unmount removes it
+  // The list stays on the page after unmount, so we must remove the listener ourselves.
   // oxlint-disable-next-line typescript/strict-void-return -- listen ignores what it returns
   const unlisten = listen(list, "click", handleClick);
   return () => {

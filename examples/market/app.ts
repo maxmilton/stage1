@@ -1,7 +1,6 @@
-// The page: the feed's state, and three components the user mounts and disposes on their own. The
-// market knows none of them; each holds the quotes it shows, so the feed connects for the first
-// and disconnects after the last. The chart can move to a window of its own: it stays owned here
-// (disposing the app closes the window) and is drawn there.
+// The watchlist, positions and chart each hold the quotes they display. Hiding a component
+// releases its quotes. The chart can move to a separate window while the app still owns it,
+// so disposing the app also closes that window.
 
 import {
   collect,
@@ -105,8 +104,8 @@ export const App = (parent: Element, market: Market, holdings: readonly Holding[
         : `Disconnected (${opened})`;
     });
 
-    // A checkbox is all the state a component's presence needs. Its handler runs with no owner, so
-    // the component is made `within` the app's
+    // A checkbox controls one component's lifetime. Its event handler has no Stage1 owner, so mount
+    // the component within the app scope to keep its resources alive until the checkbox hides it.
     const toggle = (box: HTMLInputElement, mount: () => Scope): void => {
       let component = box.checked ? mount() : undefined;
       box.onchange = () => {

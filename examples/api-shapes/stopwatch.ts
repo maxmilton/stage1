@@ -1,5 +1,5 @@
-// What every shape shares: the stopwatch as the page and the tests see it, and the rules of its
-// laps. No signals here.
+// Every adapter implements the same Stopwatch interface. Both the page and the tests can
+// therefore start a watch or read its elapsed time without knowing how it stores that time.
 
 export interface Lap {
   /** Its number, from 1. */
@@ -9,9 +9,9 @@ export interface Lap {
 }
 
 /**
- * A stopwatch: its reads are functions, so a reader follows it whatever API the module behind it
- * is written in (in an effect or a computed, a read subscribes it: every shape's read ends in
- * stage1's `get`). Lap records only while it runs; reset stops it and clears the time and laps.
+ * Read-only functions let page effects follow each stopwatch regardless of its adapter. Each
+ * adapter ultimately reads Stage1 state, so a changed value reruns the effect that displays it. A
+ * lap is recorded only while the stopwatch runs. Reset stops it and clears its time and laps.
  */
 export interface Stopwatch {
   readonly running: () => boolean;

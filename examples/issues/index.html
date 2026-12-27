@@ -132,18 +132,24 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A form control as a custom element: its value and DOM are made once, and a
-        <code>lease</code> holds the shared lists while it is connected.
+        This issue form uses custom elements to pick labels and assignees. A lease lets the two
+        pickers share one request.
       </p>
       <h2>Try this</h2>
       <p>
-        Clear Bug, and create the issue: the browser asks for a label at the picker, as it does at
-        any field left invalid. Then take away the right to triage: both pickers are disabled with
-        the fieldset around them.
+        Enter Broken link under Title. Clear Bug and press Create issue. The browser asks for a
+        label. Clear You may triage below to disable both Labels and Assignees.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>picker.ts</code>, each picker gives the browser its selected IDs and reports
+        whether the selection is valid. The fieldset controls whether both pickers are enabled. In
+        <code>repository.ts</code>, <code>lease</code> starts the request when the first picker
+        connects and lets the second use the same lists.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake server</h2>
-        <p>It answers after 0.5 s.</p>
+        <p>Both pickers use one request to load their choices. Each request takes half a second.</p>
         <p>
           <label>
             <input id="triage" type="checkbox" checked autocomplete="off" /> You may triage: set

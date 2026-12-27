@@ -1,9 +1,8 @@
-// The mail, without the DOM. Three states, kept apart: what the server confirmed (a task), what is
-// being sent (the outbox, a signal of one record per send), and what the list shows (a computed
-// over both). So nothing is ever rolled back: a send that ends takes its record with it.
+// The mail model keeps the server's last list and pending sends separately. A computed combines
+// them so a new message appears before the server accepts it and Undo can remove it from the outbox.
+// A send's scope owns its undo timer and request, regardless of whether a message row is mounted.
 //
-// Each send is a scope under the mail's root, not under what shows it. It owns its undo timer and
-// its request, and Undo, Discard, and Retry each end it by disposing it.
+// Undo, Discard and Retry end a send by disposing its scope.
 //
 // Read next: inbox.ts (the page), pane.ts, composer.ts, and fake.ts (the fake server).
 //

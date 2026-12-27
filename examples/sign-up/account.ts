@@ -1,7 +1,5 @@
-// What the form asks of the server, and the only two rules HTML cannot say: the confirmation repeats
-// the password, and a name is free only by the server's answer for that name. The rest (a name of 3
-// to 20 lowercase letters, digits, or underscores; an email address; a password of 8 characters or
-// more) the fields say in HTML, and the browser judges.
+// Shared form types and rules. HTML can check field shape, but this module checks that passwords
+// match and that the server's answer belongs to the username currently in the field.
 
 export interface Account {
   readonly name: string;

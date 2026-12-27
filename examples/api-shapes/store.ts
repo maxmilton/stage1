@@ -1,9 +1,6 @@
-// The API shape of Zustand's vanilla store: one immutable state object with its actions, `setState`
-// merging a part of it, and listeners that follow a slice. It is built from one signal, and
-// `createStore` would work the same on stage1/lite; `useStore`'s slices are computeds.
-//
-// Only the shape is Zustand's. In stage1, slices compare with `===`, a write in a listener reaches
-// the other listeners after it returns, and a listener that throws does not stop the others.
+// This adapter holds one immutable state object in a Stage1 signal. `setState` merges a partial
+// update, and each listener follows a selected slice. A slice is a computed so callers can use it
+// in an effect or read it on demand. This is the vanilla store shape, without a UI adapter.
 
 import {
   computed,

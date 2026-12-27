@@ -1,8 +1,9 @@
-// The API shape of alien-signals: `s()` reads, `s(value)` writes, a computed is a function, and an
-// effect returns the function that stops it. Built from closures, one per signal.
+// This adapter exposes each signal as a function. Call it without arguments to read and with a
+// value to write. Computeds are also read functions, and effects return a function that disposes
+// them. The closures still use Stage1 signals underneath.
 //
-// Only the shape is alien-signals'. In stage1, an effect's write runs its readers after the effect
-// returns, and a computed stays linked to its sources until its owner is disposed.
+// In stage1, an effect's writes update storage immediately. Delivery waits until the effect
+// and any enclosing batch finish. A computed keeps its dependencies even without subscribers.
 
 import {
   batch,
@@ -25,8 +26,7 @@ export interface Writable<in out T> {
 
 export const signal = <T>(initial: T): Writable<T> => {
   const node = cell(initial);
-  // A count, not `value === undefined`: s(undefined) writes. `arguments` over a rest parameter,
-  // which optimised V8 reads about twice as slowly
+  // Check whether an argument was supplied so `s(undefined)` still writes undefined
   // oxlint-disable-next-line typescript/no-invalid-void-type
   return function access(value?: T): T | void {
     if (arguments.length === 0) return get(node);

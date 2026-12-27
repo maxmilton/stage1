@@ -1,6 +1,6 @@
-// The catalogue and a fake of its search service, in place of a server: each query answers after a
-// latency fixed per query (so a later query can answer first), and chosen queries fail their first
-// search. A real app passes a function of the same type that reads the body inside the load:
+// A product catalogue and deterministic fake search service. Each query has a repeatable delay, so
+// a later query can answer first, and selected queries fail once to exercise Retry. A real app can
+// provide the same Search function using fetch and its AbortSignal:
 //
 //   (query, abort) => fetch(`/search?q=${encodeURIComponent(query)}`, { signal: abort }).then((r) => r.json())
 

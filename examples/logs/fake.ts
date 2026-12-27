@@ -1,7 +1,6 @@
-// The Fake service: stands in for the log stream of a checkout service. While a connection is open,
-// every `TICK` ms it sends about a tenth of `rate()` lines from its two web instances; one time in
-// twenty it is ten times as many, from its import job, which logs only then. They go in batches of
-// at most `BATCH` lines, so several can come between two frames. The same seed sends the same lines.
+// The simulated service sends batches of up to ten lines. A periodic import can produce ten
+// times the usual traffic. Use Burst to deliver many batches before the browser can draw
+// another frame. A fixed seed makes the sequence of log messages repeatable.
 
 export const LEVELS = ["debug", "info", "warn", "error"] as const;
 export type Level = (typeof LEVELS)[number];

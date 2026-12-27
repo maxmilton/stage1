@@ -1,7 +1,6 @@
-// The Fake exchange: stands in for a market data socket. While a connection is open, every
-// `interval` ms each listing's price takes a seeded random step, and each subscriber hears its
-// own symbol's, after the last RECENT of them at once. Prices are in cents and persist across
-// connections.
+// The simulated exchange updates each price every `interval` milliseconds while connected.
+// A new subscriber receives the last RECENT prices for its symbol before live updates begin.
+// Prices are in cents and persist across connections.
 
 export interface Listing {
   readonly symbol: string;

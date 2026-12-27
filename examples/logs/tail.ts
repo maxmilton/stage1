@@ -1,7 +1,7 @@
-// The tail, without the DOM: the last `capacity` lines of a stream, written in place into rings
-// allocated up front, so memory stays flat however long it runs. A tick counts up once per batch:
-// whoever shows the lines follows it and reads the rings. The connection is a lease, open while
-// anything follows the tail.
+// Fixed-capacity arrays hold the latest lines, overwriting the oldest as new ones arrive. The
+// roster remembers every instance seen, including ones with no lines left in the arrays. A batch
+// updates the arrays before advancing the tick, which tells readers to refresh. A lease keeps the
+// stream connected while any view follows the tail.
 
 import { type Lease, lease, type ReadonlySignal, set, signal } from "stage1/lite";
 import { type Connect, type Level, LEVELS } from "./fake.ts";
@@ -57,7 +57,8 @@ export const createTail = (capacity: number, connect: Connect): Tail => {
     }
   };
   const onBatch = (): void => {
-    // README "Mutable data": the mask keeps the tick a small integer
+    // The arrays changed in place above. Tick after the batch so readers refresh the completed data.
+    // The mask keeps the tick a small integer.
     // oxlint-disable-next-line no-bitwise
     set(tick, (tick.v + 1) & 0x3fffffff);
   };

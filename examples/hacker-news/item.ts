@@ -1,4 +1,5 @@
-// A story and its comments, at every depth.
+// Load one story and render its nested comments. Each comment owns a keyed list for its replies, so
+// refreshing a thread updates rows in place and keeps their expanded state.
 
 import { abortable, clone, collect, computed, get, h, list, reloadable, sub, task } from "stage1";
 import { compile } from "stage1/macro" with { type: "macro" };

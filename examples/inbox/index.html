@@ -192,18 +192,28 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        Send mail with time to undo, while the list stays right: a <code>task</code> for the
-        server's list, a <code>scope</code> per send, and a <code>computed</code> over both.
+        This email inbox gives you five seconds to undo a send. A computed value merges pending
+        messages with mail from the server.
       </p>
       <h2>Try this</h2>
       <p>
-        Write to someone and send it. The message is in the list at once, and Undo takes it back
-        before the server ever hears of it. Refresh while one is on its way: it keeps its place.
+        Press Compose. Enter lee@example.org in To and Lunch in Subject. Press Send, then Refresh.
+        Your message stays in the list alongside new mail. Press Undo before the five seconds
+        expire.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>mail.ts</code>, <code>shown</code> reads both the latest server list and the local
+        outbox. When Refresh replaces the server list, <code>shown</code> still includes your
+        pending message. Each send has a <code>scope</code> for its timer and request. Undo calls
+        <code>dispose</code> on that scope to cancel the timer and remove the message from the
+        outbox.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake server</h2>
         <p>
-          It answers after 0.6 s, with new mail at each Refresh. Undo is offered for 5 s after Send.
+          Refresh fetches new mail. Each request takes 0.6 seconds. The send request starts only
+          after the Undo period ends.
         </p>
         <label
           ><input id="fail-next" type="checkbox" autocomplete="off" /> Fail the next send</label

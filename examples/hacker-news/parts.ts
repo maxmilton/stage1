@@ -1,4 +1,4 @@
-// What more than one page shows.
+// Shared status lines, refresh controls and word counts for feed, story and user pages.
 
 import {
   clone,

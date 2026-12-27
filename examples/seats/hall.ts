@@ -1,5 +1,6 @@
-// A hall being booked: the model. Its state lives outside every component tree and knows no
-// renderer: stage1 draws its seats, Preact its order, and a subscription the page title.
+// The booking model owns each seat's status, the buyer's picks and their computed total. It knows
+// nothing about rendering. Stage1 draws seat buttons, Preact draws the order, and a subscription
+// updates the page title from the same model.
 import {
   batch,
   computed,
@@ -90,8 +91,7 @@ export class Hall {
     const { status } = seat as HallSeat;
     const picks = this.#picks.v;
     if (status.v === "taken" || (status.v === "free" && picks.length === Hall.limit)) return;
-    // Batched, as every write here: no reader sees a seat marked mine that is not in the picks, or
-    // the reverse
+    // Wait to notify the map and the form until the seat status and the list of picks agree.
     batch(() => {
       if (status.v === "mine") {
         set(status, "free");

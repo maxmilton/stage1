@@ -1,8 +1,8 @@
 import { Stopwatches } from "./api-shapes.ts";
 import type { Ticker } from "./stopwatch.ts";
 
-// The time since its last call, at each frame. A stop keeps the time shown last, and a hidden page
-// gets no frames: its first frame back adds the whole time it was hidden
+// This ticker adds elapsed time once per animation frame. Browsers pause frames for a hidden page,
+// so the first frame after it becomes visible includes the time spent hidden.
 const everyFrame: Ticker = (add) => {
   let last = performance.now();
   let frame = 0;

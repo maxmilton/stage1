@@ -1,9 +1,8 @@
-// A tea shop whose pages work without JavaScript. Three islands, each its own script on the pages
-// that need it, add to them: the header's count, Add to cart, and the cart page's lines. None owns
-// the cart: each imports this module, which holds the page's one cart.
+// Each page has server-rendered content that works without JavaScript. Small scripts add the cart
+// count, product buttons or cart rows. They all import this module, which owns one cart per page.
 //
-// That takes one copy of this module, and of stage1, per page, so Bun builds the pages together,
-// with `--splitting`. Built one by one, each island would have a cart of its own.
+// Each page must load these scripts as one shared module graph. Otherwise each script would create
+// a separate cart. Bun's `--splitting` option makes the browser load one copy of the cart module.
 //
 // Read next: cart.ts (the cart), then the islands: shelf.ts, lines.ts, and count.ts.
 

@@ -1,7 +1,6 @@
-// The watchlist: a row per watched quote. A row is a scope that holds its quote's stream and
-// paints its price, and `drop` disposes it: a new price changes the text of the row it has, and a
-// removed row releases its symbol. Clicking a symbol charts it; the charted row is found through
-// a Map the rows already pay for (README "Selecting a row").
+// Each watched quote has one row and one scope. The scope holds its symbol stream and subscription,
+// so a new price updates the existing row and removing the row releases the symbol. Clicking a
+// symbol selects it for the chart. The Map tracks which row is selected (README "Selecting a row").
 
 import {
   clone,

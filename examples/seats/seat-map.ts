@@ -1,8 +1,9 @@
-// The seat map, drawn by stage1 in an element Preact renders: a sale repaints one seat, and no
-// component renders. One tab stop for the whole map; the arrow keys move it (an ARIA grid).
+// Preact supplies the container. Stage1 creates a button for each seat and subscribes it to
+// that seat's status. A sale updates one button directly. If the seat was in the buyer's order,
+// Preact also updates the order. Only one seat is in the tab order at a time.
 //
-// Read next: hall.ts (the state), bridge.ts (Preact's way to it), seats.tsx (the order), and
-// buyers.ts (the fake sales).
+// Follow a sale through hall.ts (state), bridge.ts (Preact subscriptions) and seats.tsx (order).
+// The simulated sales come from buyers.ts.
 import { clone, defer, h, type Scope, scope, sub } from "stage1";
 import type { Hall, Seat } from "./hall.ts";
 

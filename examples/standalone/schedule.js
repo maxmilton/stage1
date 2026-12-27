@@ -1,11 +1,9 @@
-// A conference schedule, enhanced with no build. The page works without JavaScript: the whole day,
-// in UTC, each talk with an id to link to. This native module adds what needs a script: times in
-// the reader's time zone, a star on each talk, and "My day", the starred talks in the day's order,
-// kept in localStorage and in step across tabs.
+// The server-rendered schedule remains readable if JavaScript does not load. This module enhances
+// that HTML with local time formatting, star buttons, and a saved "My day" list. The browser runs
+// this plain JavaScript file directly, and the storage event keeps open tabs in sync.
 //
-// Plain JavaScript, typed in comments (the root's `checkJs` checks it): the browser runs this file
-// as it is. `stage1/standalone` resolves through the page's import map; it has no signals, so the
-// state is a Set, and every change goes through `paint`.
+// `stage1/standalone` provides the DOM helpers used below. It has no signal tier, so a Set holds
+// which talks are starred and `paint` updates the page after each change.
 import {
   $,
   clone,
@@ -21,7 +19,7 @@ import {
 /** @typedef {HTMLButtonElement & { [ONCLICK]?: () => void }} Button */
 /** @typedef {{ star: Button; row: Element }} Talk */
 
-// Prefixed: all the pages of an origin share localStorage (the gallery's other examples too)
+// localStorage is shared by every path on this origin, including pages in the gallery
 const KEY = "standalone:starred";
 
 const rowView = h('<li><a @link></a> <button @remove type="button">Remove</button></li>');

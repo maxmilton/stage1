@@ -1,10 +1,10 @@
-// Conway's Game of Life on stage1/semilite, a signal per cell (cells.ts). Each cell's div follows its
-// signal with a subscription of its own, so a step repaints only the cells that flipped, and Step
-// ×10, ten steps in one batch, only those that end changed. The stats show the work of the last
-// update. The other life-* examples are the same game with a signal per tile, and per board.
+// The page uses stage1/semilite. Each cell's subscription updates its own DOM element.
+// Step ×10 wraps ten generations in one outer batch. A cell that returns to its starting value
+// needs no DOM update. Compare the tile and board examples, which use counters to signal
+// changes to arrays of cells.
 //
-// Semilite has no owners. What the page makes follows only the game's own signals and goes with
-// them, except the effect that asks for frames, which the unmount disposes.
+// Semilite has no owner tree, so the unmount function explicitly disposes the frame effect. Cell
+// subscriptions read only this page's signals, and removing its root detaches the DOM.
 //
 //   const unmount = Life(main, { width: 96, height: 56, frame, cancel, now, random });
 //   unmount(); // removes its nodes and stops the frames

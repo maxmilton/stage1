@@ -1,9 +1,8 @@
-// Conway's Game of Life on stage1, on a plane with no edges (world.ts). A canvas shows it through a
-// view, which follows the population: a computed gives the view that fits, the same one for as
-// long as it still does, and an effect glides the view shown to it, frame by frame. One more effect
-// paints, after a step and after a move of the view alike. The stats show the work of the last
-// update. The other life-* examples are the same game on a board of a fixed size, with a signal per
-// cell, and per board.
+// This page shows the tiled world in a canvas whose view follows the live cells. A computed chooses
+// a view that contains the population. An effect moves the displayed view toward it across frames,
+// and another paints when either the world or displayed view changes. The world is bounded, even
+// though its active tiles move as the population spreads. The other Life examples keep a fixed-size
+// board and put a signal on every cell or on the board's tick.
 //
 //   const life = Life(main, { width: 96, height: 56, frame, cancel, now, random });
 //   dispose(life); // removes its nodes and stops the frames

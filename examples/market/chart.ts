@@ -1,5 +1,5 @@
-// The chart: the selected quote's recent prices as a line, painted at most once a frame of the
-// window it is drawn in. A pane per quote holds that quote's stream.
+// Selecting a quote draws its recent prices immediately. Later ticks share a pending frame
+// in the chart's window. The selected quote's pane holds its stream.
 
 import {
   collect,
@@ -65,6 +65,7 @@ export const Chart = (parent: Element, view: Window, selected: Source<Quote>): S
     // stop while it is hidden, even with this chart on screen in another window
     const frame = view.requestAnimationFrame.bind(view);
     let pane: Scope | undefined;
+    // Each selection owns its stream and scheduled painter. Replacing the selection disposes both.
     sub(selected, (quote) => {
       if (pane) dispose(pane);
       pane = scope(() => {

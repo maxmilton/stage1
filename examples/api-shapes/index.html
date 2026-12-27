@@ -79,13 +79,20 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        One stopwatch written in six API shapes: stage1's own, and those of alien-signals, Preact
-        Signals, Solid, Svelte, and Zustand, all in one graph.
+        Six stopwatches demonstrate different ways to read and write Stage1 signals. A single effect
+        counts how many watches are running.
       </p>
       <h2>Try this</h2>
       <p>
-        Start all, then stop one of them. The six are signals in one graph, whatever their shape:
-        one <code>effect</code> counts those that run, and one <code>batch</code> starts them all.
+        Press Start all, then press Stop on Callable. The counter drops to 5 of 6 running. Compare
+        Read and Write on the stage1, Callable and Property watches.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>plain.ts</code>, <code>get</code> reads a signal and <code>set</code> writes it.
+        Compare <code>callable.ts</code> and <code>value.ts</code> to see how a function call or a
+        property can do the same work. In <code>api-shapes.ts</code>, Start all uses
+        <code>batch</code> so the effect that counts the watches runs once after all six start.
       </p>
     </aside>
   </body>

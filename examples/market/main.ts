@@ -1,3 +1,4 @@
+// The chart, watchlist and positions are independently mounted over one shared market model.
 import { dispose } from "stage1";
 import { App } from "./app.ts";
 import { LISTINGS, simulatedFeed } from "./feed.ts";

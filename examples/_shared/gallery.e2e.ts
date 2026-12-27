@@ -2,32 +2,33 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { gallery, small, test } from "./e2e.ts";
 
+// Reading order within the task groups in examples/README.md.
 const TITLES = [
-  "Counter, full",
-  "Cart, full",
-  "Typeahead",
-  "Counter, semilite",
-  "Counter, lite",
   "Counter, ultralite",
-  "Cart, lite",
+  "Counter, lite",
+  "Counter, semilite",
+  "Counter, full",
   "Tic-tac-toe",
+  "Cart, lite",
+  "Cart, full",
   "TodoMVC",
   "Dialog",
-  "Inbox",
   "Sign-up",
+  "Typeahead",
   "Inventory",
+  "Inbox",
+  "Hacker News reader",
+  "Storefront",
   "Market",
   "Logs",
-  "Storefront",
   "Cells",
   "Pixels",
   "Signal per cell",
   "Signal per tile",
   "Signal per board",
-  "Hacker News reader",
-  "Seats",
-  "Issues",
   "Standalone",
+  "Issues",
+  "Seats",
   "API shapes",
 ];
 
@@ -73,15 +74,17 @@ test.describe("gallery", () => {
     await expect(entry.locator("small")).toHaveAttribute("title", / B as served/u);
   });
 
-  test("lists every example with its size", async ({ page }) => {
+  test("each example has its own card with a lesson and size", async ({ page }) => {
     await page.goto(gallery());
-    const list = page.getByRole("main");
-    await expect(list.getByRole("link")).toHaveCount(TITLES.length);
+    const cards = page.getByRole("main").getByRole("listitem");
+    await expect(cards).toHaveCount(TITLES.length);
+    await expect(cards.getByRole("link")).toHaveText(TITLES);
+    await expect(cards.getByRole("paragraph")).toHaveCount(TITLES.length);
     for (const title of TITLES) {
       // oxlint-disable-next-line no-await-in-loop -- in order, on one page
-      await expect(list.getByRole("link", { name: title, exact: true })).toBeVisible();
+      await expect(cards.getByRole("link", { name: title, exact: true })).toBeVisible();
     }
-    await expect(list.getByText(/^\d\.\d kB of JavaScript$/u)).toHaveCount(TITLES.length);
+    await expect(cards.getByText(/^\d\.\d kB of JavaScript$/u)).toHaveCount(TITLES.length);
   });
 
   test("every entry of the index shows its example", async ({ page }) => {
@@ -127,7 +130,7 @@ test.describe("gallery", () => {
   });
 
   test("next walks the catalogue in its order", async ({ page }) => {
-    await page.goto(gallery("counter-full/"));
+    await page.goto(gallery("counter-ultralite/"));
     const titles = [];
     // oxlint-disable no-await-in-loop -- each step follows the link the step before showed
     for (;;) {
@@ -157,7 +160,7 @@ test.describe("gallery", () => {
       .getByRole("paragraph")
       .first();
     await expect(lesson).toContainText(
-      "one request per pause, cancelled when the query changes: an effect and its cleanup",
+      "This shopping list suggests products as you type. An effect cancels the previous search when you change the query.",
     );
     await expect(lesson.getByRole("link", { name: "Read searches.ts" })).toHaveAttribute(
       "href",

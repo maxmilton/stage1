@@ -1,6 +1,5 @@
-// A fake mail server, in memory: a few messages to start with and one more at each later list,
-// each answer after `latency` ms, and a send failing when `fails` says so as it arrives. A message
-// sent twice (a retry of one that arrived) is stored once.
+// The server keeps mail in memory and adds an incoming message on refresh. It recognises
+// retries by message ID, so sending the same message twice stores only one copy.
 
 import { ME, type Message, type Server } from "./mail.ts";
 

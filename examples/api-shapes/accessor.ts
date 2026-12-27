@@ -1,9 +1,6 @@
-// The API shape of Svelte 5's reactive classes: plain properties. Svelte compiles a class field
-// `elapsed = $state.raw(0)` to a private signal and a get/set pair over it. This class is that
-// output, written by hand (README "State patterns"), with a computed for `$derived`.
-//
-// Only the shape is Svelte's. `$state(value)` makes a deep proxy, which nothing here does: a lap
-// pushed into `laps` in place tells nobody. In stage1, an effect runs at once, not in a microtask.
+// This adapter puts private Stage1 signals behind ordinary class properties. Each getter reads its
+// signal and each setter writes it, much like the output of a compiled reactive class. The class
+// does not proxy arrays, so laps must be replaced with a new array to notify their readers.
 
 import { batch, computed, effect, get, set, signal } from "stage1";
 import { addLap, type Lap, shortest, type Stopwatch, type Ticker } from "./stopwatch.ts";

@@ -1,6 +1,6 @@
-// The positions: what the holdings are worth now, and since the last close. It holds every
-// holding's stream while mounted, watched elsewhere or not. The holdings are plain data that do not
-// change while it is shown, so one effect paints every cell from the prices it reads.
+// Positions shows current values and their change since the last close. It holds a stream for every
+// holding while mounted, even when no other view watches that symbol. One effect reads all prices
+// and updates the rows because the holdings themselves do not change.
 
 import { clone, collect, defer, effect, get, h, type Scope, scope } from "stage1";
 import { compile } from "stage1/macro" with { type: "macro" };
@@ -38,7 +38,8 @@ export const Positions = (parent: Element, holdings: readonly Holding[]): Scope 
     const values: Text[] = [];
     let closed = 0; // the value at the last close
     for (const { quote, shares } of holdings) {
-      defer(quote.watch()); // before the effect below: released after it is gone
+      // Register the lease before the effect so teardown stops reading the price before releasing it
+      defer(quote.watch());
       const tr = clone(lineView);
       const cells = collect(tr, lineMeta.p);
       cells[lineMeta.ref.symbol].textContent = quote.symbol;

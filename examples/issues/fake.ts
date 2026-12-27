@@ -1,6 +1,5 @@
-// A fake issue tracker, in memory: the repository's labels and members, and issues it numbers as
-// they arrive. Each answer comes after `latency` ms, and a request fails when `fails` says so as it
-// arrives. `log` hears each request as it starts and, through what it returns, how it ended.
+// The server keeps labels, members and issues in memory. Each request records its start
+// and outcome in the page's log. The controls let you fail the next request.
 
 import type { Lists, Load } from "./repository.ts";
 

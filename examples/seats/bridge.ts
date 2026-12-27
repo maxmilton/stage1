@@ -1,15 +1,15 @@
-// The bridge from stage1 to Preact. It uses only APIs React 19 has too: on React, import them from
-// "react" instead of "preact/compat".
+// Connect a Stage1 source to Preact's external-store hook. The same hook works with React 19 by
+// importing it from "react" instead of "preact/compat".
 import { useCallback, useSyncExternalStore } from "preact/compat";
 import { dispose, get, type Source, sub } from "stage1";
 
 /**
- * The value of `source`, followed while the component is mounted.
+ * The current value of `source`, followed for as long as the component is mounted.
  *
- * Mount the tree from a scope or at top level, never from an effect. Then nothing here runs under
- * an effect: Preact subscribes from its passive effects, after the render, under no stage1 owner,
- * so the subscription is no one's and the cleanup is its only end; and it renders from its own
- * queue, or from a scope (which tracks nothing), so the snapshot's `get` subscribes no effect.
+ * Mount the Preact tree under a stable Stage1 scope or at top level. Preact subscribes after
+ * render, when no Stage1 owner is active, so each returned cleanup controls its Stage1
+ * subscription. Reads made by Preact's renderer also run outside a Stage1 effect and do not become
+ * dependencies.
  */
 export const useSignal = <T>(source: Source<T>): T => {
   const subscribe = useCallback(

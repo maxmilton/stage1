@@ -1,4 +1,5 @@
-// The composer: a form in a scope of its own, which closes as it sends. The send is the mail's.
+// Composer owns the new-message form in its own scope. Submitting gives the draft to Mail, then
+// closes the form. Mail owns the send separately, so closing the form does not end it.
 //
 //   const composer = Composer(side, mail, () => dispose(composer));
 

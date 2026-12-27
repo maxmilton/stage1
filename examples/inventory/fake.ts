@@ -1,6 +1,5 @@
-// A fake product catalogue, in memory: the supplier's, so it names products this room does not
-// stock too. Each answer comes after `latency` ms, and a lookup fails when `fails` says so as it
-// arrives.
+// The supplier's catalogue includes products the stockroom does not carry. A successful
+// lookup therefore does not guarantee the delivery can be accepted.
 
 import type { Lookup } from "./delivery.ts";
 

@@ -179,14 +179,21 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A pixel editor with undo: <code>trigger</code> for an image changed in place, a
-        <code>scope</code> per stroke that rolls back unless it commits, and a
-        <code>scheduledEffect</code> that paints.
+        This pixel editor previews your strokes as you draw. A scope for each stroke lets you cancel
+        it without losing earlier work.
       </p>
       <h2>Try this</h2>
       <p>
-        Drag a line: it shows where it would go, and only letting go adds it to the history. Press
-        <kbd>Esc</kbd> while you drag, and the scope of the stroke takes it back.
+        Choose Line and drag across the image. Keep the pointer down and press Esc. Draw a second
+        line and release the pointer. Try Undo and Redo. Only the second line comes back.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>editor.ts</code>, <code>begin</code> creates the stroke’s <code>scope</code>. Its
+        cleanup restores the original colours unless <code>commit</code> saves the stroke. The tools
+        edit the same array in place, so they call <code>trigger</code> to tell readers its contents
+        have changed. In <code>pixels.ts</code>, <code>scheduledEffect</code> repaints the changed
+        pixels.
       </p>
     </aside>
   </body>

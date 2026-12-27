@@ -1,6 +1,6 @@
-// Which lines the log shows: those the filters let through and, of them, the `rows` in its box. At the
-// end of the log the window follows the tail; scrolled up, it stays on its line. No DOM and no
-// signals: logs.ts calls `update` before each paint.
+// Select the lines that pass the filters and fit in the visible row pool. At the log's end, new
+// lines stay in view. When the reader scrolls up, keep the same line at the top as new lines arrive.
+// This module calculates positions only. logs.ts calls `update` before painting the DOM.
 //
 //   const view = new LogWindow(tail, 24);
 //   if (view.scroll(box.scrollTop)) view.update();

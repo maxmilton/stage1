@@ -1,5 +1,5 @@
-// The sheet's keys, and the editor they open over the selected cell. Plain event handlers: what they
-// change, the selection and the sheet, are signals the grid follows.
+// Grid navigation writes the selected address to a signal. The editor keeps the draft in a text
+// field until the user commits it. Only then does Sheet.enter change the cell's formula.
 //
 //   const { edit, leave } = createEditing(sheet, selected, grid, editor, status);
 //   grid.ondblclick = (event) => {

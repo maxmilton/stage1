@@ -59,13 +59,20 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        The same counter on the lite tier: Reset uses <code>batch</code> so both subscriptions see
-        the new count and step.
+        The lite counter lets you choose how much to add or subtract. Reset uses
+        <code>batch</code> so both subscriptions see the new count and step together.
       </p>
       <h2>Try this</h2>
       <p>
-        Count up by 1, set the step to 5, and the button that counts down turns off: it would go
-        below zero. Reset sets the count and the step together.
+        Press +1 and choose 5 under Step. You can’t subtract 5 from 1. Press Reset and check the
+        count, the Step menu and the subtraction button. They now show 0, 1 and −1.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>counter.ts</code>, <code>sub</code> connects each signal to a function that updates
+        the page. Both functions call <code>paintDown</code> to check whether you can subtract.
+        Inside <code>batch</code>, the two <code>set</code> calls change the values immediately. The
+        functions run after the batch ends, so each compares 0 with 1.
       </p>
     </aside>
   </body>

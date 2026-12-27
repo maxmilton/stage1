@@ -59,13 +59,21 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        The same counter on the semilite tier: <code>computed</code> and <code>effect</code>,
-        without owners.
+        The semilite counter prevents negative counts. A computed value decides when to enable the
+        subtraction button.
       </p>
       <h2>Try this</h2>
       <p>
-        Count up by 1, set the step to 5, and the button that counts down turns off: it would go
-        below zero. Reset sets the count and the step together.
+        Press +1 twice. The first click enables −1 and the second leaves it enabled. Choose 5 under
+        Step. You can’t subtract 5 from 2, so −5 is disabled. Switch back to 1 and try −1.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>counter.ts</code>, <code>computed</code> creates <code>canGoDown</code> from the
+        comparison <code>get(count) &gt;= get(step)</code>. The effect that enables subtraction
+        reads only <code>canGoDown</code>. When the count goes from 1 to 2, the comparison still
+        gives <code>true</code>, so that effect can skip a run. Separate effects update the number
+        and labels.
       </p>
     </aside>
   </body>

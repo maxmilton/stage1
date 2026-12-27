@@ -1,12 +1,10 @@
-// Conway's Game of Life without the DOM, on a plane with no edges: the cells are kept in tiles of
-// 32 by 32, made where the population goes and dropped where it has left. Each tile has a tick,
-// which counts its changes (README "Mutable data"), and a computed for its next cells, which reads
-// its own tick and those of the tiles around it. So a step works out only the tiles in or next to
-// which something changed: reading any other is one flag test. As in life-cell a step reads every
-// next state first, then swaps the changed tiles in one batch, so every cell changes at once.
+// Each tile holds 32 × 32 cells. Its tick is a counter signal that changes when the cells
+// change in place. To calculate the next generation, a tile reads its own tick and those of
+// its neighbours. A step checks every tile's computed value and swaps the changed tiles in a
+// single batch.
 //
-// The plane does end, far out: no tile is made beyond `limit` tiles from the origin, and what
-// reaches the outermost tiles is removed, so a glider gun's work stays bounded.
+// The world extends `limit` tiles in each direction. To keep a glider gun from filling the
+// outer tiles forever, a step can clear a pattern once it lies entirely inside an outer tile.
 //
 // Read next: life.ts (the page). patterns.ts and strokes.ts are its patterns and its drawing.
 //
@@ -55,7 +53,7 @@ export interface Tile {
   bottom: number;
   /** The array its next cells are worked out into. */
   spare: Uint8Array;
-  /** Counts its changes. */
+  /** Counts changes to this tile's cell array, including edits and generations. */
   readonly tick: Signal<number>;
   /** Works out its next cells into `spare`: whether they differ from `cells`. */
   readonly next: Computed<boolean>;
@@ -111,7 +109,7 @@ const lend = (cells: Uint8Array, across: number, down: number): void => {
 };
 
 export class World {
-  /** The tiles there are, by `#key`: every tile with a live cell, and the tiles around those. */
+  /** Every tile with a live cell and the tiles around it. */
   public readonly tiles = new Map<number, Tile>();
   public generation = 0;
   public population = 0;
@@ -124,9 +122,9 @@ export class World {
   readonly #limit: number;
   readonly #tick = signal(0);
   readonly #extent = signal<Box | undefined>(undefined);
-  /** Who made the world: tiles are made later, from events and frames, and are its too. */
+  // Save the page's owner because events and frames may make tiles after the constructor returns
   readonly #owner = owner()!;
-  /** The tiles a step changes, kept between steps so that a step allocates nothing. */
+  /** Reuse the list of changed tiles across generations. */
   readonly #changed: Tile[] = [];
 
   /** A world whose tiles go from `-limit` up to `limit` (not included) each way. */
@@ -146,7 +144,7 @@ export class World {
   public step(): void {
     const changed = this.#changed;
     changed.length = 0;
-    // Every next state is read before any tile changes
+    // Find every tile to swap before changing the cells any neighbour reads
     for (const tile of this.tiles.values()) if (get(tile.next)) changed.push(tile);
     batch(() => {
       for (const tile of changed) {
@@ -292,9 +290,8 @@ export class World {
   /** A tile's computed: works out the cells after `tile.cells` into `tile.spare`. */
   #next(tile: Tile): boolean {
     this.recalculated++;
-    // The tile's cells in the middle, and around them the nearest row, column, or corner of each
-    // tile there is next to it: dead where there is none. Plain loops, here and in `lend`: under
-    // Bun the copy ran five times slower inside a `for…of` over AROUND
+    // The tile's cells fill the middle of the padded array. Each neighbour lends its touching row,
+    // column, or corner; missing neighbours leave dead cells around the edge.
     padded.fill(0);
     for (let down = -1; down <= 1; down++) {
       for (let across = -1; across <= 1; across++) {

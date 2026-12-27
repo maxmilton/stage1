@@ -1,7 +1,6 @@
-// The API shape of Preact Signals: `s.value` reads and writes. It is one accessor, on the prototype
-// stage1's nodes share, so a signal here is a stage1 signal: `get`, `set`, and `sub` take it, and
-// it costs nothing per signal. Not for a lite tier, whose signals are plain objects: there, write a
-// class (README "State patterns").
+// This adapter adds the familiar `.value` property to each full-tier signal. One accessor on the
+// shared prototype handles all signals and computeds, while their underlying handles remain
+// ordinary Stage1 handles. Lite signals are plain objects with no shared prototype to extend.
 //
 // Only the shape is Preact's. In stage1, an effect's own write does not run it again, an effect
 // made in another is disposed with it, and `effect` returns a handle for `dispose`, not a function.
@@ -20,8 +19,7 @@ import { addLap, type Lap, shortest, type Stopwatch, type Ticker } from "./stopw
 
 // ── The shape ────────────────────────────────────────────────────────────────
 
-// Effects and scopes share the prototype too: `.value` on them is unsupported, and the types below
-// show it on signals and computeds only
+// Effects and scopes share the prototype, but `.value` is meaningful only on a signal or computed
 Object.defineProperty(Object.getPrototypeOf(cell(0)), "value", {
   get(this: Signal<unknown>): unknown {
     return get(this);

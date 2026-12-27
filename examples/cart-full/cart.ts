@@ -1,7 +1,8 @@
-// A shop's cart on stage1. One signal holds the cart's lines, and nothing else is stored: computeds
-// work out the item count, the total, and what is missing for free delivery, and effects show them.
-// Add and Remove set a new array with one new line in it, so the list repaints only that line's row.
-// Disposing the cart's scope ends all of it. cart-lite is the same page without computeds.
+// A shop cart on stage1. One signal stores immutable lines. Computeds derive the summary, effects
+// paint it, and `list` keeps one row per product. `set` writes a new array while preserving each
+// unchanged product object, so `list` reuses those rows and updates only the changed product. The
+// scope owns the reactive work and removes the page when disposed. See cart-lite for subscriptions
+// that calculate the whole summary after each change.
 //
 //   const cart = Cart(main, products, [{ product: products[0], quantity: 2 }]);
 //   dispose(cart); // ends its subscriptions and effects, and removes the page
@@ -97,6 +98,7 @@ export const Cart = (
 ): Scope =>
   scope(() => {
     const root = parent.appendChild(h(meta.html));
+    // `@name` markers from the compiled template become node references collected here.
     const refs = collect(root, meta.p);
     const shelf = refs[meta.ref.shelf];
     const heading = refs[meta.ref.heading];
@@ -107,6 +109,7 @@ export const Cart = (
     const total = refs[meta.ref.total];
     const delivery = refs[meta.ref.delivery];
 
+    // Store lines once. `get` in each computed tracks this signal and derives its value on demand.
     const cart = signal<readonly Line[]>(saved);
     const itemCount = computed(() => {
       let sum = 0;
@@ -121,6 +124,8 @@ export const Cart = (
     // 0 from FREE_DELIVERY up, so the note's effect stops repainting there however the total grows
     const toGo = computed(() => Math.max(0, FREE_DELIVERY - get(totalCents)));
 
+    // Product identity is the row key. A changed quantity makes a new Line with the same product,
+    // which lets `list` keep that product's row and paint its new quantity.
     sub(
       cart,
       list(
@@ -157,6 +162,7 @@ export const Cart = (
 
     /** Adds `by` to a product's quantity: one new line in a new array, or no line once it is 0. */
     const change = (item: Product, by: number): void => {
+      // Click handlers run outside effects, so `.v` reads the latest array without tracking it.
       const current = cart.v;
       const index = current.findIndex(({ product }) => product === item);
       if (index === -1) {
@@ -201,6 +207,7 @@ export const Cart = (
     };
 
     return () => {
+      // Disposing the scope also disposes its subscriptions and effects.
       root.remove();
     };
   });

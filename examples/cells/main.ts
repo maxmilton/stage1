@@ -2,7 +2,7 @@ import { handleClick } from "stage1";
 import { Cells } from "./cells.ts";
 import { Sheet } from "./sheet.ts";
 
-// The page's click root: a click selects a cell through it (README "Delegated clicks")
+// Handle clicks once at the page root; the cell id identifies which cell was selected
 document.onclick = handleClick;
 
 const sheet = new Sheet();

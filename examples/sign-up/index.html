@@ -63,17 +63,29 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A form the browser validates, with the two rules it cannot: <code>computed</code> and
-        <code>effect</code> hand it the verdicts, on the semilite tier.
+        This sign-up form checks usernames as you type. Computed values tell the form whether the
+        name is free and the passwords match.
       </p>
       <h2>Try this</h2>
       <p>
-        Type <kbd>max</kbd> as the username and pause: the server says it is taken. Then sign up as
-        <kbd>neo</kbd>, which is free when checked, but which someone else takes just before you do.
+        Enter max under Username and wait for the warning. Replace it with neo. Enter
+        sam@example.org under Email and the same eight characters in both password fields. Wait for
+        “This name is free.” Then press Sign up. Another user has claimed neo.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>sign-up.ts</code>, <code>available</code> uses the server’s reply only if it
+        belongs to the name still in the field. <code>confirmed</code> compares the passwords.
+        Effects call <code>setCustomValidity</code> so the browser can explain errors beside the
+        fields. The server checks the name again when you submit because someone else can claim it
+        in the meantime.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake server</h2>
-        <p>It answers after 0.6 s. The names admin, max, and root are taken.</p>
+        <p>
+          Each reply takes 0.6 seconds. The names admin, max and root start out taken. Select Fail
+          the next request to try a network error.
+        </p>
         <p>
           <label>
             <input id="fail-next" type="checkbox" autocomplete="off" /> Fail the next request

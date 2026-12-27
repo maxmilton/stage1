@@ -1,7 +1,6 @@
 import { Cart, type Line, type Product } from "./cart.ts";
 
-// What a server would send: the products, and the cart it kept for this shopper as lines, without
-// totals
+// The saved line uses a product from this array. Adding it again updates the same cart row.
 const products: readonly Product[] = [
   { name: "Green tea", price: 1250 },
   { name: "Black tea", price: 975 },

@@ -85,20 +85,27 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        Receive a delivery in which a wrong line fails alone: a <code>transaction</code> with a
-        savepoint per line, and a preview that is the same receipt thrown away.
+        A stockroom app checks incoming deliveries. A transaction lets you accept the lines that fit
+        on the shelves and reject the rest.
       </p>
       <h2>Try this</h2>
       <p>
-        Add 5 of <kbd>BT-250</kbd>: its shelf has space for 4, so the line is refused, and nothing
-        of it counts. Add 12 of <kbd>GT-250</kbd> as well, then receive: only that line changes the
-        stock.
+        Enter BT-250 under Code and 5 under Quantity. Press Add line. Only 4 fit. Add a second line
+        for 12 units of GT-250. Press Receive. Green tea rises from 10 to 22 tins and black tea
+        stays at 20.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>stock.ts</code>, <code>transaction</code> holds changes until the delivery is
+        ready. Each line gets a savepoint so a failed check can undo just that line’s changes.
+        <code>check</code> builds the preview and discards all the changes.
+        <code>receive</code> repeats the checks and applies the accepted lines together.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake catalogue</h2>
         <p>
-          It answers after 0.6 s. It knows every code in the stock table, and CF-1000, which this
-          room does not stock.
+          Allow 0.6 seconds for each lookup. Enter CF-1000 to find an item the supplier sells but
+          the stockroom doesn’t carry.
         </p>
         <label>
           <input id="fail-next" type="checkbox" autocomplete="off" /> Fail the next lookup

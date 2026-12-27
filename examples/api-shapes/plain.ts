@@ -1,8 +1,6 @@
-// stage1 as it comes: `get(s)` reads, `set(s, value)` writes, no adapter. The smallest and fastest
-// of the six, and what the other five are built from.
-//
-// Read next: callable.ts, value.ts, tuple.ts, accessor.ts, and store.ts, the other shapes. stopwatch.ts
-// is what all six share, and api-shapes.ts the page.
+// Start here to see the stopwatch use `get` and `set` directly. Compare the same operations in
+// callable.ts, value.ts, tuple.ts, accessor.ts and store.ts. Each adapts the Stage1 API to a
+// different calling convention. The page in api-shapes.ts uses the shared Stopwatch interface.
 
 import { batch, computed, effect, get, set, signal } from "stage1";
 import { addLap, type Lap, shortest, type Stopwatch, type Ticker } from "./stopwatch.ts";

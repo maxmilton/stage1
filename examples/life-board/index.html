@@ -114,24 +114,25 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        The same game on a board a hundred times larger, at up to a hundred generations a frame: no
-        signal holds a cell, one tick counts the updates, and a canvas follows it, once a
-        <code>batch</code>.
+        This Game of Life simulation can advance 100 generations per frame. The canvas follows one
+        signal for the whole board and draws only the last generation in each <code>batch</code>.
       </p>
       <h2>Try this</h2>
       <p>
-        Play it at 100 generations a frame, and compare the time with that of one: the canvas is
-        painted once either way. Draw on the board with the pointer. Its edges wrap around.
+        Set Generations a frame to 100 and press Play. Watch Generation advance in multiples of 100.
+        Press Pause and draw on the board. Cells on opposite edges count as neighbours.
       </p>
-      <h2>How a step is fast</h2>
+      <h2>How it works</h2>
       <p>
-        The board is 960 by 540 cells, a bit each: a step works out 32 cells at a time with bitwise
-        operations.
+        In <code>bits.ts</code>, <code>Bits.step</code> processes 32 cells at a time and increments
+        the board’s counter after each generation. In <code>life.ts</code>,
+        <code>batch</code> groups the steps in a frame. The canvas subscribes to the counter with
+        <code>sub</code>, so it draws only the final generation.
       </p>
       <h2>The rules</h2>
       <p>
-        At each step, a live cell with two or three live neighbours lives on, a dead cell with
-        exactly three comes alive, and every other cell is dead.
+        Count the eight neighbours of each cell. A live cell survives with two or three live
+        neighbours. A dead cell comes to life with exactly three. All other cells die or stay dead.
       </p>
     </aside>
   </body>

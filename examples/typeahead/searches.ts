@@ -1,7 +1,7 @@
-// Search as you type, without the DOM. One effect follows the text. Each run waits for a pause in
-// typing, then searches; before the next run, its cleanup drops whatever it began. So a text typed
-// over asks for nothing, a search the text has moved on from is aborted, and only the latest lands.
-// It is the recipe of README "Async data" with a pause in front. typeahead.ts shows the outcomes.
+// Search for the current text after typing pauses. The effect tracks the query, starts a delayed
+// search, and returns cleanup for its timer and request. If the query changes before the timer
+// fires, no request starts. If it changes after the request starts, cleanup aborts it. Only a result
+// that is still current reaches the handlers in typeahead.ts.
 //
 // Read next: typeahead.ts (the box and its list), then catalogue.ts (the fake server).
 //
@@ -29,6 +29,7 @@ export const searches = (
   { begin, land, fail }: Handlers,
 ): void => {
   effect(() => {
+    // This tracked read reruns the effect when the input text changes.
     const text = get(query);
     begin(text);
     if (text === "") return undefined;

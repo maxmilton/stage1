@@ -1,5 +1,5 @@
-// The reading pane: a scope per open message, with a task of its own that loads it. Opening another
-// message disposes it, so no message's answer shows in another's pane.
+// The reading pane loads one selected message in its own scope. Opening another disposes that scope
+// and cancels its load, so a late answer cannot fill the new message's pane.
 //
 //   const pane = Pane(side, server, id, () => dispose(pane));
 

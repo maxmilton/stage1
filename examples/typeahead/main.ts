@@ -1,3 +1,4 @@
+// Connect the search box to a deterministic fake catalogue and log when each request settles.
 import { fakeCatalogue, PRODUCTS } from "./catalogue.ts";
 import { Typeahead } from "./typeahead.ts";
 

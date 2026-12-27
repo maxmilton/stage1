@@ -134,18 +134,20 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A spreadsheet in which an edit recalculates only the cells that depend on it: a signal per
-        formula, a <code>computed</code> per value, and DOM only for the rows in view.
+        This spreadsheet supports formulas that refer to other cells. Computed values track those
+        references and recalculate formulas when their inputs change.
       </p>
       <h2>Try this</h2>
       <p>
-        Type a new price in B2: only the cells that depend on it flash, and the line under the sheet
-        counts them.
+        Select B2, type 5 and press Enter. D2 rises from 9 to 10 and the subtotal rises from 57.4 to
+        58.4. D3 stays at 6.4. Use the arrow keys to move, Enter to edit and Esc to cancel.
       </p>
+      <h2>How it works</h2>
       <p>
-        Arrow keys move, <kbd>Enter</kbd> edits and keeps, and <kbd>Esc</kbd> puts back. A formula
-        starts with an equals sign: <code>=B2*C2</code>, or <code>=SUM(D2:D4)</code>. A reference to
-        text gives <code>#VALUE!</code>.
+        In <code>sheet.ts</code>, <code>enter</code> stores the formula in a signal. The computed
+        value for D2 evaluates <code>=B2*C2</code>, so it reads B2 and C2. The subtotal reads D2
+        through <code>=SUM(D2:D4)</code>. That’s how a change to B2 reaches the subtotal. D3 reads
+        neither B2 nor D2. A reference to text gives <code>#VALUE!</code>.
       </p>
     </aside>
   </body>

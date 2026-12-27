@@ -1,6 +1,6 @@
-// What the reader asks of a Hacker News server. Shapes after HN's own API (a feed is a list of
-// ids, a user lists what they submitted) and HNPWA's (a story's discussion comes with it).
-// `fake.ts` answers them here; a client of the real API would too.
+// The reader expects lists of story IDs for feeds and submissions, and nested comments for
+// a story. The local service in fake.ts implements this interface. A network client could
+// supply the same data without changing the pages.
 
 export type Feed = "top" | "new" | "ask" | "show";
 

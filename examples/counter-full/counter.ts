@@ -1,7 +1,6 @@
-// A counter with a step, on stage1. Two signals hold its state, a computed derives from both whether
-// it can go down, and each effect shows what it reads, again whenever that changes. Disposing the
-// counter's scope disposes them all. The same page is on the smaller tiers too: counter-semilite,
-// counter-lite, and counter-ultralite.
+// Start with `count` and `step` in Counter. An effect updates the displayed number. A second
+// effect controls whether you can count down, and a third keeps the step selector and labels
+// in sync. The scope owns this work and removes the counter when you dispose it.
 //
 //   const counter = Counter(document.body);
 //   dispose(counter); // ends its effects and removes it
@@ -26,6 +25,7 @@ const meta = compile(`
 export const Counter = (parent: Element): Scope =>
   scope(() => {
     const root = parent.appendChild(h(meta.html));
+    // `compile` records the paths to markers such as `@count`. `collect` follows them once.
     const refs = collect(root, meta.p);
     const out = refs[meta.ref.count];
     const down = refs[meta.ref.down];
@@ -34,14 +34,15 @@ export const Counter = (parent: Element): Scope =>
 
     const count = signal(0);
     const step = signal(1);
-    // The effect that reads this runs again only when the answer flips, not at every count
+    // `get` tracks both inputs. Going from 1 to 2 with a step of 1 keeps the answer true,
+    // so the effect that sets aria-disabled can skip that update.
     const canGoDown = computed(() => get(count) >= get(step));
 
     effect(() => {
       out.nodeValue = String(get(count));
     });
     effect(() => {
-      // Not `disabled`: a browser moves the focus off a button disabled under it
+      // Keep keyboard focus on the button. Its click handler enforces the same limit.
       down.setAttribute("aria-disabled", String(!get(canGoDown)));
     });
     effect(() => {
@@ -51,6 +52,8 @@ export const Counter = (parent: Element): Scope =>
       select.value = String(by);
     });
 
+    // The click handler only needs a snapshot. Read the current values with `.v` and
+    // let `set` notify the code that displays the new count.
     up.onclick = () => {
       set(count, count.v + step.v);
     };
@@ -61,7 +64,7 @@ export const Counter = (parent: Element): Scope =>
       set(step, Number(select.value));
     };
     refs[meta.ref.reset].onclick = () => {
-      // One delivery boundary: nothing repaints between the two writes
+      // Writes take effect now, but effect delivery waits until both reset values are stored.
       batch(() => {
         set(count, 0);
         set(step, 1);

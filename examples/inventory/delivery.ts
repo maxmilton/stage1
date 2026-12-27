@@ -1,7 +1,7 @@
-// A delivery being received: its lines are a signal in a scope of its own. It touches no stock, so
-// Cancel only disposes the scope. Each row shows what Receive would do with its line, from a computed
-// over the room's check. The code field looks its product up with a task, which waits for a pause in
-// typing.
+// The draft belongs to this delivery's scope and changes no stock. Its preview recomputes from the
+// draft and the room's current levels. Receive commits the lines. Cancel disposes the draft scope.
+// Product lookup waits for typing to pause, and the task cancels an obsolete lookup when the code
+// changes.
 //
 //   const delivery = Delivery(main, room, lookup, (verdicts) => {
 //     dispose(delivery); // received, or undefined: cancelled
@@ -121,8 +121,10 @@ export const Delivery = (
     const code = signal("");
     const added = signal<readonly Line[]>(NONE);
     let ids = 0;
+    // A preview follows the stock levels as well as this draft, so a stock change rechecks it
     const preview = computed(() => room.check(get(added)));
 
+    // Each run reads the code. Changing it ends the previous run and cancels its delay or request.
     const named = task(() => {
       const typed = get(code);
       return typed === ""

@@ -1,7 +1,6 @@
-// A live tail of a service's log, on stage1/lite. The connection writes the lines in place and
-// ticks once per batch (tail.ts); one scheduled subscription paints at most once a frame, however
-// many ticks came. The rows are a fixed pool, as many as the box has room for: as the window
-// (window.ts) moves over the lines, the same rows show other ones.
+// A service writes log lines into fixed-capacity arrays and advances one signal per batch (tail.ts).
+// A scheduled subscription paints the visible lines at the next frame. A fixed pool of DOM rows is
+// reused as the window moves over the log (window.ts).
 //
 // Read next: tail.ts, window.ts, and fake.ts (the fake service).
 //

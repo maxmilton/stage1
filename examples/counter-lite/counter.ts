@@ -1,6 +1,6 @@
-// A counter with a step, on stage1/lite, which has subscriptions only. A subscription follows one
-// signal, and "can it go down?" reads two, so both subscriptions call paintDown. Nothing here
-// outlives the counter, so unmounting only removes the DOM.
+// On stage1/lite each subscription follows one signal. The step alone determines the button
+// labels, but both the count and step determine whether you can subtract. Both subscriptions
+// therefore call paintDown. Reset uses `batch` so both calls see the same pair of new values.
 
 import { batch, collect, h, set, signal, sub } from "stage1/lite";
 import { compile } from "stage1/macro" with { type: "macro" };
@@ -22,6 +22,7 @@ const meta = compile(`
 /** Mounts a counter in `parent` and returns its unmount. */
 export const Counter = (parent: Element): (() => void) => {
   const root = parent.appendChild(h(meta.html));
+  // `compile` records the paths to markers such as `@count`. `collect` follows them once.
   const refs = collect(root, meta.p);
   const out = refs[meta.ref.count];
   const down = refs[meta.ref.down];
@@ -32,7 +33,7 @@ export const Counter = (parent: Element): (() => void) => {
   const step = signal(1);
 
   const paintDown = (): void => {
-    // Not `disabled`: a browser moves the focus off a button disabled under it
+    // Keep keyboard focus on the button. Its click handler enforces the same limit.
     down.setAttribute("aria-disabled", String(count.v < step.v));
   };
   sub(count, (value) => {
@@ -46,6 +47,8 @@ export const Counter = (parent: Element): (() => void) => {
     paintDown();
   });
 
+  // The click handler only needs a snapshot. Read the current values with `.v` and
+  // let `set` notify the code that displays the new count.
   up.onclick = () => {
     set(count, count.v + step.v);
   };
@@ -56,7 +59,8 @@ export const Counter = (parent: Element): (() => void) => {
     set(step, Number(select.value));
   };
   refs[meta.ref.reset].onclick = () => {
-    // When both change, paintDown runs twice. Both calls see the reset count and step.
+    // Writes take effect now, but delivery waits until both writes finish. Each callback then sees
+    // count 0 and step 1.
     batch(() => {
       set(count, 0);
       set(step, 1);

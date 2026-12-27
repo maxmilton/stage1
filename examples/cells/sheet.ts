@@ -1,10 +1,10 @@
-// A spreadsheet without the DOM: a signal per cell's formula and a computed per cell's value, so an
-// edit recalculates only the cells that depend on it. A cell is made in `enter`, when it is written
-// or a formula names it, never when it is read: a computed's getter may not create.
+// Each cell stores its formula in a signal and computes its value by reading the cells the formula
+// names. An edit therefore invalidates the values that depend on that cell. Formulas create the
+// cells they name when entered, because a computed getter must not create other reactive state.
 //
-// Failures are thrown: a cell over a failed cell fails too, and recovers with it. stage1 does not
-// bound cycles in production, so the sheet does: a formula that would close one is held back, and
-// fails. A chain of about a thousand cells overflows the stack, as each value reads the one before.
+// Formula errors flow through dependent cells until the formula changes. Before changing a
+// formula, the sheet checks whether it would create a cycle and displays #CYCLE! instead. Long
+// dependency chains can still exceed the JavaScript call stack.
 //
 // Read next: formula.ts (the parser), cells.ts (the grid), and editing.ts (its keys).
 //
@@ -44,13 +44,13 @@ const reaches = (from: Cell, target: Cell): boolean => {
 export class Sheet {
   /** Owns every cell's computed, whoever entered it: disposing it ends them. */
   public readonly root: Scope = scope(noop);
-  /** Values computed so far: an edit adds only its dependants, and only those something reads. */
+  /** Counts computed values evaluated so far, for the status under the sheet. */
   public runs = 0;
   readonly #cells = new Map<string, Cell>();
   readonly #made = signal(0);
-  /** The cells made so far: a reader of a cell not made yet follows this to learn of it. */
+  /** Changes when a cell is created, so readers of missing cells can follow later formulas. */
   public readonly made: ReadonlySignal<number> = this.#made;
-  // Cells held back for closing a cycle, each with the formula it holds back
+  // Keep the original formula here so breaking a cycle can restore it
   readonly #held = new Map<Cell, Formula>();
 
   /** Whether the cell at `name` was made (written, or named by a formula). Reads nothing. */
@@ -76,7 +76,7 @@ export class Sheet {
 
   /** Writes `text` into the cell at `name`, making it and the cells its formula names. */
   public enter(name: string, text: string): void {
-    // Unchanged, or blank and never written: nothing to make or compute
+    // An identical edit should not create cells or invalidate computed values
     if ((this.#cells.get(name)?.formula.v.text ?? "") === text) return;
     batch(() => {
       const cell = this.#cell(name);
@@ -85,7 +85,7 @@ export class Sheet {
         cell.formula,
         parse(text, (other) => this.#cell(other)),
       );
-      // New loops all pass through `cell`; a held cell on none is given back
+      // Recheck formulas affected by this edit and restore any that no longer close a cycle
       for (const each of [cell, ...this.#held.keys()]) {
         const held = this.#held.get(each);
         if (reaches(each, each)) {
@@ -106,6 +106,7 @@ export class Sheet {
     let cell = this.#cells.get(name);
     if (cell === undefined) {
       const formula = signal(BLANK);
+      // The sheet owns this computed, even when another cell's formula creates it
       const value = within(this.root, () =>
         computed(() => {
           this.runs++;

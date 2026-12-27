@@ -1,4 +1,5 @@
-// The stock room's page: its stock (stock.ts), and the delivery a clerk is receiving (delivery.ts).
+// Inventory shows one stock row per product and a delivery draft. Each row follows its product's
+// level. Receiving or cancelling a draft disposes it and mounts the next numbered draft.
 //
 //   Inventory(main, new StockRoom(stocked), lookup);
 

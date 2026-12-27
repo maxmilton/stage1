@@ -1,8 +1,7 @@
-// The market, without the DOM: one connection to the feed and one stream per symbol, each a lease.
-// A consumer holds what it shows (`defer(quote.watch())` in its own owner), so the connection is
-// open while any symbol is watched, each symbol is subscribed once however many consumers watch
-// it, and nothing here knows who they are. What outlives the streams is in stable signals: a new
-// holder shows a quote's last price at once.
+// The market model shares one connection across symbol streams. Each stream opens while at least
+// one consumer holds its quote. The connection closes after the last watched symbol releases it.
+// Price and tick signals keep their last values between stream lifetimes, so a new consumer can
+// show the previous price before the next update arrives.
 //
 // Read next: watchlist.ts, positions.ts, and chart.ts, which hold quotes, then app.ts (the page) and
 // feed.ts (the fake exchange).

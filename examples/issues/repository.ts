@@ -1,7 +1,6 @@
-// The repository's labels and members, which every picker on the page shows: one load for all of
-// them, owned by none. A lease counts the pickers that hold it: the first starts the load, a later
-// one finds it running or landed, and the last one's release aborts a load still in flight. The
-// lists' signal outlives every holder; the next first holder loads them afresh.
+// The first picker to acquire the lease starts a request for labels and members. Other connected
+// pickers share its result. When the last picker disconnects, the lease aborts any pending
+// request. A later connection starts a fresh load.
 
 import { type Lease, lease, type ReadonlySignal, set, signal } from "stage1/lite";
 

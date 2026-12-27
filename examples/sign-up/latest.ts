@@ -1,6 +1,6 @@
-// Loads that an event starts (a submit, a button), one at a time: only the newest start's outcome
-// is told. For a load that follows signals, use an effect's cleanup (check.ts), or `task` on
-// stage1. It uses nothing of stage1's, so it works with every tier; call `stop` on unmount.
+// Keep one event-started request current, such as a form submission. Starting a new request aborts
+// the previous one, and only the current request can tell the handler how it ended. Call `stop` on
+// unmount. For a request driven by a signal, check.ts uses an effect cleanup instead.
 //
 //   const saved = latest<Receipt>((outcome, payload) => {
 //     button.disabled = outcome === "pending";
@@ -10,9 +10,8 @@
 //     saved.start((abort) => api.save(data, abort));
 //   };
 //
-// A start aborts the load in flight, and so does `stop`: its outcome is never told. The handler is
-// told "pending" before `start` returns, and the outcome always later. An error it throws is never
-// taken for the load's.
+// The handler receives "pending" synchronously and the outcome later, even if the load returns
+// a plain value. An error thrown by the handler is separate from a failure of the load.
 
 /** What a handler is told. */
 export type Outcome<T> =
@@ -30,11 +29,11 @@ export interface Latest<in T> {
 }
 
 export const latest = <T>(handler: (...outcome: Outcome<T>) => void): Latest<T> => {
-  // The load in flight: being it is the right to deliver
+  // Only the load whose controller is still current can deliver an outcome.
   let current: AbortController | undefined;
   const replace = (next?: AbortController): void => {
     const last = current;
-    // First: what the abort calls back finds the right gone
+    // An abort listener can call `start` or `stop` before `abort` returns.
     current = next;
     last?.abort();
   };
@@ -42,7 +41,7 @@ export const latest = <T>(handler: (...outcome: Outcome<T>) => void): Latest<T> 
     start: (fn) => {
       const load = new AbortController();
       replace(load);
-      // What the abort called back may have started a newer load, or stopped
+      // An abort listener may already have replaced this load.
       if (current !== load) return;
       const land = (...outcome: Outcome<T>): void => {
         if (current !== load) return;

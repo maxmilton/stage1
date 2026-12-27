@@ -1,5 +1,5 @@
-// Whether a name is free, asked of the server once typing pauses. The effect's cleanup drops a check
-// the next name supersedes (README "Async data").
+// Follow a username signal and ask the server after typing pauses. A tracked `get` reruns the effect
+// for each new name. Its cleanup clears a pending timer or aborts the previous request.
 //
 //   const checking = checkName(server, candidate, answer);
 //   dispose(checking); // ends a check on its way
@@ -20,6 +20,7 @@ export const checkName = (
   answer: AnySignal<unknown, Answer>,
 ): Effect =>
   effect(() => {
+    // This read makes the effect depend on the candidate signal.
     const name = get(candidate);
     if (name === "") return undefined;
     // Made once the pause ends: a name typed over makes none

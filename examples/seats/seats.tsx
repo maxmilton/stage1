@@ -1,8 +1,7 @@
 /* @jsxImportSource preact */
-// Booking seats: Preact components over a hall whose state lives outside their tree (hall.ts).
-// stage1 draws the seat map, Preact the order and the steps, and a subscription the page title:
-// three views of one model. The feed of other buyers' sales has two kinds of holder, the map's
-// scope and the order's effect, so it stays open while paying and closes on the receipt.
+// Preact owns the booking steps and order while Stage1 draws the seat map. All three views read the
+// same Hall model. The map and order each hold the sales feed, so sales continue during payment
+// after the map disappears. The feed closes when the final holder leaves.
 // (The pragma: Bun takes JSX settings from the tsconfig.json where it runs, so `bun test` from the
 // root or examples/ needs it.)
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/compat";

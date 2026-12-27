@@ -1,6 +1,5 @@
-// The API shape of Solid 1: `createSignal` returns a getter and a setter, two closures over a
-// stage1 signal. Owners need no code, only Solid's names: `onCleanup` is `defer`, `getOwner`
-// `owner`, `runWithOwner` `within`, `untrack` `untracked`, and `createRoot` a root `scope`.
+// This adapter returns the getter and setter as a pair of functions that close over a Stage1
+// signal. It also uses familiar Solid names for the related computed, effect, and ownership APIs.
 //
 // Only the shape is Solid's. In stage1, an effect runs when it is made, its own write does not run
 // it again, and a memo is evaluated when it is read.
@@ -18,7 +17,7 @@ export const createSignal = <T>(initial: T): [get: Accessor<T>, set: Setter<T>] 
   return [
     () => get(node),
     (next) => {
-      // As Solid's: a function is an updater, so storing a function takes one, setF(() => f)
+      // Treat a function argument as an updater; wrap it to store that function as a value
       const value = typeof next === "function" ? (next as (previous: T) => T)(node.v) : next;
       set(node, value);
       return value;

@@ -126,11 +126,21 @@
       <h1>Tea shop</h1>
     </main>
     <aside aria-label="Notes">
-      <p>The same cart on the lite tier: a second subscription adds the lines up.</p>
+      <p>
+        The lite cart lets you add and remove items from a tea order. Two subscriptions to one
+        signal keep the product rows and total in sync.
+      </p>
       <h2>Try this</h2>
       <p>
-        Add a product twice, then remove it one at a time. The count, the total, and what is missing
-        for free delivery follow the lines.
+        Press Add beside Honey twice. Your cart now holds two teas and two jars. Press Remove beside
+        Honey. Items drops from 4 to 3 and Total falls by $6.40.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>cart.ts</code>, <code>change</code> replaces the array of cart lines. The first
+        <code>sub</code> callback passes the lines to <code>list</code>, which matches each product
+        to its existing row. That’s why adding a second jar changes the quantity beside Honey. The
+        second callback adds up the quantities and prices.
       </p>
     </aside>
   </body>

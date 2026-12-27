@@ -1,6 +1,6 @@
-// A stroke and the patches it leaves, without the DOM. A patch maps each pixel it changed to the
-// colour to put back; applying one swaps those colours with the image's, so the patch an undo
-// applied is the one its redo applies, and the history allocates nothing past the strokes' Maps.
+// A patch stores each changed pixel's previous palette index. Applying a patch swaps its saved
+// colours with the image, so undo and redo can move the same patch between their two histories.
+// Each stroke uses its patch as the preview's rollback record too.
 
 import type { Scope } from "stage1";
 import type { Editor, Point } from "./editor.ts";
@@ -44,7 +44,7 @@ export class Stroke {
     if (column < 0 || row < 0 || column >= width || row >= height) return;
     const index = row * width + column;
     const pixels = image.v;
-    // Only the first time: then the pixel has the stroke's colour, so its colour before stays
+    // Keep the first previous colour. Later visits to this pixel belong to the same undo step
     if (pixels[index] === this.colour) return;
     this.patch.set(index, pixels[index]);
     pixels[index] = this.colour;

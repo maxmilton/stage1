@@ -1,7 +1,6 @@
-// A sign-up form on stage1/semilite. HTML judges the rules it can say (required, type=email,
-// pattern). Computeds judge the two it cannot (the passwords match, the name is free), and an
-// effect hands each verdict to the browser with setCustomValidity. The server says whether the name
-// is free (check.ts).
+// A sign-up form on stage1/semilite. The form's native validity rules check each field's shape.
+// Computeds combine signals to check a password confirmation and the latest server answer for a
+// username. Effects pass those results to the browser's validation API.
 //
 // Semilite has no owners, so an effect lasts until it is disposed: the unmount SignUp returns does
 // it.
@@ -52,6 +51,7 @@ const NOTES: Readonly<Record<Availability, string>> = {
  */
 export const SignUp = (parent: Element, server: Server): (() => void) => {
   const root = parent.appendChild(h(meta.html));
+  // `@name` markers in the compiled template identify the controls and messages collected here.
   const refs = collect(root, meta.p);
   const form = refs[meta.ref.form];
   const usernameField = refs[meta.ref.username];
@@ -76,13 +76,16 @@ export const SignUp = (parent: Element, server: Server): (() => void) => {
     set(confirmation, confirmField.value);
   };
 
+  // `get` tracks each input signal. These computed values combine them without storing duplicate answers.
   const available = computed(() => availability(get(candidate), get(answer)));
   const confirmed = computed(() => confirms(get(password), get(confirmation)));
 
   effect(() => {
+    // Recheck password confirmation whenever either of its signals changes.
     confirmField.setCustomValidity(get(confirmed) ? "" : "The passwords do not match.");
   });
   effect(() => {
+    // Apply the latest answer only for the username that the availability computed checked.
     const state = get(available);
     note.nodeValue = NOTES[state];
     usernameField.setCustomValidity(state === "taken" ? NOTES.taken : "");

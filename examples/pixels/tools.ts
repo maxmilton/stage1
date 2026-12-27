@@ -1,6 +1,6 @@
-// The tools: functions that `Editor.use` runs in an effect, so their listeners go when the tool
-// changes. They differ only in what a stroke draws as it moves. A stroke's own listeners are on the
-// document, as the pointer may leave the canvas, and go with the stroke's scope.
+// A tool runs under an effect owned by the page. Changing the selected tool disposes that effect's
+// listeners. Each stroke then owns its own move and release listeners on the document, so drawing
+// can continue after the pointer leaves the canvas and every cancellation cleans itself up.
 
 import { defer, dispose, listen, owner, sub, trigger, within } from "stage1";
 import type { Editor, Point, Tool } from "./editor.ts";
@@ -46,6 +46,7 @@ const tool =
       if (to.column === stroke.last.column && to.row === stroke.last.row) return;
       draw(stroke, to, editor);
       stroke.last = to;
+      // The image changed in place; tell its reactive readers after the tool marks dirty pixels
       trigger(editor.image);
     };
     /** Starts a stroke at `start`; `follow` adds what moves and ends it, in the stroke's scope. */

@@ -1,71 +1,123 @@
 # stage1 examples
 
-Small applications, each runnable on its own and each with one lesson. Each line below says what one
-does, which parts of stage1 it uses for that, and which of its files to read first. If you are new to
-stage1, take "Start here" in order. The rest can be read in any order.
+Pick a task below and open the example that interests you. Each application runs on its own.
 
-Install once, in this directory: `bun install`. Then, in an example's directory, `bun start` runs it
-with Bun's dev server and `bun run build` writes a production build to its `dist/` (`standalone/` has
-no build). The gallery is every example on one site, each linked to the others: `bun run gallery`
-serves it, building an example again whenever its page loads, and `bun run gallery:build` writes it
-to `dist/`. The gallery and `standalone/` need the library built first: `bun install` and
-`bun run build` in the repository root.
+<a id="start-here"></a>
 
-The examples share one stylesheet, `_shared/theme.css`. An example copied out of this directory needs it in
-a sibling directory called `_shared`, or its `<link>` removed.
+## Run the gallery
 
-Each example's tests sit beside its code: `bun test <name>` runs them, and `bun run test:e2e` builds
-the gallery and runs the browser tests on it. Both need the repository root's `bun install`.
+From the repository root, build stage1 and start the gallery.
 
-`disposable/` is not an example: it is the init code that makes stage1's handles work with `using`
-(README "Owners"), to copy.
+```sh
+bun install
+bun run build
+cd examples
+bun install
+bun run gallery
+```
 
-## Start here
+The gallery rebuilds each example when you open its page. Run `bun run gallery:build` to write the gallery to `dist/`.
 
-- [Counter, full](counter-full/): a count and its step, on the full tier: signals hold the state, a `computed` derives from them, `effect`s show both, and a `scope` ends it all. Read [`counter.ts`](counter-full/counter.ts) first.
-- [Cart, full](cart-full/): a list whose totals are computed, never stored: `list` over one signal of immutable lines, and `computed` for the sums. Read [`cart.ts`](cart-full/cart.ts) first.
-- [Typeahead](typeahead/): search as you type, with one request per pause, cancelled when the query changes: an `effect` and its cleanup, and `trigger` to retry. Read [`searches.ts`](typeahead/searches.ts) first.
+## Run one example
 
-## Smaller tiers
+To try the full counter without building the gallery, start from the repository root.
 
-- [Counter, semilite](counter-semilite/): the same counter on the semilite tier: `computed` and `effect`, without owners. Read [`counter.ts`](counter-semilite/counter.ts) first.
-- [Counter, lite](counter-lite/): the same counter on the lite tier: Reset uses `batch` so both subscriptions see the new count and step. Read [`counter.ts`](counter-lite/counter.ts) first.
-- [Counter, ultralite](counter-ultralite/): the same counter on the ultralite tier: one subscription per signal and no `batch`, so the count's subscription sees the old step during Reset. Read [`counter.ts`](counter-ultralite/counter.ts) first.
-- [Cart, lite](cart-lite/): the same cart on the lite tier: a second subscription adds the lines up. Read [`cart.ts`](cart-lite/cart.ts) first.
-- [Tic-tac-toe](tic-tac-toe/): a game whose rules are pure functions, apart from the page: one signal and one subscription, on the ultralite tier. Read [`tic-tac-toe.ts`](tic-tac-toe/tic-tac-toe.ts) first.
-- [TodoMVC](todomvc/): the classic todo app, saved in the browser: the rows, the footer, and localStorage each subscribe to one signal of todos, on the lite tier. Read [`todomvc.ts`](todomvc/todomvc.ts) first.
+```sh
+cd examples
+bun install
+cd counter-full
+bun start
+```
 
-## Everyday patterns
+Open the printed URL and press **+1**. The count changes from 0 to 1 and you can now subtract 1.
+Follow the same steps with any example folder. [Standalone](standalone/) also needs the library
+build from the gallery setup.
 
-- [Dialog](dialog/): ask a question in a modal dialog and wait for the answer: a `scope` per dialog, made `within` the page that asks, and `inject` for who is signed in. Read [`dialog.ts`](dialog/dialog.ts) first.
-- [Inbox](inbox/): send mail with time to undo, while the list stays right: a `task` for the server's list, a `scope` per send, and a `computed` over both. Read [`mail.ts`](inbox/mail.ts) first.
-- [Sign-up](sign-up/): a form the browser validates, with the two rules it cannot: `computed` and `effect` hand it the verdicts, on the semilite tier. Read [`sign-up.ts`](sign-up/sign-up.ts) first.
-- [Inventory](inventory/): receive a delivery in which a wrong line fails alone: a `transaction` with a savepoint per line, and a preview that is the same receipt thrown away. Read [`stock.ts`](inventory/stock.ts) first.
+Run `bun run build` in an example's directory for a production build in its own `dist/`.
+Standalone serves its files directly.
 
-## Live and shared
+## Find your way through the code
 
-- [Market](market/): live prices over one connection, open only while something shows them: `lease`, a `scope` per row, and a chart in a window of its own. Read [`market.ts`](market/market.ts) first.
-- [Logs](logs/): a fast stream of log lines, painted at most once a frame: data changed in place, `scheduledSub`, and a fixed pool of rows, on the lite tier. Read [`logs.ts`](logs/logs.ts) first.
-- [Storefront](storefront/): pages that work without JavaScript, with three islands that share one cart: a module they all import holds it, on the lite tier. Read [`storefront.ts`](storefront/storefront.ts) first.
+1. Follow **Try this** on the page, then read **How it works**. On a narrow screen the notes sit
+   below the application.
+2. Open the file linked in the catalogue. Look for the value the interaction changes and the code
+   that reads it. In the [full counter](counter-full/counter.ts), follow `up.onclick` to `set`, then
+   find the effect that reads `count` and writes the number into the page.
+3. Open `index.html` to see the page and find its entry script. Most examples use `main.ts` to
+   connect the application to the page. A fake server or feed runs locally so you can try delays,
+   failures and retries without an account.
 
-## Documents
+The four counters and two carts let you compare [signal tiers](../README.md#signals-and-lists).
+Each tier has its own import path and set of operations. See [disposable.ts](disposable/disposable.ts)
+for how to use a `using` declaration to dispose of a handle when you leave a block.
 
-- [Cells](cells/): a spreadsheet in which an edit recalculates only the cells that depend on it: a signal per formula, a `computed` per value, and DOM only for the rows in view. Read [`sheet.ts`](cells/sheet.ts) first.
-- [Pixels](pixels/): a pixel editor with undo: `trigger` for an image changed in place, a `scope` per stroke that rolls back unless it commits, and a `scheduledEffect` that paints. Read [`editor.ts`](pixels/editor.ts) first.
+### Copy or test an example
+
+The [shared folder](_shared/) holds the gallery code, shared tests and styles. If you move an
+example, keep [theme.css](_shared/theme.css) in a sibling folder called `_shared/`, or remove its
+stylesheet link. This checkout resolves stage1 from the library source. Outside it, install
+`stage1` in your project and use your project's TypeScript configuration. [Seats](seats/) also
+uses Preact.
+
+After installing dependencies in both the repository root and this directory, run
+`bun test counter-full` here to run the counter's tests. Substitute another folder name to
+test that example. With the library built and Playwright's Chromium and Firefox installed,
+`bun run test:e2e` builds and tests the public site.
+
+<a id="smaller-tiers"></a>
+
+## Update a counter
+
+- [Counter, ultralite](counter-ultralite/) — The ultralite counter moves up or down by 1, 5 or 10. Each signal has one subscription that updates the page immediately. Read [`counter.ts`](counter-ultralite/counter.ts) first.
+- [Counter, lite](counter-lite/) — The lite counter lets you choose how much to add or subtract. Reset uses `batch` so both subscriptions see the new count and step together. Read [`counter.ts`](counter-lite/counter.ts) first.
+- [Counter, semilite](counter-semilite/) — The semilite counter prevents negative counts. A computed value decides when to enable the subtraction button. Read [`counter.ts`](counter-semilite/counter.ts) first.
+- [Counter, full](counter-full/) — The full counter has an adjustable step and a reset button. One scope groups the effects that update the display and controls. Read [`counter.ts`](counter-full/counter.ts) first.
+
+## Render lists and history
+
+- [Tic-tac-toe](tic-tac-toe/) — This tic-tac-toe game lets you go back and play a different move. One signal holds the move history and your position in it. Read [`tic-tac-toe.ts`](tic-tac-toe/tic-tac-toe.ts) first.
+- [Cart, lite](cart-lite/) — The lite cart lets you add and remove items from a tea order. Two subscriptions to one signal keep the product rows and total in sync. Read [`cart.ts`](cart-lite/cart.ts) first.
+- [Cart, full](cart-full/) — The full cart tracks your tea order. A computed value tells you how much more to spend for free delivery. Read [`cart.ts`](cart-full/cart.ts) first.
+- [TodoMVC](todomvc/) — TodoMVC is a to-do list that saves your tasks between visits. Separate signals track the tasks and the current filter, so switching filters leaves the saved list alone. Read [`todomvc.ts`](todomvc/todomvc.ts) first.
+
+<a id="everyday-patterns"></a>
+<a id="pages"></a>
+
+## Handle forms and requests
+
+- [Dialog](dialog/) — This team directory opens a dialog to edit a member’s details. Closing the dialog ends its scope and tells the directory whether you saved or cancelled. Read [`dialog.ts`](dialog/dialog.ts) first.
+- [Sign-up](sign-up/) — This sign-up form checks usernames as you type. Computed values tell the form whether the name is free and the passwords match. Read [`sign-up.ts`](sign-up/sign-up.ts) first.
+- [Typeahead](typeahead/) — This shopping list suggests products as you type. An effect cancels the previous search when you change the query. Read [`searches.ts`](typeahead/searches.ts) first.
+- [Inventory](inventory/) — A stockroom app checks incoming deliveries. A transaction lets you accept the lines that fit on the shelves and reject the rest. Read [`stock.ts`](inventory/stock.ts) first.
+- [Inbox](inbox/) — This email inbox gives you five seconds to undo a send. A computed value merges pending messages with mail from the server. Read [`mail.ts`](inbox/mail.ts) first.
+- [Hacker News reader](hacker-news/) — The Hacker News reader shows stories, comments and user profiles. Each page has a scope that cancels unfinished requests when you leave. Read [`hacker-news.ts`](hacker-news/hacker-news.ts) first.
+
+<a id="live-and-shared"></a>
+
+## Share state and connections
+
+- [Storefront](storefront/) — This tea shop has separate pages for products and the cart. Scripts on each page share a cart signal, and `localStorage` keeps tabs in sync. Read [`storefront.ts`](storefront/storefront.ts) first.
+- [Market](market/) — This dashboard shows live prices in a watchlist, a portfolio and a chart. Leases let all three share one connection to the price feed. Read [`market.ts`](market/market.ts) first.
+- [Logs](logs/) — This log viewer streams messages from a checkout service. A scheduled subscription limits redraws to one per frame. Read [`logs.ts`](logs/logs.ts) first.
+
+<a id="documents"></a>
+
+## Edit data
+
+- [Cells](cells/) — This spreadsheet supports formulas that refer to other cells. Computed values track those references and recalculate formulas when their inputs change. Read [`sheet.ts`](cells/sheet.ts) first.
+- [Pixels](pixels/) — This pixel editor previews your strokes as you draw. A scope for each stroke lets you cancel it without losing earlier work. Read [`editor.ts`](pixels/editor.ts) first.
 
 ## Game of Life
 
-- [Signal per cell](life-cell/): Conway's game, in which a step works out only the cells next to a change: a signal and a `computed` per cell, and one `batch` per step so that every cell changes at once, on the semilite tier. Read [`cells.ts`](life-cell/cells.ts) first.
-- [Signal per tile](life-tile/): the same game on a plane with no edges, in a view that follows the population: a tick and a `computed` per tile of cells, made `within` the page's scope as the population spreads and disposed behind it, and a `computed` for the view. Read [`world.ts`](life-tile/world.ts) first.
-- [Signal per board](life-board/): the same game on a board a hundred times larger, at up to a hundred generations a frame: no signal holds a cell, one tick counts the updates, and a canvas follows it, once a `batch`. Read [`bits.ts`](life-board/bits.ts) first.
+- [Signal per cell](life-cell/) — This simulation of Conway’s Game of Life shows how many cells it recalculates each generation. Each cell has its own signal and a computed next state. Read [`cells.ts`](life-cell/cells.ts) first.
+- [Signal per tile](life-tile/) — This Game of Life simulation adds tiles as the pattern spreads. One signal per tile tells its neighbours when its cells change. Read [`world.ts`](life-tile/world.ts) first.
+- [Signal per board](life-board/) — This Game of Life simulation can advance 100 generations per frame. The canvas follows one signal for the whole board and draws only the last generation in each `batch`. Read [`bits.ts`](life-board/bits.ts) first.
 
-## Pages
+<a id="with-other-technology"></a>
 
-- [Hacker News reader](hacker-news/): a reader in which each route is a page with its own loads: a `scope` per page, `task`, `reloadable`, and `abortable`. Read [`hacker-news.ts`](hacker-news/hacker-news.ts) first.
+## Integrate with other code
 
-## With other technology
-
-- [Seats](seats/): a seat map drawn by stage1 inside a Preact app: one model outside both, followed with `sub` and `computed`, and a `lease` on the live sales. Read [`seat-map.ts`](seats/seat-map.ts) first.
-- [Issues](issues/): a form control as a custom element: its value and DOM are made once, and a `lease` holds the shared lists while it is connected. Read [`picker.ts`](issues/picker.ts) first.
-- [Standalone](standalone/): a conference schedule that works without its script, which adds stars and local times: `stage1/standalone`, with no build step. Read [`schedule.js`](standalone/schedule.js) first.
-- [API shapes](api-shapes/): one stopwatch written in six API shapes: stage1's own, and those of alien-signals, Preact Signals, Solid, Svelte, and Zustand, all in one graph. Read [`plain.ts`](api-shapes/plain.ts) first.
+- [Standalone](standalone/) — This conference schedule shows local times and saves your favourite talks. The browser loads `stage1/standalone` directly without a bundler. Read [`schedule.js`](standalone/schedule.js) first.
+- [Issues](issues/) — This issue form uses custom elements to pick labels and assignees. A lease lets the two pickers share one request. Read [`picker.ts`](issues/picker.ts) first.
+- [Seats](seats/) — A ticket booking form pairs a Stage1 seat map with a Preact order summary. Signal subscriptions keep the two in sync. Read [`seat-map.ts`](seats/seat-map.ts) first.
+- [API shapes](api-shapes/) — Six stopwatches demonstrate different ways to read and write Stage1 signals. A single effect counts how many watches are running. Read [`plain.ts`](api-shapes/plain.ts) first.

@@ -6,13 +6,13 @@
     <title>Teas · Tea shop</title>
     <link rel="stylesheet" href="../_shared/theme.css" />
     <link rel="stylesheet" href="./shop.css" />
-    <!-- A script per island on this page, each importing the one cart (storefront.ts) -->
+    <!-- The header and product buttons each import the same cart from storefront.ts. -->
     <script type="module" src="./count.main.ts"></script>
     <script type="module" src="./shelf.main.ts"></script>
   </head>
   <body>
-    <!-- As a server writes it: the products, their prices, and the links work without JavaScript.
-         What the islands show is sent hidden: they adopt these nodes, and render none of them -->
+    <!-- You can browse products and prices without JavaScript. The scripts attach handlers
+         to the buttons already in the HTML and reveal them when they're ready to use. -->
     <header>
       <a href="./">Tea shop</a>
       <a href="cart.html" class="cart-link">Cart<span class="count" hidden> (0 items)</span></a>
@@ -69,13 +69,21 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        Pages that work without JavaScript, with three islands that share one cart: a module they
-        all import holds it, on the lite tier.
+        This tea shop has separate pages for products and the cart. Scripts on each page share a
+        cart signal, and <code>localStorage</code> keeps tabs in sync.
       </p>
       <h2>Try this</h2>
       <p>
-        Add a few teas, then open the cart in a second tab: a change in one shows in the other. Turn
-        JavaScript off, and the pages still list the products and link to each other.
+        Press Add to cart beside Green tea. Open Cart in a new tab. Change the tea quantity to 3 and
+        check the first tab. Disable JavaScript and reload to see which parts of the shop come from
+        HTML.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        The header, shelf and cart rows all import the cart from <code>storefront.ts</code>. In
+        <code>cart.ts</code>, <code>follow</code> uses <code>lease</code> to share the browser event
+        listeners. The first caller loads the saved cart and starts listening for changes from other
+        tabs. The last caller to leave stops the listeners.
       </p>
     </aside>
   </body>

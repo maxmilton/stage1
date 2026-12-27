@@ -1,11 +1,8 @@
-// The examples gallery: an index, and every example at <name>/, the app itself. `bun _shared/gallery.ts`
-// writes static files to dist/; with --serve it serves them, building an example again each time
-// its page is opened. README.md is the catalogue: its headings and items
-// "- [Title](name/): lesson. Read [`file`](name/file) first." give the groups, names, titles,
-// lessons, and order. A page's notes open with its lesson, in the README's words. Each built page
-// gains the link to the file to read first, and the links to the others (`nav`): the example's own
-// scripts are the bundler's output and know nothing of them. Every URL is relative: the gallery works
-// under any path prefix.
+// Build the examples gallery or serve it locally with --serve.
+// README.md sets the order. Headings group examples and each entry takes the form
+// "- [Title](name/) — Lesson. Read [`file`](name/file) first."
+// The page's notes must open with the same lesson. The build adds navigation and a link to
+// the file to read first. Relative URLs let the gallery run under any path prefix.
 // oxlint-disable no-console no-await-in-loop node/no-top-level-await node/no-sync -- a build script
 
 import { brotliCompressSync } from "node:zlib";
@@ -13,6 +10,7 @@ import { chromium } from "@playwright/test";
 import pkg from "../../package.json";
 
 process.chdir(`${import.meta.dir}/../..`); // hashes and source maps hold paths relative to the cwd
+const serve = Bun.argv.includes("--serve");
 const out = "examples/dist";
 const lib = "dist/standalone.mjs";
 if (!(await Bun.file(lib).exists()))
@@ -32,7 +30,7 @@ const readme = await Bun.file("examples/README.md").text();
 for (const line of readme.split("\n")) {
   group = /^## (?<name>.+)$/u.exec(line)?.groups!["name"] ?? group;
   const item =
-    /^- \[(?<title>[^\]]+)\]\((?<name>[\w-]+)\/\): (?<lesson>.+)\. Read \[`(?<file>[\w.-]+)`\]\(\k<name>\/\k<file>\) first\.$/u.exec(
+    /^- \[(?<title>[^\]]+)\]\((?<name>[\w-]+)\/\) — (?<lesson>.+\.) Read \[`(?<file>[\w.-]+)`\]\(\k<name>\/\k<file>\) first\.$/u.exec(
       line,
     )?.groups;
   if (item) items.push({ ...(item as Omit<Item, "group">), group });
@@ -51,14 +49,17 @@ for (const { name, file, lesson } of items) {
   if (!(await Bun.file(`examples/${name}/${file}`).exists())) {
     throw new Error(`README.md names ${name}/${file}, which does not exist`);
   }
-  const page = await Bun.file(`examples/${name}/index.html`).text();
-  const says = page
-    .replaceAll(/<\/?code>/gu, "`")
-    .replaceAll(/\s+/gu, " ")
-    .replaceAll("<p> ", "<p>");
-  const opening = `${lesson[0].toUpperCase()}${lesson.slice(1)}.`;
-  if (!says.includes(`<aside aria-label="Notes"> <p>${opening}`)) {
-    throw new Error(`${name}/index.html must open its notes with its lesson in README.md`);
+  for (const path of ls(`${name}/*.html`)) {
+    const page = await Bun.file(path).text();
+    const says = page
+      .replaceAll(/<\/?code>/gu, "`")
+      .replaceAll(/\s+/gu, " ")
+      .replaceAll("<p> ", "<p>")
+      .replaceAll(" </p>", "</p>");
+    const opening = lesson.replaceAll("&", "&amp;");
+    if (!says.includes(`<aside aria-label="Notes"> <p>${opening}</p>`)) {
+      throw new Error(`${path} must open its notes with its lesson in README.md`);
+    }
   }
 }
 // A page with an import map loads native modules: it is served and copied as it is
@@ -113,10 +114,7 @@ ul { margin: 0; padding: 0; list-style: none }
 
 /** A lesson as HTML: a sentence, with the README's `code` as code. */
 const prose = (lesson: string): string =>
-  Bun.escapeHTML(lesson[0].toUpperCase() + lesson.slice(1)).replace(
-    /`(?<code>[^`]+)`/gu,
-    "<code>$<code></code>",
-  );
+  Bun.escapeHTML(lesson).replace(/`(?<code>[^`]+)`/gu, "<code>$<code></code>");
 
 const ARROWS = { prev: "M13 8H3m4-4L3 8l4 4", next: "M3 8h10M9 4l4 4-4 4" };
 /** An arrow to a neighbour of the example; dimmed, in the same place, where there is none. */
@@ -248,7 +246,7 @@ const picture = async (): Promise<boolean> => {
   return true;
 };
 
-/** The catalogue: each entry opens its example, shows it, and says what it does and sends. */
+/** Each card shows one example, its lesson and the JavaScript it sends. */
 const index = async (all: readonly Sizes[], pictured: boolean): Promise<string> => {
   const image = ({ name }: Item): string =>
     pictured
@@ -258,24 +256,8 @@ const index = async (all: readonly Sizes[], pictured: boolean): Promise<string> 
     const sizes = all[items.indexOf(item)];
     return `<small title="${label(sizes)}">${(sizes.initial[1] / 1000).toFixed(1)} kB of JavaScript</small>`;
   };
-  // The notes say the rest of the lesson: what in stage1 does it
   const entry = (item: Item): string =>
-    `<li>${image(item)}<h3><a href="${item.name}/">${Bun.escapeHTML(item.title)}</a></h3><p>${prose(item.lesson.split(": ")[0])}</p>${size(item)}</li>`;
-  /** Twins, titled `Counter, lite` and so on, share a picture. */
-  const twins = (name: string, tiers: readonly Item[]): string => {
-    const rows = tiers.map(
-      (item) =>
-        `<p><a href="${item.name}/" aria-label="${item.title}">${item.title.split(", ")[1]}</a> ${size(item)}</p>`,
-    );
-    return `<li>${image(tiers[0])}<h3>${name}</h3><p>The same on each smaller tier</p>${rows.join("")}</li>`;
-  };
-  const entries = (examples: readonly Item[]): string => {
-    const lines = Object.entries(Object.groupBy(examples, ({ title }) => title.split(", ")[0]));
-    return lines
-      .map(([name, same]) => (same!.length > 1 ? twins(name, same!) : entry(same![0])))
-      .join("");
-  };
-  const [[first, start], ...rest] = groups;
+    `<li>${image(item)}<h3><a href="${item.name}/">${Bun.escapeHTML(item.title)}</a></h3><p>${prose(item.lesson)}</p>${size(item)}</li>`;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>stage1 examples</title><style>${await theme.text()}
@@ -284,9 +266,7 @@ main { display: block; padding: 0; border: 0; background: none }
 h1 { min-height: 0; margin: 0 0 4px; padding: 0; border: 0; font-size: 1.5rem }
 section { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--line) }
 h2 { margin-bottom: 16px; font-size: 1.125rem }
-ol, ul { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none }
-ol { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); counter-reset: step }
-ul { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)) }
+ul { display: grid; gap: 24px; margin: 0; padding: 0; list-style: none; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)) }
 li { position: relative }
 img { display: block; width: 100%; height: auto; margin-bottom: 8px; border: 1px solid var(--line); border-radius: var(--radius) }
 li:hover img { border-color: var(--ink) }
@@ -295,30 +275,28 @@ h3 a { color: inherit; text-decoration: none; outline: none }
 h3 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius) }
 h3 a:focus-visible::after { outline: 2px solid; outline-offset: 4px }
 li:hover h3 a { text-decoration: underline }
-ol li { counter-increment: step }
-ol h3 a::before { content: counter(step) ". " }
-li p { margin: 0 }
-li p a { color: inherit }
+li p { margin: 0; overflow-wrap: anywhere }
 small, footer { color: var(--muted); font-size: .8125rem }
 footer { margin-top: 32px }
 footer a { color: inherit }
 </style></head><body><main><h1>stage1 examples</h1>
-<p>Small applications, each with one lesson. If you are new to stage1, take the first three in order.</p>
-<section><h2>${first}</h2><ol>${entries(start)}</ol></section>
-${rest.map(([name, examples]) => `<section><h2>${name}</h2><ul>${entries(examples)}</ul></section>`).join("\n")}
+<p>Pick a task below. Each example explains what to try and where to find the code.</p>
+${groups.map(([name, examples]) => `<section><h2>${name}</h2><ul>${examples.map((item) => entry(item)).join("")}</ul></section>`).join("\n")}
 </main><footer>${Bun.escapeHTML(stamp)}. Sizes are compressed with brotli. <a href="${source}">Source</a></footer></body></html>
 `;
 };
 
 await Bun.$`rm -rf ${out}`;
-// Pages are bundled with it, but for a page with no build
+// The standalone page loads the stylesheet directly.
 await Bun.write(`${out}/_shared/theme.css`, theme);
 const all: Sizes[] = [];
 for (const at of items.keys()) all.push(await build(at));
 await Bun.write(`${out}/index.html`, await index(all, await picture()));
 
-if (Bun.argv.includes("--serve")) {
-  const routes: Bun.Serve.Routes<undefined, string> = { "/*": { dir: out } };
+if (serve) {
+  const routes: Bun.Serve.Routes<undefined, string> = {
+    "/*": { dir: out },
+  };
   for (const [at, { name }] of items.entries()) {
     for (const path of ls(`${name}/*.html`)) {
       const file = path.replace("examples/", "");

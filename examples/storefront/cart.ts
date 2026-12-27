@@ -1,6 +1,6 @@
-// The shop's cart, without the DOM: one signal of immutable lines, kept in localStorage and in step
-// with the shop's other tabs. A line keeps the name and price its product showed when it was added,
-// as the cart page has no catalogue.
+// The cart model shared by a page's scripts. One signal holds immutable line records. The lease
+// reads localStorage when the first island mounts and listens for changes from other tabs. Each
+// line stores the product name and price because the cart page has no product catalogue.
 
 import { type Lease, lease, listen, type ReadonlySignal, set, signal, sub } from "stage1/lite";
 
@@ -83,8 +83,8 @@ export const itemsIn = (lines: readonly Line[]): string => {
 /** The cart `storage` keeps. It reads nothing until followed. */
 export const createCart = (storage: StorageAccess): Cart => {
   const lines = signal<readonly Line[]>([]);
-  // What storage holds, as last read or written: never written back, so nothing is written before
-  // the first change (data it could not read stays until then)
+  // Remember which array came from storage. Skipping it prevents the initial subscription
+  // from overwriting a saved cart and stops tabs from echoing one another's changes.
   let stored = lines.v;
   sub(lines, (next) => {
     if (next === stored) return;
@@ -124,9 +124,9 @@ export const createCart = (storage: StorageAccess): Cart => {
         lines.v.filter((line) => line.id !== id),
       );
     },
-    // One listener of each however many islands follow. The first follower reads storage: what
-    // changed while nothing followed shows. A page shown again from the back/forward cache reads
-    // it again, as a browser need not give it the storage events it missed (Chromium does)
+    // The first call to follow reads the cart and starts both listeners. Later callers share
+    // them until the last one releases its lease. A page restored from the back/forward cache
+    // can miss storage events, so read the cart again on restore.
     follow: lease(() => {
       reload();
       const stopStorage = listen(window, "storage", (event) => {

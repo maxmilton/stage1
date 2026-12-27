@@ -1,7 +1,6 @@
-// The rules of tic-tac-toe, apart from any view: pure functions over immutable values, with no DOM
-// and no signals. A position is a board and the line that won it, judged once, by the move that
-// makes it. A game is every position so far and the one shown: going back is choosing a position,
-// and a move from there drops the positions after it.
+// The game rules operate on plain values. A Position is one board and its winning line, if any.
+// Game keeps every position and an index for the one being shown. `move` returns a new history and
+// drops later positions when play resumes from an earlier one. This module has no DOM or signals.
 
 export type Mark = "X" | "O";
 /** Each square's mark, "" while it is empty: nine, row by row from the top left. */

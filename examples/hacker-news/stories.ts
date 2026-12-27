@@ -1,4 +1,5 @@
-// A numbered page of stories, as a feed and a user's submissions show them.
+// Load and render one numbered page of stories from a feed or a user's submissions. Keyed rows keep
+// their DOM when a refresh returns the same story ids.
 
 import {
   abortable,

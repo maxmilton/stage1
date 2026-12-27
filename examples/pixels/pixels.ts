@@ -1,6 +1,6 @@
-// The page: the tools, the palette, Undo and Redo, and the canvas. The painter is a scheduled
-// effect: at most once a frame, it repaints only the dirty pixels. The canvas has one pixel per
-// image pixel, and CSS scales it.
+// This module builds the toolbar, palette, undo controls, and canvas. The canvas has one bitmap
+// pixel for each image pixel; CSS scales it for display. A scheduled effect follows the image and
+// paints the dirty pixel indexes at the next frame.
 //
 //   const pixels = Pixels(main, new Editor(32, 32, 7, pencil), requestAnimationFrame);
 //   dispose(pixels); // removes its listeners and nodes; a stroke under way rolls back
@@ -165,10 +165,11 @@ export const Pixels = (parent: Element, editor: Editor, frame: Scheduler): Scope
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d")!;
-    // The first run paints every pixel; later runs, at a frame, those changed since
+    // The Set starts with every pixel for the initial paint and contains only edits after that
     for (let index = 0; index < width * height; index++) editor.dirty.add(index);
     scheduledEffect(() => {
       const pixels = get(image);
+      // Read the array once, then visit only the positions the editor changed
       for (const index of editor.dirty) {
         context.fillStyle = PALETTE[pixels[index]].colour;
         context.fillRect(index % width, Math.floor(index / width), 1, 1);

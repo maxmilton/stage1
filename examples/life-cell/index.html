@@ -103,21 +103,26 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        Conway's game, in which a step works out only the cells next to a change: a signal and a
-        <code>computed</code> per cell, and one <code>batch</code> per step so that every cell
-        changes at once, on the semilite tier.
+        This simulation of Conway’s Game of Life shows how many cells it recalculates each
+        generation. Each cell has its own signal and a computed next state.
       </p>
       <h2>Try this</h2>
       <p>
-        Step the glider gun, and compare the cells recalculated with the 5,376 on the board: the
-        first step reads them all, and the next only those near a change. Play the diehard: it is
-        gone after 130 generations, and the game pauses. Draw on the board with the pointer. Its
-        edges wrap around.
+        Leave Pattern on Glider gun. Press Step and note Cells recalculated. Press Step again. The
+        first step checks every cell. The second needs far fewer calculations. Draw on the board and
+        try another step. The edges wrap around.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>cells.ts</code>, each <code>computed</code> reads the cell and its eight
+        neighbours. If none of them change, it can reuse the previous answer.
+        <code>Cells.step</code> reads all the next states before writing any of them, so every cell
+        sees the same generation. A <code>batch</code> then publishes the changes together.
       </p>
       <h2>The rules</h2>
       <p>
-        At each step, a live cell with two or three live neighbours lives on, a dead cell with
-        exactly three comes alive, and every other cell is dead.
+        Count the eight neighbours of each cell. A live cell survives with two or three live
+        neighbours. A dead cell comes to life with exactly three. All other cells die or stay dead.
       </p>
     </aside>
   </body>

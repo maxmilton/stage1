@@ -1,9 +1,7 @@
-// Conway's Game of Life on stage1, one signal for the whole board (bits.ts). A canvas shows it, one
-// canvas pixel per cell. One subscription to the board's tick paints, and a batch round a frame's
-// generations makes a hundred of them one paint. The paint is written for speed as the model is: it
-// skips 32 cells at a comparison and writes only the pixels that changed. The stats show the work
-// of the last update. The other life-* examples are the same game with a signal per cell, and per
-// tile.
+// This page renders the packed board in a canvas, one canvas pixel per cell. Its subscription to the
+// board's tick copies changed bits into the image. A batch around each frame's generations delays
+// that subscription until the whole frame has advanced, so the canvas paints once per frame. The
+// other Life examples track cell signals or per-tile ticks.
 //
 //   const life = Life(main, { width: 960, height: 540, frame, cancel, now, random });
 //   dispose(life); // removes its nodes and stops the frames
@@ -99,7 +97,7 @@ export const Life = (parent: Element, options: Options): Scope =>
     const image = context.createImageData(width, height);
     // The image's pixels as one number each: a pixel is one write, not four
     const pixels = new Uint32Array(image.data.buffer);
-    // What the canvas shows, empty at first as the board is
+    // Snapshot of the board after its last paint, used to find changed words
     const shown = new Uint32Array(board.cells.length);
     let painted = 0;
     sub(board.tick, () => {
@@ -108,14 +106,13 @@ export const Life = (parent: Element, options: Options): Scope =>
       for (let row = 0; row < height; row++) {
         const at = (row + 1) * stride;
         for (let index = 0; index < stride; index++) {
-          // One comparison tells whether any of a word's 32 cells changed: most words are skipped
+          // Compare all 32 cells in one word, skipping the pixel loop when they match
           let differs = cells[at + index] ^ shown[at + index];
           if (differs !== 0) {
             const word = cells[at + index];
             shown[at + index] = word;
-            // Only the bits that differ are visited, the lowest first (a plain loop over all 32
-            // measured up to 1.6 times slower). A bit's pixel is one column to its left: a row's
-            // first bit is its spare cell
+            // Visit only the bits that differ, from lowest to highest. A bit's pixel is one column
+            // to its left: a row's first bit is its spare cell
             while (differs !== 0) {
               const bit = 31 - Math.clz32(differs & -differs);
               pixels[row * width + index * 32 + bit - 1] = ((word >>> bit) & 1) === 1 ? ALIVE : 0;
@@ -125,7 +122,7 @@ export const Life = (parent: Element, options: Options): Scope =>
           }
         }
       }
-      // The whole image, if anything changed: only the rows that did measured no faster
+      // Write the image only when at least one pixel changed
       if (painted > before) context.putImageData(image, 0, 0);
       refs[meta.ref.generation].nodeValue = String(board.generation);
     });

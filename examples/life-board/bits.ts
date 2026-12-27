@@ -1,12 +1,11 @@
-// Conway's Game of Life without the DOM, the whole board behind one signal: no signal holds a cell,
-// one tick counts the updates (README "Mutable data"), and whatever shows the board follows the
-// tick. So the loops below are plain ones over typed arrays, free to be fast: about a tenth of a
-// millisecond for a generation of half a million cells. What makes it so, each marked where it is
-// done:
+// This model stores the complete board in packed typed arrays. Signals do not hold individual cells.
+// A tick changes after a write so the page can observe the board's mutable data. A step reads and
+// writes 32 cells at a time, then swaps its two main arrays and increments that tick. The comments
+// below mark the representation choices used by the algorithm.
 //
 // - A bit per cell, 32 cells to a word of one flat typed array: every operation on a word works
 //   out 32 cells at once.
-// - Two arrays that swap, and scratch arrays made once: a step allocates nothing.
+// - Two arrays swap after a step. Scratch arrays are made once by the constructor.
 // - Spare cells round the board, filled from the opposite edges before a step: the edges wrap,
 //   and the loops never ask where they are.
 // - No branch per cell: neighbours are counted by adding whole words, as binary digits.

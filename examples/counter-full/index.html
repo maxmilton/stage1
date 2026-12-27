@@ -59,14 +59,21 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A count and its step, on the full tier: signals hold the state, a
-        <code>computed</code> derives from them, <code>effect</code>s show both, and a
-        <code>scope</code> ends it all.
+        The full counter has an adjustable step and a reset button. One scope groups the effects
+        that update the display and controls.
       </p>
       <h2>Try this</h2>
       <p>
-        Count up by 1, set the step to 5, and the button that counts down turns off: it would go
-        below zero. Reset sets the count and the step together.
+        Press +1 and choose 5 under Step. At 1 you can add 5 but you can’t subtract it. Press +5,
+        then −5 to return to 1. Reset restores 0 and a step of 1.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>counter.ts</code>, one <code>effect</code> shows the count and another labels the
+        buttons. A third reads <code>canGoDown</code>, a computed value that checks whether
+        subtracting the step would take the count below zero. <code>Counter</code> returns the
+        handle from <code>scope</code>. Calling <code>dispose</code> on it stops all three effects
+        and removes the counter.
       </p>
     </aside>
   </body>

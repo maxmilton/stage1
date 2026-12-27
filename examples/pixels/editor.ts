@@ -1,9 +1,10 @@
-// The editor, without the DOM. The image is a typed array changed in place: `trigger` tells its
-// readers (README "Mutable data"), and a Set of dirty pixels tells the painter which to repaint.
+// This module owns the image, tools, and undo history without touching the DOM. A stroke changes
+// the image's typed array in place, records its original colours as a patch, and triggers readers
+// when those pixels change. The painter uses a separate set of dirty pixel indexes to limit its work.
 //
-// A stroke is a scope under the run of the tool that started it. Disposing it rolls its preview
-// back unless `commit` kept it first, so a new tool, Escape, a cancelled pointer, and Undo all end
-// a stroke the same way.
+// Every stroke has a scope. Its cleanup restores the patch unless commit moves it into the undo
+// history. Switching tools, pressing Escape, cancelling a pointer, and undoing during a stroke can
+// therefore all end the preview through the same disposal path.
 //
 // Read next: stroke.ts, tools.ts, and pixels.ts (the page).
 //
@@ -49,13 +50,13 @@ export interface Input {
   readonly at: (event: PointerEvent) => Point;
 }
 
-/** Adds a tool's listeners to the owner it runs in: they go when the next tool runs. */
+/** A tool installs listeners under its owner, so changing tools disposes the old listeners. */
 export type Tool = (editor: Editor, input: Input) => void;
 
 export class Editor {
   public readonly width: number;
   public readonly height: number;
-  /** Palette indices, row by row from the top left: changed in place, then triggered. */
+  /** Palette indexes in row order, changed in place before `trigger` notifies readers. */
   public readonly image: AnySignal<Uint8Array>;
   /** Pixels changed since the painter last took them: plain data, read at its frame. */
   public readonly dirty = new Set<number>();
@@ -88,6 +89,7 @@ export class Editor {
 
   /** Runs the current tool on `input` until the caller's owner goes; a new tool replaces it. */
   public use(input: Input): void {
+    // Tracking tool means each replacement cleans up the previous tool's listeners
     effect(() => {
       get(this.tool)(this, input);
     });
@@ -101,11 +103,10 @@ export class Editor {
   public begin(start: Point, follow: (stroke: Stroke) => void): void {
     if (this.#stroke) return;
     scope(() => {
-      // The scope just made
       const stroke = new Stroke(this, start, owner() as Scope);
       this.#stroke = stroke;
       defer(() => {
-        // Not after `commit`, which took the stroke's patch
+        // Disposal cancels an unfinished preview; commit clears #stroke before disposal
         if (this.#stroke !== stroke) return;
         this.#stroke = undefined;
         swap(this, stroke.patch);
@@ -121,6 +122,7 @@ export class Editor {
     if (!stroke) return;
     this.#stroke = undefined;
     if (stroke.patch.size > 0) {
+      // Keep the original-colour patch as one undo step and discard any redo path
       this.#past.push(stroke.patch);
       this.#future.length = 0;
       // One delivery, as in #step
@@ -147,7 +149,7 @@ export class Editor {
     if (!patch) return;
     swap(this, patch);
     to.push(patch);
-    // One delivery: what reads the image and the history sees them agree
+    // Publish the image and history state together so readers never see mismatched controls
     batch(() => {
       trigger(this.image);
       set(this.#canUndo, this.#past.length > 0);

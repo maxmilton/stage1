@@ -1,7 +1,6 @@
-// A fake account server, in memory: a few names taken to start with, each answer after `latency`
-// ms, and a request failing when `fails` says so as it arrives. One name is free whenever it is
-// checked, but someone else takes it just before a sign-up with it arrives. `log` hears each request
-// as it starts and, through what it returns, how it ended.
+// A deterministic in-memory account server for the form. It delays each request, can fail selected
+// requests, and records when each one succeeds, fails or aborts. The name `neo` is free during its
+// availability check, then becomes taken before its sign-up request is answered.
 
 import type { Server } from "./account.ts";
 

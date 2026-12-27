@@ -69,16 +69,16 @@
         }
       }
     </style>
-    <!-- No build: the browser maps stage1/standalone to the prebuilt dist/standalone.mjs, served
-         beside this page. A script that fails to load leaves the page as it is -->
+    <!-- The browser uses this map to resolve the import in schedule.js. The local server
+         serves dist/standalone.mjs at ./stage1.mjs, so the page needs no bundler. -->
     <script type="importmap">
       { "imports": { "stage1/standalone": "./stage1.mjs" } }
     </script>
     <script type="module" src="./main.js"></script>
   </head>
   <body>
-    <!-- As a server sends it: it works without JavaScript. The @ markers name what the script
-         enhances; it removes them -->
+    <!-- The schedule works without JavaScript. When the script runs, it uses markers like
+         @zone to find the elements to update, then removes the markers. -->
     <main>
       <h1>Lakeside Web Day 2027</h1>
       <p>Saturday 13 March 2027. Times are in <span @zone>UTC</span>.</p>
@@ -132,13 +132,22 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A conference schedule that works without its script, which adds stars and local times:
-        <code>stage1/standalone</code>, with no build step.
+        This conference schedule shows local times and saves your favourite talks. The browser loads
+        <code>stage1/standalone</code> directly without a bundler.
       </p>
       <h2>Try this</h2>
       <p>
-        Star a few talks, then reload the page, or open it in a second tab: the stars are there.
-        Turn JavaScript off, and the page still lists the whole day, in UTC.
+        Star Opening and Fast pages on slow phones. Open the schedule in a second tab. Under My day,
+        press Remove beside Opening. Check the first tab. Disable JavaScript and reload to see the
+        full schedule in UTC.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>index.html</code>, the talks are plain HTML and an import map tells the browser
+        where to load the library. In <code>schedule.js</code>, <code>scan</code> finds the marked
+        elements so <code>enhance</code> can add local times and star buttons. A
+        <code>Set</code> holds the favourites. Local changes and storage events from other tabs call
+        <code>paint</code> to refresh the list.
       </p>
     </aside>
   </body>

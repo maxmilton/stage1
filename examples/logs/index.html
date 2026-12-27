@@ -126,19 +126,27 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A fast stream of log lines, painted at most once a frame: data changed in place,
-        <code>scheduledSub</code>, and a fixed pool of rows, on the lite tier.
+        This log viewer streams messages from a checkout service. A scheduled subscription limits
+        redraws to one per frame.
       </p>
       <h2>Try this</h2>
       <p>
-        Scroll up, and the log stays on its line while a button counts the new ones. Send a burst:
-        5,000 lines come at once, in 500 batches, and take one paint.
+        Press Burst of 5,000 lines. Compare Batches received with Paints. The burst adds 500
+        batches, but the viewer needs just one paint to show the latest lines. Scroll up to read
+        older lines and watch the count of new lines grow.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>tail.ts</code>, each batch changes the stored lines in place and increments a
+        signal. In <code>logs.ts</code>, <code>scheduledSub</code> waits for the next animation
+        frame before drawing the latest lines. Scrolling reuses the same rows for a different part
+        of the log.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake service</h2>
         <p>
-          Two web instances log every 0.1 s, in batches of at most ten lines; now and then the
-          import job wakes up and logs ten times as much. The log holds the last 2,000 lines.
+          Every 100 ms the service sends lines in batches of up to ten. An occasional import
+          multiplies traffic by ten. Only the latest 2,000 lines stay in the viewer.
         </p>
         <p>
           <label>

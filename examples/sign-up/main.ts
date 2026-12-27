@@ -1,5 +1,4 @@
-// Mounted once: semilite has no owners, so the form's effects live as long as the page, which is
-// what this page needs, and nothing calls the unmount SignUp returns.
+// Mount the form once for this page. Its semilite effects follow only signals created by the form.
 
 import { createFake } from "./fake.ts";
 import { SignUp } from "./sign-up.ts";

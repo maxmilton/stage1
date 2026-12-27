@@ -1,8 +1,7 @@
-// Conway's Game of Life without the DOM: a signal per cell, and a computed per cell for its next
-// state, which reads the cell and its eight neighbours (the edges wrap). A write marks only the nine
-// computeds that read it, so a step works out only the cells next to a change: reading any other
-// is one flag test. A step reads every next state first, then writes the flips in one batch, so
-// every cell changes at once, as the rules require.
+// This model gives every cell a signal for its current state and a computed for its next state.
+// Each computed reads that cell and its eight neighbours. A changed signal therefore invalidates
+// only nearby computed values. A step reads all next states before it writes any current state, so
+// each generation uses one consistent board. It publishes the flips in one batch.
 //
 // Read next: life.ts (the page). patterns.ts and strokes.ts are its patterns and its drawing.
 //
@@ -34,7 +33,7 @@ export class Cells {
   readonly #next: Computed<boolean>[];
   readonly #generation = signal(0);
   readonly #population = signal(0);
-  /** The cells a step flips, kept between steps so that a step allocates nothing. */
+  /** Reuse the list of cells to flip across generations. */
   readonly #flips: number[] = [];
 
   public constructor(width: number, height: number) {
@@ -56,7 +55,7 @@ export class Cells {
           }
         }
       }
-      // The cell first, then its neighbours, in the same order every time
+      // The computed records dependencies on the current cell and all eight neighbours
       return computed(() => {
         this.recalculated++;
         const on = get(self);
@@ -73,7 +72,7 @@ export class Cells {
     const next = this.#next;
     const flips = this.#flips;
     flips.length = 0;
-    // Every next state is read before any cell changes
+    // Collect flips from the old board before publishing any new cell state
     for (let index = 0; index < next.length; index++) {
       if (get(next[index]) !== alive[index].v) flips.push(index);
     }

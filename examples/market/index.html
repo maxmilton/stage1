@@ -195,17 +195,23 @@
     <main></main>
     <aside aria-label="Notes">
       <p>
-        Live prices over one connection, open only while something shows them: <code>lease</code>, a
-        <code>scope</code> per row, and a chart in a window of its own.
+        This dashboard shows live prices in a watchlist, a portfolio and a chart. Leases let all
+        three share one connection to the price feed.
       </p>
       <h2>Try this</h2>
       <p>
-        Watch how many symbols are streaming, and remove rows, or hide the watchlist and the
-        positions. A symbol streams while anything shows it, once however many do. With everything
-        off, the connection closes; show something and it opens again.
+        Clear Watchlist and Positions. Check the number of symbols still streaming. Choose Off under
+        Chart to disconnect. Select Watchlist again and look at connections opened.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>market.ts</code>, <code>lease</code> keeps a resource open while anyone uses it.
+        The first view to request a symbol starts its stream. The last view to release it stops the
+        stream. All symbols share a second lease on the connection, so the feed closes only when the
+        last stream stops.
       </p>
       <h2>Fake feed</h2>
-      <p>The prices are made up, twice a second.</p>
+      <p>While connected, the feed sends fresh prices twice a second.</p>
     </aside>
   </body>
 </html>

@@ -1,3 +1,4 @@
+// The page wires the fake stream to a bounded tail and paints its fixed row pool on animation frames.
 import { set, signal } from "stage1/lite";
 import { createFake } from "./fake.ts";
 import { Logs } from "./logs.ts";

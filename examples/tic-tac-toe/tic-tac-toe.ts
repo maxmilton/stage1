@@ -1,6 +1,7 @@
-// Tic-tac-toe on stage1/ultralite. The rules are pure functions, tested without a DOM (game.ts).
-// The game is one signal, an immutable record of every position so far and the one shown, and its
-// one subscription writes only what differs from what the page shows.
+// The game view on stage1/ultralite. The compiled template's `@name` markers let `collect` find
+// board, status and move-list nodes once. One signal holds the game history and selected position.
+// Its subscription updates DOM nodes that differ from the selected position. The rules themselves
+// use plain values in game.ts, which makes them independent of the page.
 //
 // Read next: game.ts (the rules).
 
@@ -54,6 +55,7 @@ const moveName = (history: readonly Position[], step: number): string => {
 /** Mounts a game of tic-tac-toe in `parent` and returns its unmount. */
 export const TicTacToe = (parent: Element): (() => void) => {
   const root = parent.appendChild(h(meta.html));
+  // A template ref marker such as `@board` becomes a node in this refs object.
   const refs = collect(root, meta.p);
   const board = refs[meta.ref.board];
   const status = refs[meta.ref.status];
@@ -67,9 +69,9 @@ export const TicTacToe = (parent: Element): (() => void) => {
     return button;
   });
 
+  // History and the selected position change together, so one signal represents the whole game.
   const game = signal<Game>(NEW_GAME);
-  // What the page shows: the position on the board, the history in the moves' rows, and the move
-  // marked current
+  // Remember the rendered position so this subscription can update only squares that changed.
   let shown = START;
   let listed: readonly Position[] = [];
   let current: HTMLButtonElement | undefined;
@@ -91,13 +93,13 @@ export const TicTacToe = (parent: Element): (() => void) => {
       if (position.line) for (const square of position.line) buttons[square].classList.add("won");
     }
     shown = position;
-    // A live region reads out every write, the same text too
+    // Rewriting the same text can make a screen reader repeat the announcement.
     const text = verdict(position);
     if (status.nodeValue !== text) status.nodeValue = text;
 
-    // Only a move changes the history: the rows after the position it was played from go, and its
-    // own comes last (plain DOM, not `list`: rows only come and go at the end). A removed row that
-    // held the focus (a click on a square does not move it in Safari) hands it to the new one
+    // Jumping to an earlier turn keeps the history. Playing from there replaces later turns
+    // with the new move. Only the end of the list changes, so we can edit the DOM directly.
+    // In Safari a click on a square can leave focus on a history button we're about to remove.
     if (history !== listed) {
       const focused = document.activeElement;
       while (moves.childElementCount > step) moves.lastElementChild!.remove();

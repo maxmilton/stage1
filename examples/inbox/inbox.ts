@@ -1,7 +1,6 @@
-// The inbox's page: the mail's list, and beside it the open message (pane.ts) or a new one
-// (composer.ts). mail.ts, to read first, holds the messages and owns each send, so the composer can
-// close as it sends. The selection is an id, not a row, so it outlives the rows a reload replaces
-// (README "Selecting a row").
+// The page shows the message list beside a reading pane or a new-message form. mail.ts owns server
+// state and each send, so closing the form leaves its send alone. Selection uses a message id, so a
+// reload can replace the row without changing which message the pane opens.
 //
 //   const app = scope(() => {
 //     Inbox(main, new Mail(server, hold, newId), () => {
@@ -119,10 +118,10 @@ export const Inbox = (parent: Element, mail: Mail, signOut: () => void): Scope =
     const composeButton = refs[meta.ref.compose];
     const signOutButton = refs[meta.ref.signout];
 
-    // The selected message's id: what the pane shows, and whose row is marked
+    // Keep selection by id so row replacement during a refresh preserves the open message
     const selected = signal<string | undefined>(undefined);
-    // The key marked, and the items the rows show: not selected.v and mail.shown's value, which a
-    // batch writing both may give either subscription first
+    // These are the last values each subscription rendered. A batch can deliver either subscription
+    // first, so each callback reconciles against the other callback's rendered state.
     let key: string | undefined;
     let shown: readonly Item[] = [];
     let lit: Row | undefined;

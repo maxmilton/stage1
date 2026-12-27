@@ -1,12 +1,10 @@
-// <repo-picker>, a form-associated custom element that picks some of the repository's labels or
-// members:
+// This class defines <repo-picker>, a form-associated custom element that picks repository labels
+// or members. Its value participates in form submission and browser validation. Its shadow DOM
+// keeps the checkboxes and loading state inside the element. Outside, it exposes a `value` property
+// and dispatches `change` when the picks change.
 //
-//   <repo-picker name=labels from=labels value=bug required>Labels</repo-picker>
-//
-// From outside it is a form control like any other: attributes, a `value` property, and a `change`
-// event; its shadow tree names the parts a page may style. Its value and that tree are made once,
-// in the constructor, and survive a move. What it holds of the page, a lease on the repository's
-// lists, lives only while it is connected: an element made and never connected loads nothing.
+// The element keeps its value and shadow tree when moved. It holds the shared lists only while
+// connected, so an element created and never attached starts no request.
 //
 // Read next: repository.ts (the lease), new-issue.ts (the form), and fake.ts (the fake tracker).
 
@@ -90,6 +88,7 @@ export const pickerFor = (repository: Repository): new () => Picker =>
         delete (this as Partial<Picker>).value;
         this.value = value;
       }
+      // Keep subscriptions and the shared list lease only while attached to the page
       this.#connection = [
         repository.hold(),
         sub(repository.lists, this.#build),

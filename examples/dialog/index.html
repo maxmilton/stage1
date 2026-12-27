@@ -63,13 +63,21 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        Ask a question in a modal dialog and wait for the answer: a <code>scope</code> per dialog,
-        made <code>within</code> the page that asks, and <code>inject</code> for who is signed in.
+        This team directory opens a dialog to edit a member’s details. Closing the dialog ends its
+        scope and tells the directory whether you saved or cancelled.
       </p>
       <h2>Try this</h2>
       <p>
-        You are signed in as Maya Chen: edit Maya, and the dialog does not let you change your own
-        role. Press <kbd>Esc</kbd> or Cancel to change nothing.
+        Press Edit beside Maya Chen. You’re signed in as Maya, so you can edit your name but your
+        role is locked. Press Esc, then press Edit beside Tom Reyes and open the Role menu.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>members.ts</code>, <code>within</code> runs the click handler’s work in the page’s
+        scope and <code>inject</code> finds the signed-in member. In <code>dialog.ts</code>,
+        <code>ask</code> adds the dialog to the document body. Disposing the dialog’s scope removes
+        it and resolves the promise from <code>ask</code>. Pressing Esc gives the same result as
+        Cancel.
       </p>
     </aside>
   </body>

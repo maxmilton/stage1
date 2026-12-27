@@ -1,9 +1,8 @@
-// Disposal with `using` (README "Owners"): run once at startup, before the first `using`. It sets
-// `Symbol.dispose` once on the prototype every stage1 node shares, so handles returned by `effect`, `sub`,
-// their scheduled variants, `scope` or `computed` are disposable with `using`. No node changes shape (a property
-// on each node would slow the core), and nothing runs per node. The augmentation types every
-// handle as Disposable in the whole program that includes this file (TypeScript cannot scope it to
-// a file): this directory has its own tsconfig.json for that reason. Full tier (`stage1`) only.
+// Run this module once before using `using` with full-tier Stage1 handles. It adds `Symbol.dispose`
+// to the prototype shared by those handles. The property is defined once, so an individual handle
+// needs no extra property. The TypeScript augmentation applies throughout the program that includes
+// this module, not only to the file that imports it. This example keeps its own TypeScript program
+// for that reason.
 //
 //   using app = scope(() => { … }); // disposed when the block ends
 

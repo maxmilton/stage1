@@ -30,7 +30,7 @@ All four export `list`, `lease`, and `listen`. Wire `list` with the tier's `sub(
 
 The [signal semantics](docs/signal-semantics.md) define the public guarantees, supported-use boundaries and tier differences. The [signal design notes](docs/signal-design.md) separate implementation invariants, known limitations, proposed changes and testing policy. This README keeps the usage guidance and recipes; source comments explain the current implementation. See the [glossary](docs/GLOSSARY.md) for shared terminology and [code conventions](docs/conventions.md) for contributing.
 
-The [examples](examples/README.md) are small applications to run and read, each with one lesson. Start with the counter, the cart, and the typeahead, in that order.
+The [examples](examples/README.md) show how to apply stage1 to tasks such as rendering a list, cancelling a search and sharing a connection. Each runs on its own.
 
 ```ts
 import { list, set, signal, sub } from "stage1"; // or a lite tier: the same code

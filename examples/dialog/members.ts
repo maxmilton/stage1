@@ -1,6 +1,6 @@
-// A team's members: Edit and Remove ask in a dialog (dialog.ts) and act on the answer. A click has
-// no owner, so the page asks `within` its own scope: an open dialog goes with the page, and
-// `inject` finds who is signed in, though the dialog's nodes are outside the page.
+// A team list whose Edit and Remove buttons ask before changing members. The click callback has no
+// owner of its own, so `within` restores the page owner while opening the dialog. That owner keeps
+// the dialog's lifetime tied to the page, and `inject` reads the signed-in member from its context.
 //
 //   const members = Members(main, team); // under an owner that provides SignedIn
 //   dispose(members); // closes an open dialog, which answers no, and removes the page
@@ -127,7 +127,7 @@ export const Members = (parent: Element, team: Signal<readonly Member[]>): Scope
       ),
     );
 
-    // A click has no owner: its dialogs are made within the page
+    // Browser events have no reactive owner. Restore the page owner for the dialog opened by a click.
     rows.onclick = (event) => {
       within(page, () => {
         const button = (event.target as Element).closest("button");

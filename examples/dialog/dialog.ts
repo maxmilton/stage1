@@ -1,14 +1,14 @@
-// A question in a modal dialog, answered by a promise: `if (await ask(…))`. The dialog belongs to
-// the owner that calls `ask`, wherever its nodes go, and closes when that owner is disposed. It
-// then answers false, as Cancel does: a rejection would be reported as unhandled.
+// Ask a yes/no question in a modal dialog. `ask` resolves true for its action and false for Cancel,
+// Escape or disposal. The dialog creates a scope under its caller's current owner, so disposing
+// that owner removes the dialog and resolves the promise even if the user has not answered.
 //
 // Read next: members.ts, the page that asks.
 
 import { clone, collect, dispose, h, scope } from "stage1";
 import { compile } from "stage1/macro" with { type: "macro" };
 
-// One dialog is open at a time, so one id names its title. Cancel comes first (initial focus on
-// the least destructive choice) and is no submit button: Enter in a field submits the action
+// One dialog is open at a time, so its title id is unique. Cancel gets initial focus. It is a
+// non-submit button, so Enter in a field activates the dialog's action instead.
 const meta = compile(`
   <dialog aria-labelledby=dialog-title>
     <form method=dialog>

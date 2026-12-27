@@ -1,8 +1,8 @@
-// The sheet's grid (an ARIA grid) and formula bar. Values live in the sheet, and only the rows in
-// view have DOM: a list over the row numbers in view, each row a scope that `drop` disposes. The
-// focus stays on the grid, which names the selected cell, as a scroll can take any row away. The
-// selection is an address, so a move repaints two cells (README "Selecting a row"). The keys, and the
-// editor they open, are in editing.ts.
+// This module connects the sheet model to an ARIA grid and formula bar. The list keeps DOM only for
+// visible rows, and each row's scope is disposed when that row leaves the list. Focus stays on the
+// grid while aria-activedescendant identifies the selected cell, so scrolling can remove its row
+// without moving keyboard focus. The selection is an address; a move updates the old and new cells.
+// Keyboard handling and formula editing live in editing.ts.
 //
 //   const cells = Cells(main, new Sheet());
 //   dispose(cells); // removes it
@@ -92,6 +92,7 @@ const paint = (sheet: Sheet, cell: Element, motion: MediaQueryList): void => {
 /** Paints each cell of `line` the sheet has made, and each it makes later. */
 const follow = (sheet: Sheet, line: Line, motion: MediaQueryList): void => {
   const painted: boolean[] = [];
+  // A formula can name a cell before its row exists, so attach its painter when the sheet makes it
   sub(sheet.made, () => {
     for (let column = 0; column < COLUMNS; column++) {
       const cell = line.children[column + 1];
@@ -119,7 +120,7 @@ export const Cells = (parent: Element, sheet: Sheet): Scope =>
     const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
 
     const selected = signal("A1");
-    // The address lit, and its cell while its row is in view: not selected.v (README "Selecting a row")
+    // Keep the selected address even when its row is outside the rendered window
     let current = "";
     let lit: Element | undefined;
     const light = (cell: Element | undefined): void => {
@@ -147,6 +148,7 @@ export const Cells = (parent: Element, sheet: Sheet): Scope =>
         for (let column = 0; column < COLUMNS; column++) {
           children[column + 1].id = address(column, index);
         }
+        // Disposing this row also disposes the cell painters created under its scope
         line.scope = scope(() => {
           follow(sheet, line, motion);
         });

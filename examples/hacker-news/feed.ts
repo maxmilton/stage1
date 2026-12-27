@@ -1,4 +1,5 @@
-// A feed: its ids are one load, the stories of the page asked for another.
+// A feed page needs two loads. The first returns story ids for the selected feed. Stories then loads
+// the data for those ids. Both loads belong to the page scope, so leaving the route ends them.
 
 import { abortable, computed, get, reloadable, task } from "stage1";
 import type { Api, Feed } from "./api.ts";

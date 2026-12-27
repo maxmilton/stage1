@@ -178,14 +178,21 @@
     <script type="module" src="./main.ts"></script>
     <aside aria-label="Notes">
       <p>
-        A reader in which each route is a page with its own loads: a <code>scope</code> per page,
-        <code>task</code>, <code>reloadable</code>, and <code>abortable</code>.
+        The Hacker News reader shows stories, comments and user profiles. Each page has a scope that
+        cancels unfinished requests when you leave.
       </p>
       <h2>Try this</h2>
       <p>
-        Set the latency to 1.5 s, open a story, and go Back before it has loaded: the requests of
-        the page you left are aborted. Fail the requests as well, to see a page say so and try
-        again.
+        After the stories load, set Latency to 1.5 s. Open a comments link and go Back within that
+        time. Find the aborted request under Requests. Select Fail requests, open another story’s
+        comments, clear the checkbox after the error and press Retry.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>hacker-news.ts</code>, <code>App</code> follows the URL. When you go Back,
+        <code>App</code> disposes the current page’s scope before opening the previous page. A
+        <code>task</code> tracks the state of each load, and <code>abortable</code> lets Stage1 stop
+        the request when the task ends.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake server</h2>

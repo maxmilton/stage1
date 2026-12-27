@@ -127,13 +127,21 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A list whose totals are computed, never stored: <code>list</code> over one signal of
-        immutable lines, and <code>computed</code> for the sums.
+        The full cart tracks your tea order. A computed value tells you how much more to spend for
+        free delivery.
       </p>
       <h2>Try this</h2>
       <p>
-        Add a product twice, then remove it one at a time. The count, the total, and what is missing
-        for free delivery follow the lines.
+        The two green teas cost $25. Press Add beside Green tea twice to reach $50. Add one more.
+        Delivery is still free. Press Remove twice and the cart shows $12.50 to go.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>cart.ts</code>, <code>list</code> reuses the tea row each time
+        <code>change</code> replaces the cart lines. <code>totalCents</code> uses
+        <code>computed</code> to sum the lines. A second computed value, <code>toGo</code>, reads
+        that total. Once the total reaches $50, <code>toGo</code> stays at zero as you add more tea,
+        so the effect that displays Free delivery can skip those updates.
       </p>
     </aside>
   </body>

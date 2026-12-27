@@ -1,12 +1,11 @@
-// The cart page's lines and total. The cart is kept in the browser, so the server cannot write
-// them: this island fills the list the server left empty. One subscription paints the rows and the
-// summary. The rows' inputs and clicks have one handler each, on the list, not one per row.
+// The cart lives in the browser. One subscription fills the empty list in cart.html and updates
+// the total. The list handles clicks and quantity edits for every row, including new ones.
 
 import { clone, collect, dispose, h, handleClick, list, listen, ONCLICK, sub } from "stage1/lite";
 import { compile } from "stage1/macro" with { type: "macro" };
 import { type Cart, type Line, MAX } from "./cart.ts";
 
-// autocomplete=off: going Back, Chromium refills the fields a script made, with no input event
+// Without autocomplete=off, Chromium can restore an old quantity on Back without an input event.
 const lineMeta = compile(`
   <li>
     <a @name></a>
@@ -27,13 +26,10 @@ type Row = HTMLLIElement & {
 
 // The shop's currency, whatever the reader's locale
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-/** Cents as dollars: `money(1250)` is "$12.50". */
+/** Formats cents as dollars. For example, `money(1250)` returns "$12.50". */
 const money = (cents: number): string => usd.format(cents / 100);
 
-/**
- * The quantity a field's `text` asks for, more than `MAX` counting as `MAX`, or `undefined` for
- * text that asks for none (empty, 0, negative, fractional, or not a number).
- */
+/** Accept positive whole numbers up to `MAX`. Clamp larger integers and ignore invalid input. */
 const quantityOf = (text: string): number | undefined => {
   const quantity = Number(text);
   return Number.isInteger(quantity) && quantity > 0 ? Math.min(quantity, MAX) : undefined;
@@ -47,17 +43,14 @@ const nameRow = (row: Row, name: string): void => {
 
 const paintRow = (row: Row, item: Line): void => {
   if (item.name !== row.item.name) nameRow(row, item.name);
-  // Only a quantity that changed: a reload from another tab makes every line new, and must leave
-  // a field being typed in alone
+  // An update from another tab creates new line objects even for unchanged products.
+  // Leave the user's edit alone unless the quantity itself changed.
   if (item.quantity !== row.item.quantity) row.quantity.value = String(item.quantity);
   row.total.nodeValue = money(item.price * item.quantity);
   row.item = item;
 };
 
-/**
- * Shows `cart`'s lines and total in the cart page's `main`. Returns its unmount, which leaves
- * `main` as it was sent.
- */
+/** Shows the cart and its total. The returned function restores the original HTML. */
 export const CartLines = (main: Element, cart: Cart): (() => void) => {
   const heading = main.querySelector<HTMLElement>("h1")!;
   const note = main.querySelector<HTMLElement>(".needs-script")!;
@@ -66,6 +59,7 @@ export const CartLines = (main: Element, cart: Cart): (() => void) => {
   const summary = section.querySelector(".summary")!;
 
   const release = cart.follow();
+  // Match rows by product id, so a fresh array from storage can reuse the existing inputs.
   const rows = list(
     lineList,
     "id",
@@ -87,27 +81,26 @@ export const CartLines = (main: Element, cart: Cart): (() => void) => {
     paintRow,
   );
 
-  // A row's `item` is its line, as last painted
+  // Every input shares this handler. Its parent row holds the last line we displayed.
   lineList.oninput = (event) => {
     const field = event.target as HTMLInputElement;
-    // Text that asks for no quantity (the field is then :invalid) changes nothing
     const quantity = quantityOf(field.value);
     if (quantity !== undefined) cart.setQuantity((field.parentNode as Row).item.id, quantity);
   };
-  // Left, a field shows its line's quantity again
+  // On commit, replace invalid or out-of-range input with the quantity the cart accepted.
   lineList.onchange = (event) => {
     const field = event.target as HTMLInputElement;
     field.value = String((field.parentNode as Row).item.quantity);
   };
   lineList[ONCLICK] = (event) => {
-    // Remove is a row's one button
+    // Remove is the only button in a row.
     const button = (event.target as Element).closest("button");
     if (button) cart.remove((button.parentNode as Row).item.id);
   };
 
   const paint = sub(cart.lines, (lines) => {
-    // The focus in a row that goes moves to the same control in the row then in its place, else
-    // in the last row, else to the heading
+    // Remember which row had focus before updating the list. If it disappears, focus the
+    // same control in the nearest remaining row, or the heading when the cart is empty.
     const focused = document.activeElement;
     const holder = focused && lineList.contains(focused) ? focused.closest("li") : null;
     const at = holder ? Array.prototype.indexOf.call(lineList.children, holder) : -1;
@@ -115,14 +108,14 @@ export const CartLines = (main: Element, cart: Cart): (() => void) => {
     let cents = 0;
     for (const { price, quantity } of lines) cents += price * quantity;
     const text = lines.length === 0 ? "Your cart is empty." : `Total: ${money(cents)}`;
-    // A status is read out at each write: a reload that changed nothing (Back) writes nothing
+    // Avoid announcing the same total again when the user navigates back.
     if (summary.textContent !== text) summary.textContent = text;
     if (holder && !holder.isConnected) {
       const near = (lineList.children[at] as Element | undefined) ?? lineList.lastElementChild;
       (near?.querySelector<HTMLElement>(focused!.localName) ?? heading).focus();
     }
   });
-  // On the server's HTML, which outlives the island, so the unmount removes it
+  // The section stays on the page after unmount, so we must remove the listener ourselves.
   // oxlint-disable-next-line typescript/strict-void-return -- listen ignores what it returns
   const unlisten = listen(section, "click", handleClick);
   note.hidden = true;

@@ -1,7 +1,7 @@
-// One stopwatch written in six API shapes, side by side. Read them in this order: plain.ts (no
-// adapter), callable.ts, value.ts, tuple.ts, accessor.ts, and store.ts. A shape changes how code
-// reads, not how it runs: all six are stage1 signals in one graph, so one effect follows them all,
-// and "Start all" writes them in one batch. shapes.test.ts runs the six through one suite.
+// The same stopwatch rules exposed through six API shapes. Read plain.ts first, then callable.ts,
+// value.ts, tuple.ts, accessor.ts and store.ts. All six use Stage1 signals in one graph. One effect
+// follows them all, and "Start all" writes them in one batch. shapes.test.ts checks each shape
+// against the same suite.
 
 import { batch, clone, collect, computed, effect, h, list, type Scope, scope, sub } from "stage1";
 import { compile } from "stage1/macro" with { type: "macro" };

@@ -90,20 +90,27 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        Search as you type, with one request per pause, cancelled when the query changes: an
-        <code>effect</code> and its cleanup, and <code>trigger</code> to retry.
+        This shopping list suggests products as you type. An effect cancels the previous search when
+        you change the query.
       </p>
       <h2>Try this</h2>
       <p>
-        Type <kbd>pea</kbd> a letter at a time, slowly, then again fast, and watch the requests: a
-        pause sends one, and typing on aborts it if it is still on its way. Pick a product with the
-        arrow keys and Enter.
+        Type pea quickly in Add a product. Look for one search under Requests. Clear the field, type
+        co and wait for the error. Press Retry, then use the arrow keys and Enter to add a result.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>searches.ts</code>, the <code>effect</code> reads the query and starts a 250 ms
+        timer. When you type again, Stage1 runs the effect’s cleanup before starting a new search.
+        The cleanup clears the timer or aborts a request already in progress. In
+        <code>typeahead.ts</code>, Retry calls <code>trigger</code> to search again without changing
+        the text.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake server</h2>
         <p>
-          It answers after 0.15 to 0.75 s, by the query. The first search for <kbd>co</kbd> fails,
-          to be retried.
+          Replies take 150 to 750 ms. Each query has its own delay. The first search for co always
+          fails.
         </p>
         <h3>Requests</h3>
         <ul id="requests"></ul>

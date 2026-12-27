@@ -1,6 +1,7 @@
-// The cart of cart-full on stage1/lite, which has subscriptions and no computeds. One signal holds the
-// cart's lines, and a second subscription to it works out the count, the total, and the delivery
-// note together, at every change. Nothing here outlives the cart, so unmounting only removes the DOM.
+// A shop cart on stage1/lite. One signal stores immutable lines. One subscription gives them to
+// `list`, which keeps one row per product. A second subscription calculates and paints the whole
+// summary after each change because this tier has no computeds. New arrays preserve product identity,
+// so `list` reuses unchanged rows. The page returns an unmount function.
 //
 //   const unmount = Cart(main, products, [{ product: products[0], quantity: 2 }]);
 
@@ -84,6 +85,7 @@ export const Cart = (
   saved: readonly Line[],
 ): (() => void) => {
   const root = parent.appendChild(h(meta.html));
+  // `@name` markers from the compiled template become node references collected here.
   const refs = collect(root, meta.p);
   const shelf = refs[meta.ref.shelf];
   const heading = refs[meta.ref.heading];
@@ -95,6 +97,7 @@ export const Cart = (
   const delivery = refs[meta.ref.delivery];
 
   const cart = signal<readonly Line[]>(saved);
+  // Product identity is the row key, so a changed quantity updates the existing product row.
   sub(
     cart,
     list(
@@ -114,6 +117,7 @@ export const Cart = (
       paintRow,
     ),
   );
+  // This one callback recalculates the whole summary because lite has no computed values.
   sub(cart, (lines) => {
     let itemCount = 0;
     let totalCents = 0;
@@ -134,6 +138,7 @@ export const Cart = (
 
   /** Adds `by` to a product's quantity: one new line in a new array, or no line once it is 0. */
   const change = (item: Product, by: number): void => {
+    // Click handlers run outside subscriptions, so `.v` reads the latest array without tracking it.
     const current = cart.v;
     const index = current.findIndex(({ product }) => product === item);
     if (index === -1) {

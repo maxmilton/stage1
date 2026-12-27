@@ -1,9 +1,10 @@
-// A stock room without the DOM: what each shelf holds, what is still due, and the receipt of a
-// delivery. A receipt is one `transaction`, and each line a savepoint in it: a refused line rolls
-// back alone, and when the receipt returns, the good lines are published at once. A check is the
-// same receipt, thrown away, so a preview cannot disagree with what a receipt does.
+// Each product has a signal for its stock and outstanding order. To receive a delivery, stage
+// the changes in one transaction. A savepoint per line lets the stockroom reject that line
+// without losing the changes from earlier lines.
 //
-// A receipt acquires nothing it would have to release if it failed, so it needs no `transact`.
+// Preview and Receive run the same rules. Preview keeps the verdicts and discards the writes.
+// Receive publishes the accepted changes together. All changes here are signal writes, so
+// there is no external work to undo with `transact`.
 //
 // Read next: delivery.ts (a delivery being received), inventory.ts (the page), and fake.ts (the
 // fake catalogue).
@@ -115,11 +116,11 @@ export class StockRoom {
     return verdicts;
   }
 
-  /** Receives `lines`: every line it does not refuse is published at once, in one batch. */
+  /** Receives `lines` and commits the accepted lines together on success. */
   public receive(lines: readonly Line[]): readonly Verdict[] {
-    // Not a batch, which suits writes computed and checked before any is made. Here each step
-    // judges what it staged, a line reads what the lines before it staged, a refused line rolls
-    // back alone, and a check stages it all and writes nothing
+    // The outer transaction stages every accepted line until the receipt finishes. Each savepoint
+    // reads earlier staged lines. A refused line rolls back its own writes and leaves earlier lines
+    // staged. A batch cannot provide those per-line savepoints.
     return transaction((tx) => this.#stage(tx, lines));
   }
 

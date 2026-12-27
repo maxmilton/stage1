@@ -1,6 +1,7 @@
-// A counter with a step, on stage1/semilite: computeds and effects, without owners. An effect lives
-// until it is disposed. These read only the counter's own signals, so they go with it, and
-// unmounting only removes the DOM; one that read a longer-lived signal would need disposing here.
+// On stage1/semilite the counter derives one answer from two signals. The button's effect
+// observes that answer, so it can skip updates even as the count changes. The effects read only
+// this counter's private signals. If one followed a longer-lived signal, the unmount function
+// would also need to dispose it.
 
 import { compile } from "stage1/macro" with { type: "macro" };
 import { batch, collect, computed, effect, get, h, set, signal } from "stage1/semilite";
@@ -22,6 +23,7 @@ const meta = compile(`
 /** Mounts a counter in `parent` and returns its unmount. */
 export const Counter = (parent: Element): (() => void) => {
   const root = parent.appendChild(h(meta.html));
+  // `compile` records the paths to markers such as `@count`. `collect` follows them once.
   const refs = collect(root, meta.p);
   const out = refs[meta.ref.count];
   const down = refs[meta.ref.down];
@@ -30,14 +32,14 @@ export const Counter = (parent: Element): (() => void) => {
 
   const count = signal(0);
   const step = signal(1);
-  // Read by one effect, which then repaints only when the answer flips, not on every count
+  // The computed tracks both reads. Only a change in its answer makes the button effect run again.
   const canGoDown = computed(() => get(count) >= get(step));
 
   effect(() => {
     out.nodeValue = String(get(count));
   });
   effect(() => {
-    // Not `disabled`: a browser moves the focus off a button disabled under it
+    // Keep keyboard focus on the button. Its click handler enforces the same limit.
     down.setAttribute("aria-disabled", String(!get(canGoDown)));
   });
   effect(() => {
@@ -47,6 +49,8 @@ export const Counter = (parent: Element): (() => void) => {
     select.value = String(by);
   });
 
+  // The click handler only needs a snapshot. Read the current values with `.v` and
+  // let `set` notify the code that displays the new count.
   up.onclick = () => {
     set(count, count.v + step.v);
   };
@@ -57,7 +61,7 @@ export const Counter = (parent: Element): (() => void) => {
     set(step, Number(select.value));
   };
   refs[meta.ref.reset].onclick = () => {
-    // One delivery boundary: nothing repaints between the two writes
+    // Both signals update now. Their effects run at the batch boundary after both writes.
     batch(() => {
       set(count, 0);
       set(step, 1);

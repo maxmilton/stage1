@@ -1,5 +1,4 @@
-// Routes and pages, without the DOM: which page a location hash names, and which page of a list
-// is shown.
+// Parse the location hash into a feed, story, user or missing route, including a feed page number.
 
 import type { Feed } from "./api.ts";
 

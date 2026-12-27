@@ -170,13 +170,21 @@
     <main></main>
     <aside aria-label="Notes">
       <p>
-        The classic todo app, saved in the browser: the rows, the footer, and localStorage each
-        subscribe to one signal of todos, on the lite tier.
+        TodoMVC is a to-do list that saves your tasks between visits. Separate signals track the
+        tasks and the current filter, so switching filters leaves the saved list alone.
       </p>
       <h2>Try this</h2>
       <p>
-        Add a few todos, and double-click one, or use its Edit button, to change it. Open the page
-        in a second tab, or reload it: the todos are still there.
+        Enter Buy tea and press Enter. Add Buy milk the same way. Tick Buy tea and switch between
+        Active and Completed. Under Completed, double-click Buy tea or press Edit, rename it Buy
+        coffee and press Enter. Reload and choose All.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>todomvc.ts</code>, <code>sub</code> connects the <code>todos</code> signal to the
+        rows, the count and the copy in <code>localStorage</code>. Renaming a todo replaces the
+        array and updates all three. Choosing Active or Completed changes the URL. The subscription
+        to <code>hash</code> calls <code>paintRows</code> to show the matching todos.
       </p>
     </aside>
   </body>

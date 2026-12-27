@@ -1,6 +1,5 @@
-// The header's count of what the cart holds, on every page: an island in the cart link the server
-// wrote, showing the count it sent hidden. It follows the cart it is given, so it shows each write
-// as the island that made it does.
+// Both pages include a cart link. Its count starts hidden because the server cannot read
+// localStorage. Subscribe to the shared cart so every change updates the link too.
 
 import { dispose, sub } from "stage1/lite";
 import { type Cart, itemsIn } from "./cart.ts";

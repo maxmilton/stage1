@@ -1,3 +1,4 @@
+// Define the custom picker after the HTML is parsed, then let the native form submit its values.
 import { createFake } from "./fake.ts";
 import { NewIssue } from "./new-issue.ts";
 import { pickerFor } from "./picker.ts";

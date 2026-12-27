@@ -1,8 +1,7 @@
-// TodoMVC, the app of the public spec (https://github.com/tastejs/todomvc/blob/master/app-spec.md),
-// on stage1/lite. One signal holds the todos, an immutable array of immutable records: the rows,
-// the footer, and localStorage each subscribe to it. Another holds the page's hash, which picks the
-// rows that show. A change makes new objects only for the todos it changes, so the list repaints
-// only their rows.
+// TodoMVC on stage1/lite. One signal stores an immutable array of todo records. Subscriptions paint
+// keyed rows, update the footer and write changed arrays to localStorage. A second signal holds the
+// URL hash, which selects visible rows. Copying only changed records lets `list` reuse each
+// unchanged todo's DOM row.
 
 import {
   clone,
@@ -130,6 +129,7 @@ export const TodoMVC = (
   storage: StorageAccess,
 ): (() => void) => {
   const root = parent.appendChild(h(meta.html));
+  // Markers such as `@newtodo` name nodes in the template. `collect` resolves them once at mount.
   const refs = collect(root, meta.p);
   const newTodo = refs[meta.ref.newtodo];
   const main = refs[meta.ref.main];
@@ -145,6 +145,7 @@ export const TodoMVC = (
     completed: refs[meta.ref.completed],
   };
 
+  // Keep todos as one immutable value. Rows, the footer and storage then observe the same update.
   const todos = signal(load(storage, newId));
   let editing: Row | undefined;
 
@@ -173,6 +174,7 @@ export const TodoMVC = (
     );
   };
 
+  // `id` is each row's stable key. Replacing a todo with the same id updates its existing row.
   const reconcile = list(
     todoList,
     "id",
@@ -209,6 +211,7 @@ export const TodoMVC = (
       (same ?? near?.toggle ?? newTodo).focus();
     }
   };
+  // One subscriber reconciles rows. The other subscribers below update the summary and storage.
   sub(todos, paintRows);
 
   let selected: HTMLAnchorElement | undefined;

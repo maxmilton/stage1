@@ -1,8 +1,6 @@
-// A fake Hacker News server: the same stories, comments, and users every time it is made (a
-// seeded generator), answered after `latency` ms, or failed while `failing`. Each answer moves its
-// clock on a minute, so a refresh finds points grown, stories reranked, and new stories and
-// comments posted. `log` hears each request as it starts and, through what it returns, how it
-// ended.
+// A seed gives each visit the same starting stories, comments and users. The controls on the
+// page set the delay and decide whether requests fail. The simulated clock advances as the
+// server answers, so a refresh can change rankings and reveal new stories and comments.
 
 import type { Api, Comment, Feed, Item, Story, User } from "./api.ts";
 

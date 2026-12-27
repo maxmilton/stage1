@@ -9,7 +9,7 @@ const team = signal<readonly Member[]>([
   { id: "jonas", name: "Jonas Berg", role: "Member" },
 ]);
 
-// The app's root: what it provides reaches every dialog its pages open
+// Dialogs opened under this owner can inject the signed-in member.
 scope(() => {
   provide(SignedIn, "maya");
   Members(document.querySelector("main")!, team);

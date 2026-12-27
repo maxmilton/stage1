@@ -93,13 +93,20 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        A game whose rules are pure functions, apart from the page: one signal and one subscription,
-        on the ultralite tier.
+        This tic-tac-toe game lets you go back and play a different move. One signal holds the move
+        history and your position in it.
       </p>
       <h2>Try this</h2>
       <p>
-        Play a few moves, then choose an earlier one to go back to it. A different move from there
-        replaces the moves after it.
+        Play the top left, centre and bottom right squares. Under Moves, choose X, top left. Play
+        the top right square. The old second and third moves disappear.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>tic-tac-toe.ts</code>, choosing a move calls <code>set</code> to change the
+        selected position. Playing a square calls <code>move</code> in <code>game.ts</code> to copy
+        the history up to that point and add the new position. A subscription compares the new board
+        with the one on screen and redraws the squares that changed.
       </p>
     </aside>
   </body>

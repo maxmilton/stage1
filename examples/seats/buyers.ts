@@ -1,6 +1,5 @@
-// Other buyers, simulated in place of a server's feed: one sale every `every` ms while connected,
-// of a seat in `rows` (one letter per row) of `width` seats. Seeded, so every visit sees the same
-// sales; a reconnection goes on with the sequence.
+// Simulate a sale at regular intervals. The seed makes the sequence of seat IDs repeatable.
+// Disconnecting stops the timer. Reconnecting resumes the sequence where it left off.
 import type { Feed } from "./hall.ts";
 
 export const otherBuyers = (every: number, seed: number, rows: string, width: number): Feed => {

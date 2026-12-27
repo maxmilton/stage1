@@ -1,7 +1,7 @@
-// The typeahead's box and list (the WAI-ARIA combobox pattern): what searches.ts finds shows below the
-// box, and the arrows and Enter, or a click, choose from it. The hits stay, dimmed, until the next
-// ones land, and a failed search offers a retry. Only the text is a signal. What these handlers alone
-// use (whether the list is open, the active row) is plain variables.
+// A product search box with keyboard and pointer selection. `query` is the only signal because
+// searches.ts follows text changes. The list's open state and highlighted row are ordinary local
+// variables because these handlers, not other reactive work, use them. Results stay visible while
+// a new search runs, and a failed request can be retried without changing the query.
 //
 //   const typeahead = Typeahead(main, search, (product) => { … });
 //   dispose(typeahead); // aborts the search in flight and removes the typeahead
@@ -16,7 +16,8 @@ const NONE: readonly Product[] = [];
 /** An option, with the product it shows. */
 type Row = HTMLLIElement & { item: Product };
 
-// Focus stays in the input, which names the active option
+// Focus stays in the input. aria-activedescendant names the highlighted option instead of moving
+// focus into the listbox.
 const meta = compile(`
   <div class=typeahead>
     <label>Add a product <input @input role=combobox aria-autocomplete=list aria-expanded=false autocomplete=off></label>

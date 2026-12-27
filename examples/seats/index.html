@@ -162,13 +162,21 @@
     <main></main>
     <aside aria-label="Notes">
       <p>
-        A seat map drawn by stage1 inside a Preact app: one model outside both, followed with
-        <code>sub</code> and <code>computed</code>, and a <code>lease</code> on the live sales.
+        A ticket booking form pairs a Stage1 seat map with a Preact order summary. Signal
+        subscriptions keep the two in sync.
       </p>
       <h2>Try this</h2>
       <p>
-        Pick a few seats, and wait: other buyers take one every 1.5 s, and a seat you picked may be
-        the next. The faded ones are sold. On the map, the arrow keys move from seat to seat.
+        Use the arrow keys to move to an available seat in row A and select it. Try another in row
+        E. Compare the $60 and $35 fares. Another buyer takes a seat every 1.5 seconds. If they take
+        one you selected, it leaves your order.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>seat-map.ts</code>, <code>sub</code> connects each button to its seat’s status. In
+        <code>bridge.ts</code>, <code>useSyncExternalStore</code> lets Preact read the same booking
+        data for the order. The map and order each hold a lease on the sales feed, so closing the
+        map leaves sales running.
       </p>
     </aside>
   </body>

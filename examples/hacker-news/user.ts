@@ -1,4 +1,4 @@
-// A user's profile and submissions: the stories are a second load, which waits for the first.
+// Load a user's profile first, then use its submitted story ids to load the submissions.
 
 import { abortable, clone, collect, computed, get, h, reloadable, sub, task } from "stage1";
 import { compile } from "stage1/macro" with { type: "macro" };

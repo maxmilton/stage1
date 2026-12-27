@@ -1,5 +1,5 @@
-// What a cell holds, and the parser that reads it. `parse` calls `cellAt` for each cell a formula
-// names, and the formula reads their values each time it runs.
+// This module parses the text in a cell into a formula function. Parsing records every referenced
+// cell, and running the formula reads those cells so Stage1 can track its dependencies.
 
 import { type Computed, get, type Signal } from "stage1";
 
@@ -9,7 +9,7 @@ export const ROWS = 100;
 /** A cell's value: a number, text, or "" when blank. */
 export type Value = number | string;
 
-// Why a cell fails: its message is what the cell shows
+// Formula failures use these errors so the grid can display their messages
 export const CYCLE = new Error("#CYCLE!");
 const DIV0 = new Error("#DIV/0!");
 const OFF_GRID = new Error("#REF!");

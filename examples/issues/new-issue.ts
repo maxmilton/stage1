@@ -1,6 +1,6 @@
-// The new-issue form: a plain <form> in the page, which the browser validates before it submits,
-// the pickers included. A submit sends the form's data, each picker's entries among them, and says
-// what the tracker made of it; one submit at a time.
+// The browser validates the pickers alongside the built-in fields. Once the form is valid,
+// FormData includes the pickers' entries. Wait for the issue tracker to reply before allowing
+// another submission.
 
 import type { Server } from "./fake.ts";
 

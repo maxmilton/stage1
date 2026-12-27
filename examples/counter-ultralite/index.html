@@ -59,13 +59,20 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        The same counter on the ultralite tier: one subscription per signal and no
-        <code>batch</code>, so the count's subscription sees the old step during Reset.
+        The ultralite counter moves up or down by 1, 5 or 10. Each signal has one subscription that
+        updates the page immediately.
       </p>
       <h2>Try this</h2>
       <p>
-        Count up by 1, set the step to 5, and the button that counts down turns off: it would go
-        below zero. Reset sets the count first, then the step.
+        Press +1, choose 5 under Step, then press Reset. The count drops from 1 to 0 and the buttons
+        switch from −5 and +5 to −1 and +1.
+      </p>
+      <h2>How it works</h2>
+      <p>
+        In <code>counter.ts</code>, Reset calls <code>set</code> on <code>count</code> first. Its
+        subscription shows 0 and calls <code>paintDown</code> to check whether you can subtract the
+        old step, 5. Then Reset sets <code>step</code> to 1. Its subscription updates the labels and
+        checks again. Both calls finish before the browser redraws the counter.
       </p>
     </aside>
   </body>
