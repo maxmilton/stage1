@@ -196,11 +196,55 @@ if scope B disposes scope A, a cleanup of A can see B's context and create resou
 B. Capture needed values at registration, or enter an explicit live owner with `within`.
 Simply clearing the ambient owner would silently turn nested creation into root creation.
 
-A callback already running can outlive its handle. Reconciliation needs to finish even if
-a row disposes its subscription. Full drains the subscription's late resources at completion.
-The same guarantee does not extend to arbitrary `within` bodies (LIMIT-02). A proposed
-execution lease would have to define when nested calls finish, drain late work even on
-a throw and keep dead runners disconnected throughout.
+Before an effect reruns, the effect itself is the ambient owner during cleanup. If its
+returned cleanup disposes the effect, the rerun never starts. A subsequent `defer` on
+that effect is unsupported and may never run.
+
+A callback already running can outlive its handle. List reconciliation needs to finish
+even if a row disposes its subscription. Full lets the callback create runners, scopes
+and computeds for the remaining rows, then disposes them when the callback finishes.
+See the subscription exception in [LIFE-01](signal-semantics.md#life-01).
+
+### Disposing an owner inside `within`
+
+In full, `within(root, fn)` runs `fn` with `root` as the current owner unless `root`
+is already disposed. If `root` dies during the call, `fn` can still register cleanups
+with `defer` and context values with `provide`. Each call cleans up what remains on
+the disposed owner before returning or throwing, even when nested calls share it.
+
+```ts
+const root = scope(() => {});
+const key = context<string>();
+const seen: (string | undefined)[] = [];
+
+within(root, () => {
+  within(root, () => {
+    dispose(root);
+    provide(key, "late");
+    defer(() => {
+      seen.push(inject(key));
+    });
+  });
+  seen.push(inject(key));
+});
+// seen is ["late", undefined]
+```
+
+`within` restores its caller's owner before cleanup. Here both `inject` calls look up
+the key on `root`. The reads differ because `provide` defers removal of `"late"` and
+cleanups run newest first. The deferred read sees the value just before removal.
+By the time the outer body resumes, the value is gone. Capture it inside the inner
+call if needed later.
+
+Waiting for the outermost call would give both reads `"late"`. During reconciliation
+it could also leave a child subscription active across writes from later rows.
+Cleaning up at each exit avoids counting active calls per owner. The outer body
+can still register its own cleanup.
+
+Full checks only the owner passed to `within`. If that owner was disposed and still
+has children or deferred cleanups at exit, full reuses `dispose`. Writes take effect
+immediately while delivery waits for teardown. Each registration runs at most once,
+even if a cleanup calls `dispose` again.
 
 ### Repeated writes and renewed demand
 
@@ -271,7 +315,7 @@ resolution, replace the limitation with an ordinary regression test.
 | DOMAIN-01, VAL-01                | [Types](../test/unit/signal-types.test.ts), [lite contract](../test/unit/lite-contract.test.ts)                                                                                     |
 | OBS-01, OBS-02, COMP-01          | [Public observations](../test/fixtures/signal-contract.ts), [history models](../test/unit/signal-history.test.ts)                                                                   |
 | RUN-01, RUN-02, BATCH-01, ERR-01 | [Full](../test/unit/signal.test.ts), [semilite](../test/unit/semilite-signal.test.ts), [lite](../test/unit/lite-signal.test.ts), [ultralite](../test/unit/ultralite-signal.test.ts) |
-| OWN-01, LIFE-01, CTX-01          | [Ownership](../test/unit/signal.test.ts), [context](../test/unit/context.test.ts), [reconciliation](../test/unit/reconcile.test.ts)                                                 |
+| OWN-01, LIFE-01, CTX-01          | [Ownership](../test/unit/signal.test.ts), [`within`](../test/unit/within.test.ts), [context](../test/unit/context.test.ts), [reconciliation](../test/unit/reconcile.test.ts)        |
 | SCHED-01                         | [Manual and host schedulers](../test/unit/signal-scheduled.test.ts)                                                                                                                 |
 | FREEDOM-01                       | [Adversarial tests and positive controls](../test/unit/signal-adversarial.test.ts)                                                                                                  |
 
@@ -321,13 +365,8 @@ The IDs below track those findings and later additions.
 
 | ID       | Current limitation                                                                                                                                                           |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LIMIT-02 | Creating resources after the target of `within` dies is unsupported. Late resources can survive until a second disposal. Development catches only some cases.                |
 | LIMIT-04 | Full and semilite reuse run IDs after 2³⁰ tracking frames. A cold source or a nested execution can leave a matching stamp that hides a needed dependency or subsequent read. |
 | LIMIT-05 | A disposed computed can retain an outcome needed by old links. A retained host callback can still hold a dead runner or subscription handle.                                 |
-
-**LIMIT-02.** The development check for surviving children runs after `fn` returns normally.
-If `fn` disposes the target, registers a late `defer` and throws, the check never runs.
-The caller can receive the original error while the registration remains on the dead owner.
 
 **LIMIT-04.** A reduced identifier mask makes collisions testable. Include a new reader, a
 later dependency in an active outer frame and a second read after a nested mutation.
@@ -361,6 +400,7 @@ Run the optional Chromium stack probes for lite with `bun -b playwright test -c 
 | CHOICE-02                       | Cleanup inherits the ambient owner. Making cleanup ownerless requires a separate lifetime decision.                                         |
 | CHOICE-03                       | Fresh failures currently get distinct boxes. Equal-payload deduplication remains permitted.                                                 |
 | CHOICE-04, CHOICE-05, CHOICE-06 | Semilite continues after cleanup failure, holds delivery through disposal and caches dependency-free failures, as full does.                |
+| LIMIT-02                        | If the owner dies during `within`, each call cleans up what remains on that owner before returning or throwing.                             |
 | LIMIT-03                        | Lite preserves scheduled force across ordinary replacement and restoration.                                                                 |
 | LIMIT-06                        | A restored triggering source still requires checking the target's other observations.                                                       |
 

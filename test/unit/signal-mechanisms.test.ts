@@ -1303,17 +1303,17 @@ describe.skipIf(PROD)("dev checks", () => {
     }).toThrow(/^stage1: within of a signal or computed$/u);
   });
 
-  test("a defer within made after fn disposed its target throws when fn returns", () => {
+  test("[LIFE-01] within runs a late defer on normal exit without a diagnostic", () => {
     expect.assertions(1);
     const root = scope(() => {});
-    expect(() => {
-      within(root, () => {
-        dispose(root);
-        defer(() => {});
+    let calls = 0;
+    within(root, () => {
+      dispose(root);
+      defer(() => {
+        calls++;
       });
-    }).toThrow(
-      /^stage1: effect, sub, computed, scope, or defer under a within target disposed during its fn$/u,
-    );
+    });
+    expect(calls).toBe(1);
   });
 
   test("an effect within made after fn disposed its target throws at the creation", () => {
@@ -1362,24 +1362,26 @@ describe.skipIf(PROD)("dev checks", () => {
     ).toEqual([]);
   });
 
-  // A subscription's call exempts creation under a disposed owner from create's own check
-  test("an effect within made in a subscription's call after fn disposed its target throws when fn returns", () => {
+  // The reconciliation exception in create covers the whole subscription call.
+  test("Characterization: within retires a late effect admitted during a subscription call", () => {
     expect.assertions(1);
     const root = scope(() => {});
     const s = signal(0);
-    sub(s, (value) => {
+    const events: string[] = [];
+    const handle = sub(s, (value) => {
       if (value === 1) {
         within(root, () => {
           dispose(root);
-          effect(() => {});
+          effect(() => () => {
+            events.push("cleanup");
+          });
         });
+        events.push("continued");
       }
     });
-    expect(() => {
-      set(s, 1);
-    }).toThrow(
-      /^stage1: effect, sub, computed, scope, or defer under a within target disposed during its fn$/u,
-    );
+    set(s, 1);
+    dispose(handle);
+    expect(events).toEqual(["cleanup", "continued"]);
   });
 
   test.serial(

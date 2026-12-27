@@ -257,8 +257,19 @@ caller's ambient owner during explicit disposal. Registering a cleanup does not 
 owner current at teardown. An active run that is disposed drains late `defer` registrations
 and its returned cleanup at completion. This teardown holds delivery even when a scope
 body ran at rest. An active subscription also drains late resources
-created during its callback, including during reconciliation. These exceptions do not extend
-to arbitrary creation under an owner that dies inside `within`.
+created during its callback, including during reconciliation.
+
+If a live `within` target dies during the call, each invocation restores its caller, then
+drains the target's remaining children and deferred cleanups under a delivery hold, even
+on a throw. An inner call finishes this work before the outer body resumes. The outer
+body can still register its own cleanup. A returned function is an ordinary result.
+
+Late `defer` and `provide` in that body are supported. New runners, scopes and computeds
+under a dead owner remain unsupported outside the subscription exception. Cleanup runs
+under the restored caller. Work it creates belongs to that caller and follows the caller's
+lifetime rules. If both the body and delivery on release throw, the caller receives one
+of the errors after synchronous work drains ([ERR-01](#err-01)). Which error propagates
+is unspecified ([FREEDOM-01](#freedom-01)).
 
 **Semilite** has independent handles. Disposing a computed drops its dependencies. Disposing
 a runner ends only that runner. An effect's returned cleanup runs once, untracked, before

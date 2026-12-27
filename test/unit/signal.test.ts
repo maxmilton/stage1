@@ -6131,12 +6131,16 @@ describe("owner and within", () => {
   });
 
   test.skipIf(DEV)(
-    "Known limitation [LIMIT-02]: what within makes after fn disposed its target lives on (production)",
+    "Characterization: production retires an unsupported late effect at within exit",
     () => {
-      expect.assertions(1);
+      expect.assertions(2);
       const s = signal(0);
       let runs = 0;
       const root = scope(() => {});
+      const seen: number[] = [];
+      const control = sub(s, (v) => {
+        seen.push(v);
+      });
       within(root, () => {
         dispose(root);
         effect(() => {
@@ -6145,7 +6149,9 @@ describe("owner and within", () => {
         });
       });
       set(s, 1);
-      expect(runs).toBe(2);
+      expect(seen).toEqual([0, 1]);
+      expect(runs).toBe(1);
+      dispose(control);
       dispose(root);
     },
   );

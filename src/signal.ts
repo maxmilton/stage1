@@ -38,7 +38,8 @@
 //     read can set a tracker even at depth zero.
 // I8  Teardown drains children and deferred cleanups together, newest first, then calls
 //     the owner's returned cleanup. A child stays linked through teardown so reentrant
-//     disposal can finish the remaining work.
+//     disposal can finish the remaining work. Each live `within` restores its caller
+//     before draining any children left on a target that died during the call.
 // I9  Cleanup failures cannot interrupt teardown. Delivery caused by cleanup writes can
 //     still throw when the outermost hold ends.
 // I10 Scheduled checks preserve the last live observations, cleanup, and children. A
@@ -195,7 +196,7 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
     }
     // An active owner drains late cleanups on exit. A subscription may also need to finish
     // reconciling rows after a child disposed it. Suppress this diagnostic throughout that
-    // call. `within` checks for surviving children separately (LIMIT-02).
+    // call, including nested uses of `within`.
     if (o !== undefined && o.f & F.Disposed && subDepth === 0 && g !== undefined) {
       report("critical", "effect, sub, computed, or scope under a disposed owner");
     }
@@ -767,7 +768,8 @@ export const ownerOf = (handle: Effect | Scope | Computed<unknown>): Effect | Sc
 /**
  * Runs `fn` synchronously under `handle`, untracked and without starting a batch. Returns its
  * result, or `undefined` without calling it if the owner is already disposed. The previous
- * owner and tracker are restored on return or throw. Ownership does not cross `await`.
+ * owner and tracker are restored on return or throw. If the target died, drain late
+ * registrations before leaving this call. Ownership does not cross `await`.
  */
 export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined => {
   if (process.env.NODE_ENV !== "production") {
@@ -777,32 +779,19 @@ export const within = <T>(handle: Effect | Scope, fn: () => T): T | undefined =>
       report("critical", "within of a signal or computed");
     }
   }
-  if ((handle as unknown as Node).f & F.Disposed) return undefined;
+  const n = handle as unknown as Node;
+  if (n.f & F.Disposed) return undefined;
   const po = owner;
   const pt = tracker;
-  owner = handle as unknown as Node;
+  owner = n;
   tracker = undefined;
   try {
-    if (process.env.NODE_ENV !== "production") {
-      // An explicit owner overrides the list's row ownership check.
-      const value = unwatched(fn);
-      // `within` has no completion teardown. Diagnose surviving children even if an
-      // active outer run might eventually dispose them (LIMIT-02).
-      if (
-        (handle as unknown as Node).f & F.Disposed
-        && (handle as unknown as Node).s !== undefined
-      ) {
-        report(
-          "critical",
-          "effect, sub, computed, scope, or defer under a within target disposed during its fn",
-        );
-      }
-      return value;
-    }
-    return fn();
+    // An explicit owner overrides the list's row ownership check.
+    return process.env.NODE_ENV === "production" ? fn() : unwatched(fn);
   } finally {
     owner = po;
     tracker = pt;
+    if (n.f & F.Disposed && n.s !== undefined) dispose(handle);
   }
 };
 

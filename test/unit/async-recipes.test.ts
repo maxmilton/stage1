@@ -262,39 +262,39 @@ describe("the README's recipe", () => {
         });
       };
       await Promise.resolve();
-      try {
-        within(parent.sc, () => {
-          if (how === "create first") {
-            create();
+      within(parent.sc, () => {
+        if (how === "create first") {
+          create();
+          set(ready, true);
+        } else if (how === "publish first") {
+          set(ready, true);
+          create();
+        } else {
+          batch(() => {
             set(ready, true);
-          } else if (how === "publish first") {
-            set(ready, true);
             create();
-          } else {
-            batch(() => {
-              set(ready, true);
-              create();
-            });
-          }
-        });
-      } catch {
-        // Development builds throw for "publish first"
-      }
+          });
+        }
+      });
+      const initial = runs;
       runs = 0;
       set(tick, 1);
-      return runs;
+      return [initial, runs];
     };
 
     test.each(["create first", "batch"] as const)("%s: it ends with the owner", async (how) => {
       expect.assertions(1);
-      expect(await late(how)).toBe(0);
+      expect(await late(how)).toEqual([1, 0]);
     });
 
     // oxlint-disable-next-line node/no-process-env
-    test.if(process.env.NODE_ENV === "production")("trap: publish first: it lives on", async () => {
-      expect.assertions(1);
-      expect(await late("publish first")).toBe(1);
-    });
+    test.if(process.env.NODE_ENV === "production")(
+      "Characterization: within retires a late effect after publication",
+      async () => {
+        expect.assertions(1);
+        expect(await late("publish first")).toEqual([1, 0]);
+      },
+    );
   });
 });
 
