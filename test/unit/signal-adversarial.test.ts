@@ -197,6 +197,8 @@ const faulty = await Promise.all(
 describe("public witnesses reject semantic mutations", () => {
   for (const mutation of faulty) {
     test(`${mutation.witness}: ${mutation.name}`, () => {
+      // Bun counts both witness assertions, including the failure caught by toThrow.
+      expect.assertions(3);
       const witness = contract(mutation.witness);
       // A broken witness must not make a mutation appear successfully detected.
       witness.check(witness.run(full));
@@ -238,6 +240,7 @@ describe.each([
 ] as const)("permitted variant: %s", (_name, api) => {
   for (const witness of contracts) {
     test(witness.id, () => {
+      expect.assertions(1);
       witness.check(witness.run(api));
     });
   }
@@ -270,6 +273,7 @@ const errorChoice = (api: FullAPI): { selected: number; delivered: string[] } =>
 };
 
 test("Implementation: FREEDOM-01 control exercises distinct error selections", () => {
+  expect.assertions(5);
   const original = errorChoice(full);
   const alternative = errorChoice(firstError);
   for (const value of [original, alternative]) {
@@ -281,6 +285,7 @@ test("Implementation: FREEDOM-01 control exercises distinct error selections", (
 });
 
 test("Implementation: COMP-01 control exercises distinct admissible evaluation times", () => {
+  expect.assertions(3);
   const witness = contract("COMP-demand");
   const original = witness.run(full);
   const alternative = witness.run(validateOldDependencies);
@@ -290,6 +295,7 @@ test("Implementation: COMP-01 control exercises distinct admissible evaluation t
 });
 
 test("FREEDOM-01: full and lite both deliver current values once in their sibling order", () => {
+  expect.assertions(2);
   for (const api of [full, lite] as unknown as readonly BasicAPI[]) {
     const source = api.signal(0);
     const delivered: number[][] = [[], [], []];

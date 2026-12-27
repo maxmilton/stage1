@@ -1,5 +1,5 @@
 // Native contract witnesses run without the external framework adapter or internal node fields.
-import { describe, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import * as semilite from "../../src/semilite/signal.ts";
 import * as full from "../../src/signal.ts";
@@ -41,6 +41,7 @@ const ownerless = (api: typeof semilite): FullAPI => {
     ...api,
     computed: (fn: () => unknown) => keep(api.computed(fn)),
     effect: (fn: () => void) => keep(api.effect(fn)),
+    sub: <T>(source: semilite.Source<T>, fn: (value: T) => void) => keep(api.sub(source, fn)),
     scheduledEffect: (fn: () => void, schedule?: semilite.Scheduler) =>
       keep(api.scheduledEffect(fn, schedule)),
     scope: (): Handle[] => [],
@@ -84,6 +85,7 @@ describe.each([
 ] as const)("portable full: %s", (_name, api) => {
   for (const scenario of fullCases) {
     test(scenario.id, () => {
+      expect.assertions(1);
       scenario.check(scenario.run(api));
     });
   }
@@ -95,6 +97,7 @@ describe.each([
 ] as const)("portable graph: %s", (_name, api) => {
   for (const scenario of fullCases.filter(({ id }) => GRAPH.has(id))) {
     test(scenario.id, () => {
+      expect.assertions(1);
       scenario.check(scenario.run(ownerless(api)));
     });
   }
@@ -110,6 +113,7 @@ describe.each([
 ] as const)("portable shared: %s", (_name, api) => {
   for (const scenario of sharedCases) {
     test(scenario.id, () => {
+      expect.assertions(1);
       scenario.check(scenario.run(api as unknown as SharedAPI));
     });
   }
@@ -127,6 +131,7 @@ describe.each([
 ] as const)("portable basic: %s", (_name, api) => {
   for (const scenario of basicCases) {
     test(scenario.id, () => {
+      expect.assertions(1);
       scenario.check(scenario.run(api as unknown as BasicAPI));
     });
   }

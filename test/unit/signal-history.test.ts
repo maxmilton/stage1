@@ -285,10 +285,17 @@ const cores: readonly (readonly [string, Api])[] = [
   ["lite minified production", liteProduction],
 ];
 
+// A batch checks entry, body completion, invocation count and the state after delivery.
+const checks = (ops: readonly Op[]): number => {
+  let count = 0;
+  for (const op of ops) count += op.kind === "batch" ? 4 + checks(op.body) : 1;
+  return count;
+};
+
 describe.each(cores)("history model: %s", (_name, api) => {
   for (const program of programs) {
     test(`[OBS-02, BATCH-01, LIFE-01] ${program.name}`, () => {
-      expect.hasAssertions();
+      expect.assertions(1 + checks(program.ops));
       checkHistory(api, program);
     });
   }

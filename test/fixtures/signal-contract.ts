@@ -1,4 +1,4 @@
-// Native public-API witnesses. Running a witness collects observations; only check asserts.
+// Native public-API witnesses. Each check makes one assertion over the complete observations.
 // Keeping those phases separate lets adversarial tests reject a semantic result without counting
 // a broken transformation, setup exception, or cleanup exception as a detected violation.
 import { expect } from "bun:test";
@@ -6,7 +6,7 @@ import type * as Full from "../../src/signal.ts";
 
 export type FullAPI = typeof Full;
 
-interface Source<T> {
+interface Source<out T> {
   // oxlint-disable-next-line id-length
   readonly v: T;
 }
@@ -23,7 +23,7 @@ export interface SharedAPI extends BasicAPI {
   batch: <T>(fn: () => T) => T;
 }
 
-export interface ContractCase<API> {
+export interface ContractCase<in API> {
   readonly id: string;
   run: (api: API) => unknown;
   check: (observation: unknown) => void;
@@ -107,10 +107,12 @@ export const basicCases: readonly ContractCase<BasicAPI>[] = [
         };
       }),
     (value) => {
-      expect(value.signs).toEqual([true, true]);
-      expect(value.zeroCounts).toEqual([1, 1]);
-      expect(value.functions).toEqual([2, true, true, true]);
-      expect(value.invoked).toBe(0);
+      expect(value).toEqual({
+        signs: [true, true],
+        zeroCounts: [1, 1],
+        functions: [2, true, true, true],
+        invoked: 0,
+      });
     },
   ),
   witness(
@@ -280,22 +282,27 @@ export const sharedCases: readonly ContractCase<SharedAPI>[] = [
           log: [...log],
         };
       }),
-    (value) => {
-      expect(value.nested).toBe(false);
-      expect(value.current).toBe(true);
-      expect(value.solePayload).toBe(true);
-      expect(value.payload).toBe(true);
-      for (const seen of value.seen) {
-        expect([
-          [0, 2],
-          [0, 1, 2],
-        ]).toContainEqual(seen);
-      }
-      const exit = value.log.indexOf("writer exit");
-      expect(exit).toBeGreaterThanOrEqual(0);
-      for (let index = 0; index < 4; index++)
-        expect(value.log.indexOf(`${index}:2`)).toBeGreaterThan(exit);
-      expect(value.log.at(-1)).toBe("boundary");
+    ({ log, seen, ...outcome }) => {
+      const exit = log.indexOf("writer exit");
+      expect({
+        ...outcome,
+        // Sibling order determines who sees the intermediate write.
+        unexpected: seen.filter(
+          (history) => !Bun.deepEquals(history, [0, 2]) && !Bun.deepEquals(history, [0, 1, 2]),
+        ),
+        exited: exit !== -1,
+        deliveredAfterExit: seen.map((_, index) => log.indexOf(`${index}:2`) > exit),
+        last: log.at(-1),
+      }).toEqual({
+        nested: false,
+        current: true,
+        solePayload: true,
+        payload: true,
+        unexpected: [],
+        exited: true,
+        deliveredAfterExit: [true, true, true, true],
+        last: "boundary",
+      });
     },
   ),
 ];
@@ -405,18 +412,22 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
         ),
       ),
     (observations) => {
-      for (const value of observations) {
-        expect(value.initial).toEqual([[0, 0]]);
-        expect(value.equalStorage).toEqual([[0, 0]]);
-        expect(value.restored).toEqual(
-          value.otherFinal === 0
-            ? [[0, 0]]
-            : [
-                [0, 0],
-                [0, 1],
-              ],
-        );
-      }
+      const initial = [[0, 0]];
+      expect(observations).toEqual(
+        (["sole", "repeat", "observer", "batch"] as const).flatMap((arrangement) => [
+          { arrangement, otherFinal: 0, initial, equalStorage: initial, restored: initial },
+          {
+            arrangement,
+            otherFinal: 1,
+            initial,
+            equalStorage: initial,
+            restored: [
+              [0, 0],
+              [0, 1],
+            ],
+          },
+        ]),
+      );
     },
   ),
   witness(
@@ -438,9 +449,8 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
         });
         return { during, seen };
       }),
-    ({ during, seen }) => {
-      expect(during).toEqual([0, 0]);
-      expect(seen).toEqual([0, 2]);
+    (value) => {
+      expect(value).toEqual({ during: [0, 0], seen: [0, 2] });
     },
   ),
   witness(
@@ -493,17 +503,13 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
         }),
       ),
     (observations) => {
-      const expected = {
-        changed: ["return 0", "return 1"],
-        equal: ["return 0"],
-        "changed failure": ["throw before", "throw after"],
-        "cached failure": ["throw NaN"],
-      };
-      for (const value of observations) {
-        expect(value.seen).toEqual(expected[value.mode]);
-        expect(value.cached).toBe(true);
-        expect(value.stayedClean).toBe(true);
-      }
+      const cached = { cached: true, stayedClean: true };
+      expect(observations).toEqual([
+        { mode: "changed", seen: ["return 0", "return 1"], ...cached },
+        { mode: "equal", seen: ["return 0"], ...cached },
+        { mode: "changed failure", seen: ["throw before", "throw after"], ...cached },
+        { mode: "cached failure", seen: ["throw NaN"], ...cached },
+      ]);
     },
   ),
   witness(
@@ -614,32 +620,34 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
       return { scheduled, failure };
     },
     (value) => {
-      expect(value.scheduled).toEqual({
-        initial: { pending: 0, seen: [[0, 0]] },
-        requested: { pending: 1, seen: [[0, 0]] },
-        coalesced: { pending: 1, seen: [[0, 0]] },
-        completed: {
-          pending: 0,
+      expect(value).toEqual({
+        scheduled: {
+          initial: { pending: 0, seen: [[0, 0]] },
+          requested: { pending: 1, seen: [[0, 0]] },
+          coalesced: { pending: 1, seen: [[0, 0]] },
+          completed: {
+            pending: 0,
+            seen: [
+              [0, 0],
+              [0, 2],
+            ],
+          },
+          restored: {
+            pending: 0,
+            seen: [
+              [0, 0],
+              [0, 2],
+            ],
+          },
+        },
+        failure: {
+          payload: true,
           seen: [
             [0, 0],
-            [0, 2],
+            [0, 1],
           ],
+          drained: [0, 1],
         },
-        restored: {
-          pending: 0,
-          seen: [
-            [0, 0],
-            [0, 2],
-          ],
-        },
-      });
-      expect(value.failure).toEqual({
-        payload: true,
-        seen: [
-          [0, 0],
-          [0, 1],
-        ],
-        drained: [0, 1],
       });
     },
   ),
@@ -1064,13 +1072,21 @@ export const fullCases: readonly ContractCase<FullAPI>[] = [
         api.dispose(parent);
         return { registrations, log: [...log], detached: api.ownerOf(parent) === undefined };
       }),
-    (value) => {
-      expect(value.registrations).toBe(3);
-      expect(value.log.toSorted()).toEqual(["child enter", "child exit", "older", "parent"]);
-      expect(value.log.indexOf("child exit")).toBeGreaterThan(value.log.indexOf("child enter"));
-      expect(value.log.indexOf("older")).toBeGreaterThan(value.log.indexOf("child enter"));
-      expect(value.log.indexOf("parent")).toBeGreaterThan(value.log.indexOf("older"));
-      expect(value.detached).toBe(true);
+    ({ registrations, log, detached }) => {
+      // Reentrant disposal can finish the remaining cleanup before the child returns.
+      expect({
+        registrations,
+        detached,
+        calls: log.toSorted(),
+        first: log[0],
+        olderBeforeParent: log.indexOf("older") < log.indexOf("parent"),
+      }).toEqual({
+        registrations: 3,
+        detached: true,
+        calls: ["child enter", "child exit", "older", "parent"],
+        first: "child enter",
+        olderBeforeParent: true,
+      });
     },
   ),
   witness(

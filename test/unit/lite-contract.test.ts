@@ -20,7 +20,7 @@ import * as ultralite from "../../src/ultralite/signal.ts";
 const DEV = process.env.NODE_ENV !== "production";
 
 /** A tier's signal, loosely typed: the tests drive every tier through one interface. */
-interface Source<T> {
+interface Source<out T> {
   readonly v: T;
 }
 /** A handle returned by `sub`, for `dispose`. */
