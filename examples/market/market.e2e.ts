@@ -1,6 +1,6 @@
 // What only a browser shows of the market: the chart in a real window of its own.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 /** The market, with its chart moved to a window: both pages. */
 const popOut = async (page: Page): Promise<Page> => {

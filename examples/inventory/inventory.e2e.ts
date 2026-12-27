@@ -3,7 +3,7 @@
 // the code field after Back. The page's clock is paused: a test runs it past the pause and the
 // fake catalogue's answer. Fields are typed key by key.
 import { expect, type Page } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../_shared/e2e.ts";
 
 /**
  * The pause before a lookup and the fake catalogue's answer time, as delivery.ts and main.ts set

@@ -14,5 +14,5 @@
       "stage1/standalone": ["../src/standalone/index.ts"]
     }
   },
-  "include": ["*.ts"]
+  "include": ["*.ts", "_shared/*.ts"]
 }

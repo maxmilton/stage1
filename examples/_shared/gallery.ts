@@ -1,4 +1,4 @@
-// The examples gallery: an index, and every example at <name>/, the app itself. `bun gallery.ts`
+// The examples gallery: an index, and every example at <name>/, the app itself. `bun _shared/gallery.ts`
 // writes static files to dist/; with --serve it serves them, building an example again each time
 // its page is opened. README.md is the catalogue: its headings and items
 // "- [Title](name/): lesson. Read [`file`](name/file) first." give the groups, names, titles,
@@ -10,9 +10,9 @@
 
 import { brotliCompressSync } from "node:zlib";
 import { chromium } from "@playwright/test";
-import pkg from "../package.json";
+import pkg from "../../package.json";
 
-process.chdir(`${import.meta.dir}/..`); // hashes and source maps hold paths relative to the cwd
+process.chdir(`${import.meta.dir}/../..`); // hashes and source maps hold paths relative to the cwd
 const out = "examples/dist";
 const lib = "dist/standalone.mjs";
 if (!(await Bun.file(lib).exists()))
@@ -46,7 +46,7 @@ const listed = items.map(({ name }) => `examples/${name}/index.html`).toSorted()
 if (!Bun.deepEquals(listed, ls("*/index.html"))) {
   throw new Error("README.md must list every example, and each once");
 }
-const theme = Bun.file("examples/theme.css");
+const theme = Bun.file("examples/_shared/theme.css");
 for (const { name, file, lesson } of items) {
   if (!(await Bun.file(`examples/${name}/${file}`).exists())) {
     throw new Error(`README.md names ${name}/${file}, which does not exist`);
@@ -312,7 +312,7 @@ ${rest.map(([name, examples]) => `<section><h2>${name}</h2><ul>${entries(example
 
 await Bun.$`rm -rf ${out}`;
 // Pages are bundled with it, but for a page with no build
-await Bun.write(`${out}/theme.css`, theme);
+await Bun.write(`${out}/_shared/theme.css`, theme);
 const all: Sizes[] = [];
 for (const at of items.keys()) all.push(await build(at));
 await Bun.write(`${out}/index.html`, await index(all, await picture()));

@@ -2,7 +2,7 @@
 // its row goes, keys that type, send, and undo, and the undo window's end. The page's clock is
 // paused: each test runs it past the fake server's answers and the undo window.
 import { expect, type Page } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../_shared/e2e.ts";
 
 /** The fake server's answer time and the undo window, as main.ts sets them. */
 const LATENCY = 600;

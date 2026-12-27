@@ -4,7 +4,7 @@
 // the browser's, which dispatches scroll events before its frame callbacks: a test waits for a
 // scroll to end before it runs the clock, unless the page handles the key itself (End).
 import { expect, type Locator, type Page } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../_shared/e2e.ts";
 
 /** The time between the fake's sends, as fake.ts sets it. */
 const TICK = 100;

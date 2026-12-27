@@ -9,7 +9,7 @@ export default defineConfig({
   testDir: ".",
   testMatch: "**/*.e2e.ts",
   testIgnore: ["**/node_modules/**", "dist/**"],
-  globalSetup: "./e2e-server.ts",
+  globalSetup: "./_shared/e2e-server.ts",
   failOnFlakyTests: Boolean(process.env["CI"]),
   forbidOnly: Boolean(process.env["CI"]),
   fullyParallel: true,

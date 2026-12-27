@@ -2,7 +2,7 @@
 // (main.ts's ticker; happy-dom runs no frames under fake timers), and buttons pressed from the
 // keyboard. The page's clock is paused: each test runs it forward, frames included.
 import { expect } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../_shared/e2e.ts";
 
 /** One second, counted at frames: the last frame may come up to 1/60 s before it. */
 const ONE_SECOND = /^0:0(?:0\.9[89]|1\.00)$/u;

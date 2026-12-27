@@ -4,7 +4,7 @@
 // the image into the picture the tests read.
 import { describe, expect, spyOn, test } from "bun:test";
 import { dispose } from "stage1";
-import { HEIGHT, lifeSuite, type Mount, mounted, placed, type Read, WIDTH } from "../life.suite.ts";
+import { HEIGHT, lifeSuite, type Mount, mounted, placed, type Read, WIDTH } from "../_shared/life.suite.ts";
 import { Bits } from "./bits.ts";
 import { Life } from "./life.ts";
 

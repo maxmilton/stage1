@@ -18,8 +18,7 @@ test("bun start serves the stylesheet the page links, and its script", async () 
     return response.text();
   };
   const own = (path: string): Promise<string> => Bun.file(`${import.meta.dir}/${path}`).text();
-  // As the browser resolves it: ../theme.css, asked for from the root
   const link = /<link rel="stylesheet" href="(?<href>.+?)"/u.exec(await get("/"))!;
-  expect(await get(link.groups!["href"])).toBe(await own("../theme.css"));
+  expect(await get(link.groups!["href"])).toBe(await own("../_shared/theme.css"));
   expect(await get("/main.js")).toBe(await own("main.js"));
 });

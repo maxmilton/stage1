@@ -1,7 +1,7 @@
 // What only a browser shows of the typeahead: its page's request log, and that a press with the
 // mouse moves the focus, unless prevented, and a blur that closes the list moves what was below it.
 import { expect } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 test.describe("typeahead", () => {
   test("Retry pressed with the mouse below a listed search retries", async ({ page }) => {

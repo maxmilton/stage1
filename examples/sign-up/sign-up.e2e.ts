@@ -3,7 +3,7 @@
 // refilled after Back. The page's clock is paused: each test runs it past the pause and the fake
 // server's answers. Fields are typed key by key.
 import { expect, type Locator, type Page } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../_shared/e2e.ts";
 
 /** The pause before a check and the fake server's answer time, as check.ts and main.ts set them. */
 const PAUSE = 400;

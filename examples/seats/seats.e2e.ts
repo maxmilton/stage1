@@ -1,6 +1,6 @@
 // What only a browser shows of the seat map: focus from a real mouse.
 import { expect } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 test.describe("seat map", () => {
   test("after a press dragged off a seat, an arrow key moves on from that seat", async ({

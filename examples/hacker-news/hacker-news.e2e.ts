@@ -1,6 +1,6 @@
 // What only a browser shows of the reader: routes in the history, and focus on a heading.
 import { expect } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 test.describe("reader", () => {
   test("Back returns from a story to the stories", async ({ page }) => {

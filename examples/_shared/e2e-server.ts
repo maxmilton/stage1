@@ -18,7 +18,7 @@ console.log(server.url.href);
 // oxlint-disable-next-line import/no-default-export -- Playwright takes globalSetup's default export
 export default async function serve(): Promise<() => void> {
   const server = spawn("bun", ["--eval", SERVER], {
-    cwd: import.meta.dirname,
+    cwd: `${import.meta.dirname}/..`,
     stdio: ["ignore", "pipe", "inherit"],
   });
   const url = await new Promise<string>((resolve, reject) => {

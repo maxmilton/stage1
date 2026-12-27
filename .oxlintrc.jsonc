@@ -118,7 +118,7 @@
         "bench/**/*.test.ts",
         "examples/**/*.test.ts",
         "examples/**/*.e2e.ts",
-        "examples/*.suite.ts",
+        "examples/_shared/*.suite.ts",
         "test/**/*.test.ts",
         "test/**/*.spec.ts",
       ],

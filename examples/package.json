@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "gallery": "bun gallery.ts --serve",
-    "gallery:build": "bun gallery.ts",
-    "test:e2e": "bun gallery.ts && playwright test"
+    "gallery": "bun _shared/gallery.ts --serve",
+    "gallery:build": "bun _shared/gallery.ts",
+    "test:e2e": "bun _shared/gallery.ts && playwright test"
   },
   "dependencies": {
     "preact": "11.3.0",

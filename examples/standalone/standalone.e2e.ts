@@ -1,7 +1,7 @@
 // What only a browser shows of the schedule: the page as sent, without JavaScript, and the stars
 // in localStorage across a reload and across tabs.
 import { expect } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 const app = gallery("standalone/");
 

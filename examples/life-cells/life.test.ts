@@ -1,7 +1,7 @@
 // The twins' behaviour (life.suite.ts), and what this model recalculates: only the cells next to
 // one that changed, once each computed has been read.
 import { describe, expect, test } from "bun:test";
-import { lifeSuite, mounted, type Read } from "../life.suite.ts";
+import { lifeSuite, mounted, type Read } from "../_shared/life.suite.ts";
 import { Life } from "./life.ts";
 
 const read: Read = (parent) =>

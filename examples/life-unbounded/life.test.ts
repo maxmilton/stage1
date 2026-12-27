@@ -12,7 +12,7 @@ import {
   opened,
   type Read,
   WIDTH,
-} from "../life.suite.ts";
+} from "../_shared/life.suite.ts";
 import { Life } from "./life.ts";
 
 /** The squares on each game's canvas: left, top, and side, in canvas pixels. */

@@ -1,7 +1,7 @@
 // What only a browser shows of the dialogs: the top layer and the inert page behind it, the focus
 // showModal gives and closing gives back, Escape, and keys that open, type, and submit.
 import { expect } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 test.describe("dialog", () => {
   test.beforeEach(async ({ page }) => {

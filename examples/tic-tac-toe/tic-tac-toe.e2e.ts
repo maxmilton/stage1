@@ -2,7 +2,7 @@
 // moves the focus off a button that becomes disabled (happy-dom keeps it there), so a square that
 // takes no move is aria-disabled instead, and stays in the tab order.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 /** Plays a game X wins on the top row, from the keyboard. */
 const playToWin = async (page: Page) => {

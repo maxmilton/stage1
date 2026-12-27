@@ -3,7 +3,7 @@
 // pixel through CSS scaling and the device's pixel ratio; a mouse released off the canvas; a touch;
 // real keys; and the focus on Undo as it becomes unavailable.
 import { expect, type Page } from "@playwright/test";
-import { gallery, pauseClock, test } from "../e2e.ts";
+import { gallery, pauseClock, test } from "../_shared/e2e.ts";
 
 const SIZE = 32;
 const WHITE = "fff1e8";

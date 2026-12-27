@@ -12,8 +12,8 @@ if (!(await stage1.exists())) {
 const server = Bun.serve({
   routes: {
     "/stage1.mjs": stage1,
-    // The page asks for ../theme.css, which from the root is this
-    "/theme.css": Bun.file(`${import.meta.dir}/../theme.css`),
+    // The page asks for ../_shared/theme.css, which from the root is this
+    "/_shared/theme.css": Bun.file(`${import.meta.dir}/../_shared/theme.css`),
     "/*": { dir: import.meta.dir },
   },
 });

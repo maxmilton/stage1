@@ -11,8 +11,8 @@ serves it, building an example again whenever its page loads, and `bun run galle
 to `dist/`. The gallery and `standalone/` need the library built first: `bun install` and
 `bun run build` in the repository root.
 
-The examples share one stylesheet, `theme.css`. An example copied out of this directory needs it in
-the directory above, or its `<link>` removed.
+The examples share one stylesheet, `_shared/theme.css`. An example copied out of this directory needs it in
+a sibling directory called `_shared`, or its `<link>` removed.
 
 Each example's tests sit beside its code: `bun test <name>` runs them, and `bun run test:e2e` builds
 the gallery and runs the browser tests on it. Both need the repository root's `bun install`.

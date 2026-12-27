@@ -3,7 +3,7 @@
 // and Back (from the back/forward cache too), with site data blocked, real quantity fields, and
 // the focus a removed line hands on. Typing is key by key.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 const shop = gallery("storefront/");
 const cartPage = gallery("storefront/cart.html");

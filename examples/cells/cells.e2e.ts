@@ -2,7 +2,7 @@
 // editor gets, a press on another cell ending an edit, the focus through wheel scrolls that take
 // the rows away, a selected cell kept whole in view past the sticky headers, and reduced motion.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 const grid = (page: Page) => page.getByRole("grid", { name: "Sheet" });
 /** The cell at `name`, while its row is in view. */

@@ -2,7 +2,7 @@
 // focuses no hidden control), a real double-click and blur, localStorage across a reload and across
 // tabs, and the route in the history. Typing is key by key.
 import { expect, type Page } from "@playwright/test";
-import { gallery, test } from "../e2e.ts";
+import { gallery, test } from "../_shared/e2e.ts";
 
 /** The app, with `titles` added from the keyboard. */
 const opened = async (page: Page, ...titles: string[]) => {

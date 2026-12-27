@@ -29,5 +29,5 @@
     "types": ["bun"]
   },
   // Each examples/<name>/ is a program of its own (its tsconfig.json; lint:ts checks every one)
-  "include": ["*.config.js", "build.ts", "examples/*.ts", "src", "test"]
+  "include": ["*.config.js", "build.ts", "examples/*.ts", "examples/_shared/*.ts", "src", "test"]
 }
