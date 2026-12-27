@@ -43,7 +43,7 @@
 
 // oxlint-disable node/no-process-env no-use-before-define promise/avoid-new
 
-import { report, taskRunners } from "../dev.ts";
+import { report, subscriptions, taskRunners } from "../dev.ts";
 import { defer, owner } from "../signal.ts";
 import { loadPromise } from "./_internal.ts";
 import type { Idle } from "./task.ts";
@@ -119,16 +119,13 @@ export const abortable: {
 
 /** Dev builds only: warns where a call would not end, or where its promise would outrun its end. */
 const checkOwner = (ok: unknown): void => {
-  // The core's flags: F.Runner (2) and F.Persistent (4) are both set on subscriptions.
-  // oxlint-disable-next-line id-length
-  const node = owner() as unknown as { readonly f: number } | undefined;
+  const node = owner();
   if (node === undefined) {
     report(
       "warn",
       "abortable that nothing owns (after an await, or in an event handler); nothing aborts it",
     );
-    // oxlint-disable-next-line no-bitwise
-  } else if ((node.f & 6) === 6) {
+  } else if (subscriptions.has(node)) {
     report(
       "warn",
       "abortable under an owner from sub; its next callback does not end this load (dispose a scope per call, or use effect)",

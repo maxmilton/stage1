@@ -64,6 +64,7 @@ import {
   checkReturn,
   checkRow,
   report,
+  subscriptions,
   unwatched,
   valueName,
 } from "./dev.ts";
@@ -186,6 +187,7 @@ export const signal = <T>(value: T): Signal<T> =>
 
 const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
   const o = owner;
+  const n = new Node(f, g, v, o);
   if (process.env.NODE_ENV !== "production") {
     if (inComputed()) {
       report("critical", "effect, sub, computed, scope, or defer inside a computed");
@@ -202,8 +204,8 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
       o,
       o !== undefined && (o.f & F.Runner) !== 0 && (f !== F.Persistent || g === undefined),
     );
+    if (f & F.Runner && f & F.Persistent) subscriptions.add(n);
   }
-  const n = new Node(f, g, v, o);
   if (o !== undefined) {
     const h = o.s as Node | undefined;
     if (h !== undefined) {

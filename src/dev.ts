@@ -79,6 +79,9 @@ export const checkTransactionResult = (r: unknown): void => {
 /** Task runners (effects): `abortable` may give these a promise. */
 export const taskRunners = /* @__PURE__ */ new WeakSet<object>();
 
+/** Scheduled effects share the subscription flags between live runs. */
+export const subscriptions = /* @__PURE__ */ new WeakSet<object>();
+
 /** Signals `checkNaN` has warned about. */
 const warned = /* @__PURE__ */ new WeakSet<object>();
 

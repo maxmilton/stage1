@@ -13,7 +13,18 @@
 import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import { abortable } from "../../src/composables/abortable.ts";
 import { type Idle, IDLE, type Task, task, TaskStatus } from "../../src/composables/task.ts";
-import { dispose, effect, get, scope, set, signal, sub } from "../../src/signal.ts";
+import {
+  dispose,
+  effect,
+  get,
+  scheduledEffect,
+  scheduledSub,
+  scope,
+  set,
+  signal,
+  sub,
+  within,
+} from "../../src/signal.ts";
 import { type Call, loader, noop, turn } from "../fixtures/async.ts";
 
 // oxlint-disable-next-line node/no-process-env
@@ -805,6 +816,35 @@ scope(() => { abortable(() => Promise.resolve(1), () => { throw new Error("ok");
         sub(signal(1), () => {
           abortable(load, noop, noop);
         });
+      });
+      expect(said).toEqual([
+        "stage1: abortable under an owner from sub; its next callback does not end this load (dispose a scope per call, or use effect)",
+      ]);
+    });
+
+    for (const pending of [false, true]) {
+      test.serial.if(DEV)(
+        `a load under a scheduled effect between runs does not warn (pending: ${pending})`,
+        () => {
+          expect.assertions(1);
+          const said = warnings(() => {
+            const source = signal(0);
+            const handle = scheduledEffect(() => {
+              get(source);
+            });
+            if (pending) set(source, 1);
+            within(handle, () => abortable(load, noop, noop));
+          });
+          expect(said).toEqual([]);
+        },
+      );
+    }
+
+    test.serial.if(DEV)("a load under a scheduled subscription between calls warns", () => {
+      expect.assertions(1);
+      const said = warnings(() => {
+        const handle = scheduledSub(signal(1), noop);
+        within(handle, () => abortable(load, noop, noop));
       });
       expect(said).toEqual([
         "stage1: abortable under an owner from sub; its next callback does not end this load (dispose a scope per call, or use effect)",
