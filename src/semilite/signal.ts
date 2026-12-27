@@ -39,6 +39,9 @@
 // oxlint-disable typescript/no-unsafe-enum-comparison
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
+import type { Scheduler } from "../signal.ts";
+
+export type { Scheduler } from "../signal.ts";
 
 /**
  * Live delivery uses Effect or Subscription. Scheduled runners switch to Check between
@@ -573,14 +576,6 @@ export const dispose: (handle: Effect | Computed<unknown>) => void = ((n: Node):
     leave(wasHeld);
   }
 }) as never;
-
-/**
- * Invoke `run` at most once per request, later, outside batches, reactive callbacks and
- * computed getters. Submission must not throw or perform reactive work. Callback identity
- * can be reused, so never replay an old request. Disposed jobs may be abandoned. Return
- * values and callback arguments are ignored.
- */
-export type Scheduler = (run: () => void) => unknown;
 
 /** Keep user code behind `n.g` so disposal releases it even if the host keeps the callback. */
 const commitFor = (n: Node, mode: Mode.Effect | Mode.Subscription) => (): void => {

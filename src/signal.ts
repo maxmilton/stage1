@@ -981,7 +981,7 @@ export const inject = <T>(key: Context<T>): T | undefined => {
   for (
     let n = owner;
     n !== undefined;
-    n = ownerOf(n as unknown as Effect) as unknown as Node | undefined
+    n = ownerOf(n as unknown as Effect | Scope) as unknown as Node | undefined
   ) {
     const e = m.get(n);
     if (e !== undefined) return e.v as T;

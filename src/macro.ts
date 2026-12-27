@@ -356,7 +356,10 @@ export function compile<R extends Refs<R> = object, Template extends string = st
       frames && refPaths.length > 0
         ? encodePaths(refPaths, (key) => frames.get(key)?.children ?? 0, fail)
         : "0",
-    ref: Object.fromEntries(k.map((key, index) => [key, index])) as never,
+    // RefKeys encodes each index by key for TypeScript. At runtime it is a number.
+    ref: Object.fromEntries<number>(k.map((key, index) => [key, index])) as unknown as RefKeys<
+      TemplateRefs<Template, R>
+    >,
     success: !didFail,
   };
 }

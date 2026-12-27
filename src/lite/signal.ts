@@ -40,6 +40,9 @@
 // oxlint-disable unicorn/explicit-length-check
 
 import { checkCycle, checkedSchedule, checkNaN, report, valueName } from "../dev.ts";
+import type { Scheduler } from "../signal.ts";
+
+export type { Scheduler } from "../signal.ts";
 
 interface Source {
   /** Current signal value. */
@@ -240,14 +243,6 @@ export const trigger: <T>(signal: AnySignal<T>) => void = ((s: Source): void => 
   for (let x: Source | Target | undefined = s; x !== undefined; x = x.s) x.v = queue;
   set(s as unknown as Signal<unknown>, value);
 }) as never;
-
-/**
- * Invoke `run` at most once per request, later, outside callbacks and batches. Submission
- * must not throw or perform reactive work. Callback identity can be reused, so never replay
- * an old request. Disposed jobs may be abandoned. Return values and callback arguments
- * are ignored.
- */
-export type Scheduler = (run: () => void) => unknown;
 
 // Keep only the target in the host callback. Disposal clears `g` and releases the wrapper.
 const commitFor = (h: Target) => (): void => {
