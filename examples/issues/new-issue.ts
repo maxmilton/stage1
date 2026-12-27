@@ -5,8 +5,8 @@
 import type { Server } from "./fake.ts";
 
 /**
- * Sends `form`'s data with `create` at each submit, and resets the form once it is made. Returns
- * its unmount, which leaves the form as served.
+ * Sends the form's data with `create`. Success resets the form unless the user edited it while
+ * waiting. Returns its unmount, which leaves the form as served.
  */
 export const NewIssue = (form: HTMLFormElement, create: Server["create"]): (() => void) => {
   const submit = form.querySelector("button")!;
@@ -14,6 +14,7 @@ export const NewIssue = (form: HTMLFormElement, create: Server["create"]): (() =
   let sending = false;
   const settle = (text: string): void => {
     sending = false;
+    form.oninput = null;
     submit.removeAttribute("aria-disabled");
     status.textContent = text;
   };
@@ -21,12 +22,16 @@ export const NewIssue = (form: HTMLFormElement, create: Server["create"]): (() =
     event.preventDefault();
     if (sending) return;
     sending = true;
+    let edited = false;
+    form.oninput = () => {
+      edited = true;
+    };
     submit.setAttribute("aria-disabled", "true");
     status.textContent = "Creating…";
     create(new FormData(form)).then(
       ({ number, title, labels, assignees }) => {
         if (!sending) return; // unmounted meanwhile
-        form.reset();
+        if (!edited) form.reset();
         settle(
           `Created #${number}, ${title}. Labels: ${labels.join(", ") || "none"}. Assignees: ${assignees.join(", ") || "none"}.`,
         );

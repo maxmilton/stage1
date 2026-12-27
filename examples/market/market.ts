@@ -57,8 +57,10 @@ export const createMarket = (catalogue: readonly Listing[], connect: () => Feed)
       const release = hold();
       const unsubscribe = feed.subscribe(listing.symbol, (next) => {
         if (history.push(next) > HISTORY) history.shift();
-        set(ticks, ticks.v + 1);
-        set(price, next);
+        batch(() => {
+          set(ticks, ticks.v + 1);
+          set(price, next);
+        });
       });
       set(streaming, streaming.v + 1);
       // An observer can watch the same symbol again as soon as the count falls.

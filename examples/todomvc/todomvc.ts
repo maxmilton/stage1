@@ -254,9 +254,16 @@ export const TodoMVC = (
       // Full, or blocked: the todos still work until the page is left
     }
   });
-  const unlisten = listen(window, "storage", (event) => {
+  const reload = (): void => {
+    set(todos, (stored = load(storage, newId)));
+  };
+  const stopStorage = listen(window, "storage", (event) => {
     // Another tab changed the todos, or cleared the storage
-    if (event.key === KEY || event.key === null) set(todos, (stored = load(storage, newId)));
+    if (event.key === KEY || event.key === null) reload();
+  });
+  const stopShow = listen(window, "pageshow", (event) => {
+    // A frozen page can miss storage events from other tabs.
+    if (event.persisted) reload();
   });
 
   newTodo.onkeydown = (event) => {
@@ -325,7 +332,8 @@ export const TodoMVC = (
 
   return () => {
     dispose(route);
-    unlisten();
+    stopStorage();
+    stopShow();
     root.remove();
   };
 };

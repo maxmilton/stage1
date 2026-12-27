@@ -39,7 +39,7 @@ export interface Picker extends HTMLElement {
 export const pickerFor = (repository: Repository): new () => Picker =>
   class extends HTMLElement {
     public static readonly formAssociated = true;
-    public static readonly observedAttributes = ["value", "required"];
+    public static readonly observedAttributes = ["value", "required", "name"];
 
     readonly #internals = this.attachInternals();
     readonly #value = signal<readonly string[]>([]);
@@ -112,6 +112,7 @@ export const pickerFor = (repository: Repository): new () => Picker =>
 
     public attributeChangedCallback(name: string, _old: string | null, next: string | null): void {
       if (name === "value") set(this.#value, parse(next));
+      else if (name === "name") this.#check(this.#value.v);
       else this.#validate();
     }
 
@@ -153,9 +154,9 @@ export const pickerFor = (repository: Repository): new () => Picker =>
     };
 
     readonly #check = (value: readonly string[]): void => {
-      const name = this.getAttribute("name") ?? "";
+      const name = this.getAttribute("name");
       const data = new FormData();
-      for (const id of value) data.append(name, id);
+      if (name) for (const id of value) data.append(name, id);
       // The state is what formStateRestoreCallback gets back
       this.#internals.setFormValue(data, value.join(" "));
       for (const box of this.#rows.querySelectorAll("input")) {

@@ -115,6 +115,21 @@ describe.serial("Market", () => {
     release();
   });
 
+  test("each tick shows the price at the end of the history", () => {
+    expect.assertions(1);
+    const [quote] = open().quotes;
+    const release = quote.watch();
+    const prices: number[] = [];
+    const before = quote.ticks.v;
+    const observer = sub(quote.ticks, (ticks) => {
+      if (ticks > before) prices.push(quote.price.v);
+    });
+    jest.advanceTimersByTime(3 * INTERVAL);
+    dispose(observer);
+    expect(prices).toStrictEqual(quote.history.slice(-3));
+    release();
+  });
+
   test("a quote no one watches keeps its last price", () => {
     expect.assertions(2);
     const market = open();

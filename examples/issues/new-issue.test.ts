@@ -96,6 +96,18 @@ describe.serial("new issue", () => {
     expect(document.querySelector("input")!.value).toBe("");
   });
 
+  test("keeps edits made while the issue is sent", async () => {
+    expect.assertions(1);
+    using form = page();
+    form.submit("Crash on save");
+    const title = document.querySelector("input")!;
+    title.value = "Next issue";
+    title.dispatchEvent(new window.Event("input", { bubbles: true }));
+    form.sent[0].resolve(ISSUE);
+    await settle();
+    expect(title.value).toBe("Next issue");
+  });
+
   test("Create reads as unavailable while the issue is sent", async () => {
     expect.assertions(1);
     using form = page();

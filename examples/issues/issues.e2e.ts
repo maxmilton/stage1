@@ -71,6 +71,31 @@ test.describe("issues", () => {
     await expect(said(page)).toHaveText("Created #1, Crash on save. Labels: docs. Assignees: ada.");
   });
 
+  test("renaming a picker updates its form entries immediately", async ({ page }) => {
+    const entries = await page.evaluate(() => {
+      const picker = document.querySelector("repo-picker")!;
+      const data = () => [...new FormData(document.querySelector("form")!).entries()];
+      picker.setAttribute("name", "tags");
+      const renamed = data();
+      picker.removeAttribute("name");
+      return [renamed, data()];
+    });
+    const fields = [
+      ["title", ""],
+      ["body", ""],
+    ];
+    expect(entries).toStrictEqual([[...fields, ["tags", "bug"]], fields]);
+  });
+
+  test("a successful create keeps picks made while sending", async ({ page }) => {
+    await typeTitle(page, "Crash on save");
+    await create(page).click();
+    await box(page, "Documentation").click();
+    await page.clock.runFor(LATENCY);
+    await expect(said(page)).toContainText("Labels: bug.");
+    await expect(box(page, "Documentation")).toBeChecked();
+  });
+
   test("a pick's input event, which leaves the element, reads the new value", async ({ page }) => {
     await page.evaluate(() => {
       const seen: string[] = [];

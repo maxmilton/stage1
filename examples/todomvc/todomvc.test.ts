@@ -793,6 +793,17 @@ describe.serial("TodoMVC", () => {
       expect(app.titles()).toStrictEqual(["a", "from the other tab"]);
     });
 
+    test("Back from the page cache picks up changes missed while frozen", () => {
+      expect.assertions(2);
+      using app = mounted();
+      app.add("a");
+      app.store([{ id: "9", title: "b", completed: false }]);
+      window.dispatchEvent(Object.assign(new window.Event("pageshow"), { persisted: false }));
+      expect(app.titles()).toStrictEqual(["a"]);
+      window.dispatchEvent(Object.assign(new window.Event("pageshow"), { persisted: true }));
+      expect(app.titles()).toStrictEqual(["b"]);
+    });
+
     test("writing another key repaints nothing", () => {
       expect.assertions(1);
       using app = mounted();
@@ -893,6 +904,7 @@ describe.serial("TodoMVC", () => {
       app[Symbol.dispose]();
       app.store([]);
       otherTab();
+      window.dispatchEvent(Object.assign(new window.Event("pageshow"), { persisted: true }));
       expect(todoList.childElementCount).toBe(1);
     });
   });
