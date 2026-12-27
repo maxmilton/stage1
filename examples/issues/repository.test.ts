@@ -2,6 +2,7 @@
 // says, aborted or not, as a server's answer already on its way would.
 
 import { describe, expect, test } from "bun:test";
+import { dispose, sub } from "stage1/lite";
 import { LISTS } from "./fake.ts";
 import { createRepository, type Lists } from "./repository.ts";
 
@@ -28,6 +29,45 @@ const settle = (): Promise<void> =>
 const OTHER: Lists = { labels: [{ id: "wontfix", name: "Won't fix" }], members: [] };
 
 describe("repository", () => {
+  test("a hold acquired during abort can publish its lists", async () => {
+    expect.assertions(1);
+    const { repository, requests } = answered();
+    const release = repository.hold();
+    let renewed!: () => void;
+    requests[0].abort.addEventListener("abort", () => {
+      renewed = repository.hold();
+    });
+    release();
+    requests[1].resolve(OTHER);
+    await settle();
+    expect(repository.lists.v).toBe(OTHER);
+    renewed();
+  });
+
+  test("a reload from an abort listener supersedes the outer reload", () => {
+    expect.assertions(1);
+    const { repository, requests } = answered();
+    const release = repository.hold();
+    requests[0].abort.addEventListener("abort", repository.reload);
+    repository.reload();
+    release();
+    expect(requests.map((request) => request.abort.aborted)).toEqual([true, true]);
+  });
+
+  test("releasing on the loading notification prevents the new request", async () => {
+    expect.assertions(1);
+    const { repository, requests } = answered();
+    const release = repository.hold();
+    requests[0].resolve(LISTS);
+    await settle();
+    const observer = sub(repository.lists, (value) => {
+      if (value === "loading") release();
+    });
+    repository.reload();
+    dispose(observer);
+    expect(requests).toHaveLength(1);
+  });
+
   test("a load that lands after the last release is dropped", async () => {
     expect.assertions(1);
     const { repository, requests } = answered();

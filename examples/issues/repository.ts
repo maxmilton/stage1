@@ -30,13 +30,16 @@ export interface Repository {
 
 export const createRepository = (load: Load): Repository => {
   const lists = signal<Lists | "loading" | "failed">("loading");
-  // The latest load's; it lands only while it is the latest
+  // Abort listeners and observers of "loading" can release or replace the load synchronously.
   let controller: AbortController | undefined;
   const reload = (): void => {
-    controller?.abort();
+    const previous = controller;
     const current = new AbortController();
     controller = current;
+    previous?.abort();
+    if (controller !== current) return;
     set(lists, "loading");
+    if (controller !== current) return;
     load(current.signal).then(
       (loaded) => {
         if (controller === current) set(lists, loaded);
@@ -49,8 +52,9 @@ export const createRepository = (load: Load): Repository => {
   const hold = lease(() => {
     reload();
     return () => {
-      controller!.abort();
+      const last = controller!;
       controller = undefined;
+      last.abort();
     };
   });
   return { lists, hold, reload };
