@@ -255,7 +255,8 @@ cleanup returns. The ordering rule concerns invocation starts.
 Cleanup runs untracked under the rerunning effect during replacement or the disposing
 caller's ambient owner during explicit disposal. Registering a cleanup does not make its
 owner current at teardown. An active run that is disposed drains late `defer` registrations
-and its returned cleanup at completion. An active subscription also drains late resources
+and its returned cleanup at completion. This teardown holds delivery even when a scope
+body ran at rest. An active subscription also drains late resources
 created during its callback, including during reconciliation. These exceptions do not extend
 to arbitrary creation under an owner that dies inside `within`.
 

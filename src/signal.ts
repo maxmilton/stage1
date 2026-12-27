@@ -248,8 +248,8 @@ const init = (n: Node): Node => {
     tracker = pt;
     runId = pr;
     if (process.env.NODE_ENV !== "production") checkReturn(n);
-    // An active body can finish after disposal and leave new links, children or a cleanup.
-    if (n.f & F.Disposed) destroy(n);
+    // A self-disposed scope needs a hold for late cleanup even when its body ran at rest.
+    if (n.f & F.Disposed) dispose(n as unknown as Effect | Scope);
     else if (n.f & F.Marked) repair(n);
     if (n.f & F.Runner) leave();
     // Release the one-shot scope body and its captures.
@@ -259,7 +259,7 @@ const init = (n: Node): Node => {
     tracker = pt;
     runId = pr;
     depth = d;
-    dispose(n as unknown as Effect);
+    dispose(n as unknown as Effect | Scope);
     throw error;
   }
   return n;

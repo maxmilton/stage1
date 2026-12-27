@@ -3118,6 +3118,52 @@ describe("disposal", () => {
     expect(runs).toBe(1);
   });
 
+  test("a self-disposed scope holds delivery through its late cleanups at rest", () => {
+    expect.assertions(1);
+    const source = signal(0);
+    const log: string[] = [];
+    const observer = sub(source, (value) => {
+      if (value) log.push("delivery");
+    });
+    try {
+      scope(() => {
+        dispose(owner() as Scope);
+        defer(() => {
+          set(source, 1);
+          log.push("deferred");
+        });
+        return () => {
+          log.push("returned");
+        };
+      });
+      expect(log).toEqual(["deferred", "returned", "delivery"]);
+    } finally {
+      dispose(observer);
+    }
+  });
+
+  test("a subscriber failure from late cleanup reaches the caller of scope", () => {
+    expect.assertions(1);
+    const source = signal(0);
+    const failure = new Error("delivery");
+    const observer = sub(source, (value) => {
+      if (value) throw failure;
+    });
+    try {
+      const result = attempt(() =>
+        scope(() => {
+          dispose(owner() as Scope);
+          return () => {
+            set(source, 1);
+          };
+        }),
+      );
+      expect(result).toBe(failure);
+    } finally {
+      dispose(observer);
+    }
+  });
+
   test("a scope disposed during its own body (its owner effect disposed from it in a re-run)", () => {
     expect.assertions(1);
     const a = signal(0);
