@@ -6,8 +6,8 @@
 // `NODE_ENV=production bun test` (the production-only tests run; dev checks skip).
 // Public rule IDs refer to docs/signal-semantics.md. Black-box regressions here supplement that
 // contract; the Implementation and Characterization groups may change with the algorithm.
-// The reduced-mask rollover probe changes only the run-id mask and states an acceptance target
-// with test.failing; its failure is a known limitation, not a required runtime behavior.
+// The rollover probes reduce only the run-id mask. Each test.failing states an acceptance
+// target for LIMIT-04. Its failure records the current defect.
 
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as semilite from "../../src/semilite/signal.ts";
@@ -2179,40 +2179,136 @@ const faulty = await ((): Promise<Faulty> => {
   return loadCopy<Faulty>(code);
 })();
 
-// LIMIT-04: change only the identifier mask, not tracking or delivery. This reproduces identifier
-// reuse cheaply; it is not a billion-run endurance test. A changed fixture fails before test.failing.
-const stampMask = /^ {2}Mask = 0x3fffffff,$/gmu;
-if (faultSource.match(stampMask)?.length !== 1) {
-  throw new Error("LIMIT-04 fixture must replace exactly one run-id mask");
-}
-const reduced = await loadCopy<typeof Core>(faultSource.replace(stampMask, "  Mask = 0xf,"));
-describe("reduced run-id mask", () => {
-  let seen: number[];
-  beforeEach(() => {
-    const s = reduced.signal(0);
-    reduced.dispose(
-      reduced.effect(() => {
-        reduced.get(s);
-      }),
-    ); // source retains this run's stamp
+// LIMIT-04: run the probes before the inverted assertions so fixture failures stay visible.
+type StampCore = Pick<
+  typeof Core,
+  "signal" | "computed" | "effect" | "dispose" | "get" | "set" | "batch"
+>;
+const reducedCopy = (source: string, sites: number) => {
+  const mask = "0x3fffffff";
+  if (source.split(mask).length !== sites + 1) throw new Error("Unexpected LIMIT-04 mask sites");
+  return loadCopy<StampCore>(source.replaceAll(mask, "0xf"));
+};
+const semiSource = await Bun.file(`${import.meta.dir}/../../src/semilite/signal.ts`).text();
+const fullReduced = await reducedCopy(faultSource, 1);
+const semiReduced = await reducedCopy(semiSource.replaceAll('from "../', 'from "./'), 2);
+describe.each([
+  ["full", fullReduced],
+  ["semilite", semiReduced],
+] as const)("[LIMIT-04] %s tracking identifier rollover", (_tier, reduced) => {
+  // With four bits the next frame after these fifteen reuses the suspending frame's ID.
+  const advance = (): void => {
     for (let i = 0; i < 15; i++) reduced.dispose(reduced.effect(() => {}));
-    seen = [];
-    const handle = reduced.effect(() => {
-      seen.push(reduced.get(s));
-    }); // reuses the old subscriber's stamp
-    try {
-      reduced.set(s, 1);
-    } finally {
-      reduced.dispose(handle);
-    }
+  };
+
+  describe("idle source", () => {
+    let seen: number[];
+    beforeEach(() => {
+      const s = reduced.signal(0);
+      reduced.dispose(
+        reduced.effect(() => {
+          reduced.get(s);
+        }),
+      );
+      advance();
+      seen = [];
+      const handle = reduced.effect(() => {
+        seen.push(reduced.get(s));
+      });
+      try {
+        reduced.set(s, 1);
+      } finally {
+        reduced.dispose(handle);
+      }
+    });
+
+    test.failing("[OBS-01] an idle source keeps its new subscriber after ID reuse", () => {
+      expect(seen).toEqual([0, 1]);
+    });
   });
 
-  test.failing(
-    "Known limitation [LIMIT-04]: a new subscriber survives reduced-mask identifier reuse",
-    () => {
-      expect(seen).toEqual([0, 1]);
-    },
-  );
+  describe("nested mutation", () => {
+    let seen: number[];
+    beforeEach(() => {
+      const s = reduced.signal(0);
+      seen = [];
+      const h = reduced.effect(() => {
+        if (seen.length === 0) {
+          reduced.get(s);
+          advance();
+          reduced.dispose(
+            reduced.effect(() => {
+              reduced.set(s, 1);
+              reduced.get(s);
+            }),
+          );
+        }
+        seen.push(reduced.get(s));
+      });
+      // Restoring the first read leaves the outer run's second read unsatisfied.
+      reduced.set(s, 0);
+      reduced.dispose(h);
+    });
+
+    test.failing("[OBS-02] the outer reread survives a nested write and read", () => {
+      expect(seen).toEqual([1, 0]);
+    });
+  });
+
+  describe("failure identity", () => {
+    let cached: number[];
+    let fresh: number[];
+    beforeEach(() => {
+      const input = reduced.signal(0);
+      const other = reduced.signal(0);
+      let evaluations = 0;
+      let runs = 0;
+      const c = reduced.computed(() => {
+        reduced.get(input);
+        evaluations++;
+        // oxlint-disable-next-line typescript/only-throw-error -- COMP-01 distinguishes two throws of NaN.
+        throw Number.NaN;
+      });
+      const readFailure = (): void => {
+        try {
+          reduced.get(c);
+        } catch (error) {
+          if (Number.isNaN(error)) return;
+          throw error;
+        }
+        throw new Error("Expected the computed to throw NaN");
+      };
+      // Prime the cache so the nested read stamps c without starting another evaluation.
+      readFailure();
+      const h = reduced.effect(() => {
+        reduced.get(other);
+        if (runs++ === 0) {
+          advance();
+          reduced.dispose(reduced.effect(readFailure));
+        }
+        readFailure();
+        readFailure();
+      });
+      reduced.batch(() => {
+        reduced.set(other, 1);
+        reduced.set(other, 0);
+      });
+      cached = [evaluations, runs];
+      reduced.set(input, 1);
+      fresh = [evaluations, runs];
+      reduced.dispose(h);
+      reduced.dispose(c);
+    });
+
+    test("[COMP-01] a cached thrown NaN satisfies the same observation", () => {
+      expect.assertions(1);
+      expect(cached).toEqual([1, 1]);
+    });
+
+    test.failing("[OBS-01, COMP-01] a fresh thrown NaN invalidates the outer reader", () => {
+      expect(fresh).toEqual([2, 2]);
+    });
+  });
 });
 
 // A persistent fault, as a real overflow at one stack height (finite, so a core that retries
