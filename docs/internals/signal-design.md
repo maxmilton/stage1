@@ -87,7 +87,7 @@ forces only its direct subscribers.
 An optimization can omit a runner with a single, satisfied observation after refreshing
 its source on valid demand. It must also preserve other paths, outstanding force, pending
 requests and future invalidations. A computed with no reader demanding it must stay lazy.
-The [equal-path witness](../test/fixtures/signal-contract.ts) checks both reasons for delivery
+The [equal-path witness](../../test/fixtures/signal-contract.ts) checks both reasons for delivery
 and the matching case after repair.
 
 ### Multiple reads in one run
@@ -127,7 +127,7 @@ represent that fact for eligibility. Detecting the conflict still requires a sec
 A write restored between two reads of the same ordinary value adds no conflicting
 observation. Any representation must also preserve source membership, force, dynamic removal,
 partial execution, pending checks and the distinction between return and throw. Development
-diagnostics in [task](../src/composables/task.ts) inspect the latest read in the active
+diagnostics in [task](../../src/composables/task.ts) inspect the latest read in the active
 prefix, so losing that information can produce false self-write warnings.
 
 ## Validation demand decisions
@@ -277,7 +277,7 @@ For example, let a scheduled effect read a parity computed and a second signal. 
 the input from 0 to 1 and then 2. The first change requests delivery. At commit the parity
 matches again, so the effect skips execution. Triggering the second signal while that same
 request is pending requires delivery even though parity matches. Either way, the next
-change to 3 can request a new check. See the [renewal witness](../test/fixtures/signal-contract.ts).
+change to 3 can request a new check. See the [renewal witness](../../test/fixtures/signal-contract.ts).
 
 This can change what a getter samples. Suppose the getter also reads a clock. An
 intermediate write while a request is pending need not evaluate the getter. A synchronous
@@ -312,16 +312,16 @@ resolution, replace the limitation with an ordinary regression test.
 
 | Obligation                       | Start here                                                                                                                                                                          |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DOMAIN-01, VAL-01                | [Types](../test/unit/signal-types.test.ts), [lite contract](../test/unit/lite-contract.test.ts)                                                                                     |
-| OBS-01, OBS-02, COMP-01          | [Public observations](../test/fixtures/signal-contract.ts), [history models](../test/unit/signal-history.test.ts)                                                                   |
-| RUN-01, RUN-02, BATCH-01, ERR-01 | [Full](../test/unit/signal.test.ts), [semilite](../test/unit/semilite-signal.test.ts), [lite](../test/unit/lite-signal.test.ts), [ultralite](../test/unit/ultralite-signal.test.ts) |
-| OWN-01, LIFE-01, CTX-01          | [Ownership](../test/unit/signal.test.ts), [`within`](../test/unit/within.test.ts), [context](../test/unit/context.test.ts), [reconciliation](../test/unit/reconcile.test.ts)        |
-| SCHED-01                         | [Manual and host schedulers](../test/unit/signal-scheduled.test.ts)                                                                                                                 |
-| FREEDOM-01                       | [Adversarial tests and positive controls](../test/unit/signal-adversarial.test.ts)                                                                                                  |
+| DOMAIN-01, VAL-01                | [Types](../../test/unit/signal-types.test.ts), [lite contract](../../test/unit/lite-contract.test.ts)                                                                                     |
+| OBS-01, OBS-02, COMP-01          | [Public observations](../../test/fixtures/signal-contract.ts), [history models](../../test/unit/signal-history.test.ts)                                                                   |
+| RUN-01, RUN-02, BATCH-01, ERR-01 | [Full](../../test/unit/signal.test.ts), [semilite](../../test/unit/semilite-signal.test.ts), [lite](../../test/unit/lite-signal.test.ts), [ultralite](../../test/unit/ultralite-signal.test.ts) |
+| OWN-01, LIFE-01, CTX-01          | [Ownership](../../test/unit/signal.test.ts), [`within`](../../test/unit/within.test.ts), [context](../../test/unit/context.test.ts), [reconciliation](../../test/unit/reconcile.test.ts)        |
+| SCHED-01                         | [Manual and host schedulers](../../test/unit/signal-scheduled.test.ts)                                                                                                                 |
+| FREEDOM-01                       | [Adversarial tests and positive controls](../../test/unit/signal-adversarial.test.ts)                                                                                                  |
 
 ### Executable adversarial evidence
 
-The [portable suite](../test/unit/signal-portable.test.ts) runs public witnesses against
+The [portable suite](../../test/unit/signal-portable.test.ts) runs public witnesses against
 source and minified production modules. The fixtures collect results before asserting.
 A mutant must transform, import and finish the scenario before its wrong result counts as
 a detection. Positive controls vary permitted choices such as validation order.
@@ -332,7 +332,7 @@ callback-write, nested-error and handle-replacement programs have different requ
 observations in those two models. Cross-tier negative controls reject the other model's
 observations without treating its otherwise conforming implementation as defective.
 Only the held tiers run batch, force and scheduled-subscription witnesses. The
-[ultralite history model](../test/unit/ultralite-history.test.ts) uses a single-slot oracle
+[ultralite history model](../../test/unit/ultralite-history.test.ts) uses a single-slot oracle
 with recursive writes, throwing callbacks and stale-handle disposal, rather than the
 held-tier model's histories and outer delivery boundaries.
 
@@ -349,7 +349,7 @@ returns separately under reentrant disposal. Reverse independent creation or wri
 and insert unrelated readers. Verify each execution against the contract. Competing writers
 can produce distinct valid final states, and equal final states can hide extra invocations.
 
-[Mechanism tests](../test/unit/signal-mechanisms.test.ts) inspect internal representation.
+[Mechanism tests](../../test/unit/signal-mechanisms.test.ts) inspect internal representation.
 Update them when the mechanism changes. External framework suites supply comparisons,
 including behavior outside Stage1's supported domain.
 
@@ -364,8 +364,8 @@ including behavior outside Stage1's supported domain.
   validation and nested ownership teardown. Full uses iterative walks for established
   dependencies. Semilite can recurse through validation and branches.
 - Measure a complete batch, including release and any intermediate demand. Count callbacks
-  and getter evaluations independently of traversal work. Check [consumer bundles](../test/unit/dist.test.ts)
-  and [benchmark](../bench/README.md) each affected engine and export set separately.
+  and getter evaluations independently of traversal work. Check [consumer bundles](../../test/unit/dist.test.ts)
+  and [benchmark](../../bench/README.md) each affected engine and export set separately.
 
 ## Known limitations and proposed changes
 

@@ -1,4 +1,4 @@
-// Shared signal clauses from docs/signal-semantics.md, with each test gated by tier capabilities.
+// Shared signal clauses from docs/internals/signal-semantics.md, with each test gated by tier capabilities.
 // Rule IDs identify conformance coverage; diagnostics and memory checks have separate groups.
 // The subscription contract stage1/lite promises, run on both tiers (stage1's `sub()` keeps it
 // too, apart from ownership) and on stage1/ultralite wherever a test needs only one subscription

@@ -4,7 +4,7 @@
 // The cycle cases (`mayNotTerminate`) run in-process too: dev builds throw at their bound and
 // production builds reach the suite's guard, both in ms.
 // This external suite is adapter-dependent coverage, not the definition of stage1's contract:
-// docs/signal-semantics.md is normative. Behavior probes characterize current choices, including
+// docs/internals/signal-semantics.md is normative. Behavior probes characterize current choices, including
 // choices FREEDOM-01 leaves open; unsupported cases below record known limitations.
 // oxlint-disable node/no-process-env
 

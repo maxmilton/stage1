@@ -7,7 +7,7 @@
 // stage1 alone; each tier's own group pins where it differs. Most tests drive a manual scheduler;
 // some run the default (queueMicrotask). Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the dev checks groups skip).
-// SCHED-01 in docs/signal-semantics.md states the supported scheduler contract. Link identity is
+// SCHED-01 in docs/internals/signal-semantics.md states the supported scheduler contract. Link identity is
 // an implementation check and collectability is a runtime-specific quality check.
 
 import { describe, expect, spyOn, test } from "bun:test";

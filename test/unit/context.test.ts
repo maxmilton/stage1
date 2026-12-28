@@ -1,6 +1,6 @@
 // Context (context, provide, inject) and ownerOf, the owner walk inject uses (src/signal.ts). Run in both modes: `bun test`
 // and `NODE_ENV=production bun test` (the dev checks group skips).
-// OWN-01 and CTX-01 in docs/signal-semantics.md cover ownership and context observations. Tests
+// OWN-01 and CTX-01 in docs/internals/signal-semantics.md cover ownership and context observations. Tests
 // named Implementation inspect replaceable storage; memory checks are runtime-specific quality
 // coverage, and production misuse is characterization rather than supported behavior.
 

@@ -4,7 +4,7 @@
 // node and link fields and the "faults" group runs a copy of src/signal.ts with errors injected at
 // its functions' heads (white-box). Run in both modes: `bun test` (dev checks on) and
 // `NODE_ENV=production bun test` (the production-only tests run; dev checks skip).
-// Public rule IDs refer to docs/signal-semantics.md. Black-box regressions here supplement that
+// Public rule IDs refer to docs/internals/signal-semantics.md. Black-box regressions here supplement that
 // contract; the Implementation and Characterization groups may change with the algorithm.
 // The rollover probes reduce only the run-id mask. Each test.failing states an acceptance
 // target for LIMIT-04. Its failure records the current defect.

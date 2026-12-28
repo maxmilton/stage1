@@ -7,7 +7,7 @@
 // can overflow. Writing a list's items from its own callbacks can reenter reconciliation,
 // which is unsupported and throws in development.
 //
-// See ../../docs/signal-semantics.md for the contract and ../../docs/signal-design.md
+// See ../../docs/internals/signal-semantics.md for the contract and ../../docs/internals/signal-design.md
 // for the design and limits.
 //
 // I1 The signal is its own subscription handle. Disposing an old handle stops the

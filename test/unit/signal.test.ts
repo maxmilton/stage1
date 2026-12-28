@@ -1,4 +1,4 @@
-// Black-box coverage of docs/signal-semantics.md: rule IDs identify public conformance examples.
+// Black-box coverage of docs/internals/signal-semantics.md: rule IDs identify public conformance examples.
 // Characterization and Known limitation tests retain current behavior without making promises;
 // Quality groups check bounded scale/retention, and Diagnostics groups cover invalid usage.
 // The signal core's regressions: ordering, ownership, teardown order, keep-alive computeds,

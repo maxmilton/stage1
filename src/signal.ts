@@ -6,7 +6,7 @@
 // runner, we can check it directly. Otherwise we mark candidates and queue runners.
 // A queued runner may already be current or disposed by the time its turn arrives.
 //
-// See ../docs/signal-semantics.md for the contract and ../docs/signal-design.md for examples
+// See ../docs/internals/signal-semantics.md for the contract and ../docs/internals/signal-design.md for examples
 // and limits. These implementation invariants assume the native stack has room to finish.
 //
 // I1  Marking follows newly marked computeds to their subscribers and stops at targets

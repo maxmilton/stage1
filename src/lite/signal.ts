@@ -3,7 +3,7 @@
 // `set` returns. During a callback or batch, writes queue observed sources for later
 // delivery. Initial calls from `sub` and `scheduledSub` are always synchronous.
 //
-// See ../../docs/signal-semantics.md for the contract and ../../docs/signal-design.md
+// See ../../docs/internals/signal-semantics.md for the contract and ../../docs/internals/signal-design.md
 // for the design and limits. These invariants explain the shared state in this tier.
 //
 // I1 A pass walks the current source's targets before popping the next pending source.

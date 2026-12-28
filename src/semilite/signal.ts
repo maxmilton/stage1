@@ -1,7 +1,7 @@
 // Semilite has signals, computeds, effects, and subscriptions without an ownership tree.
 // Rerunning or disposing an effect does not dispose runners it created. Observation,
 // batching, and scheduling follow the same rules as full.
-// See ../../docs/signal-semantics.md for the contract and ../../docs/signal-design.md
+// See ../../docs/internals/signal-semantics.md for the contract and ../../docs/internals/signal-design.md
 // for the design and limits.
 //
 // A differing write updates storage immediately. At rest, if the only subscriber is a
