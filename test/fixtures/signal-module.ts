@@ -1,6 +1,5 @@
-// Test-only module copies: public witnesses share APIs, while source edits remain explicit here
-// and at their call sites. A failed transform or build must fail before a semantic assertion.
-import type * as Full from "../../src/signal.ts";
+// Load test-only module copies before running the witnesses. A failed transform, build, or
+// import must never satisfy an inverted assertion.
 
 /** Replaces one known source site; a moved implementation requires an explicit fixture update. */
 export const replaceOnce = (source: string, before: string, after: string): string => {
@@ -21,9 +20,9 @@ const loadJavaScript = async <T>(code: string): Promise<T> => {
 };
 
 /** Builds the actual export surface with the production define and minification. */
-export const loadProduction = async <T>(entry: string | URL): Promise<T> => {
+export const loadProduction = async <T>(entry: URL): Promise<T> => {
   const out = await Bun.build({
-    entrypoints: [entry instanceof URL ? Bun.fileURLToPath(entry) : entry],
+    entrypoints: [Bun.fileURLToPath(entry)],
     target: "browser",
     define: { "process.env.NODE_ENV": '"production"' },
     minify: true,
@@ -32,15 +31,17 @@ export const loadProduction = async <T>(entry: string | URL): Promise<T> => {
   return loadJavaScript<T>(await out.outputs[0].text());
 };
 
-/** Loads a full-core experiment. Transforms and imports are outside inverted assertions. */
-export const loadFullVariant = async (
+/** Loads an edited copy of a signal core in the current build mode. */
+export const loadVariant = async <T>(
+  entry: URL,
   transform: (source: string) => string,
-): Promise<typeof Full> => {
-  const original = await Bun.file(new URL("../../src/signal.ts", import.meta.url)).text();
+): Promise<T> => {
+  const original = await Bun.file(entry).text();
+  // A blob URL has no directory. Resolve relative imports against the original module.
   const code = transform(original).replaceAll(
-    /(?<= from ")\.\/(?=[^"]+")/gu,
-    new URL("../../src/", import.meta.url).href,
+    /(?<= from ")\.{1,2}\/[^"]+/gu,
+    (path) => new URL(path, entry).href,
   );
   const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code);
-  return loadJavaScript<typeof Full>(js);
+  return loadJavaScript<T>(js);
 };

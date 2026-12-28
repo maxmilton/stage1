@@ -15,7 +15,7 @@ import {
   sharedCases,
   ultraliteCases,
 } from "../fixtures/signal-contract.ts";
-import { loadFullVariant, replaceOnce } from "../fixtures/signal-module.ts";
+import { loadVariant, replaceOnce } from "../fixtures/signal-module.ts";
 
 // Shared fixtures consume only their declared public subset; no handle crosses module copies.
 const contracts = [...basicCases, ...sharedCases, ...fullCases] as readonly ContractCase<FullAPI>[];
@@ -190,11 +190,12 @@ const mutations: readonly Mutation[] = [
 ];
 
 // Transformation, compilation and imports are ordinary setup failures, never successful kills.
+const entry = new URL("../../src/signal.ts", import.meta.url);
 const faulty = await Promise.all(
   mutations.map(async (mutation) => ({
     name: mutation.name,
     witness: mutation.witness,
-    api: await loadFullVariant(mutation.transform),
+    api: await loadVariant<typeof full>(entry, mutation.transform),
   })),
 );
 
@@ -214,13 +215,13 @@ describe("public witnesses reject semantic mutations", () => {
   }
 });
 
-const firstError = await loadFullVariant((source) =>
+const firstError = await loadVariant<typeof full>(entry, (source) =>
   replaceOnce(source, "      error = thrown;", "      if (error === queue) error = thrown;"),
 );
 
 // Only marked, still-recorded dependencies are refreshed. This tests admissible demand timing;
 // passing bounded witnesses does not certify this recursive experiment for deep graphs or speed.
-const validateOldDependencies = await loadFullVariant((source) =>
+const validateOldDependencies = await loadVariant<typeof full>(entry, (source) =>
   replaceOnce(
     source,
     "const changed = (target: Node): boolean => {",
@@ -233,7 +234,7 @@ const validateOldDependencies = await loadFullVariant((source) =>
 
 // Extra records may change traversal work, but cannot conceal another unsatisfied observation.
 // This is a bounded representation control, not a recommendation for its allocation costs.
-const recordEveryRead = await loadFullVariant((source) =>
+const recordEveryRead = await loadVariant<typeof full>(entry, (source) =>
   replaceOnce(source, "  } else if (source.o !== runId) {", "  } else {"),
 );
 

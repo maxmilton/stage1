@@ -33,6 +33,7 @@ import {
 } from "../../src/signal.ts";
 import type * as Core from "../../src/signal.ts";
 import { captureReports } from "../fixtures/reports.ts";
+import { loadVariant } from "../fixtures/signal-module.ts";
 
 // oxlint-disable-next-line node/no-process-env
 const PROD = process.env.NODE_ENV === "production";
@@ -2133,11 +2134,6 @@ const HEADS: Record<Site, RegExp> = {
   update: /^const update = \(runner: Node, po: Node \| undefined\): void => \{\n/mu,
   climb: /^ {4}ancestor = ancestor\.o as Node \| undefined\n {2}\) \{\n/mu,
 };
-const faultSource = await Bun.file(`${import.meta.dir}/../../src/signal.ts`).text();
-/** Sites whose head is in src/signal.ts exactly once (a renamed function shows up here). */
-const found = SITES.filter(
-  (site) => faultSource.match(new RegExp(HEADS[site], "gmu"))?.length === 1,
-);
 interface Faulty {
   signal: typeof signal;
   get: typeof get;
@@ -2149,49 +2145,37 @@ interface Faulty {
   FAULT: Record<Site | "thrown", number>;
 }
 
-/** Loads a test-only source copy; resolving and transpiling happen outside expected failures. */
-const loadCopy = async <T>(source: string): Promise<T> => {
-  // A blob URL has no directory: its relative imports (./dev.ts) resolve from src/ instead.
-  const code = source.replaceAll(
-    /(?<= from ")\.\/(?=[^"]+")/gu,
-    `${Bun.pathToFileURL(`${import.meta.dir}/../../src`).href}/`,
-  );
-  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code);
-  const url = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
-  try {
-    return (await import(url)) as T;
-  } finally {
-    URL.revokeObjectURL(url);
+const fullEntry = new URL("../../src/signal.ts", import.meta.url);
+const semiEntry = new URL("../../src/semilite/signal.ts", import.meta.url);
+const found: Site[] = [];
+const faulty = await loadVariant<Faulty>(fullEntry, (source) => {
+  let code = source;
+  for (const site of SITES) {
+    const head = HEADS[site];
+    if (source.match(new RegExp(head, "gmu"))?.length === 1) {
+      found.push(site);
+      code = code.replace(
+        head,
+        (line) =>
+          `${line}  if (FAULT.${site} > 0) { FAULT.${site}--; FAULT.thrown++; throw new RangeError("simulated"); }\n`,
+      );
+    }
   }
-};
-
-/** The faulty copy, loaded from a blob URL as JavaScript (no file is written). */
-const faulty = await ((): Promise<Faulty> => {
-  let code = faultSource;
-  for (const site of found) {
-    code = code.replace(
-      HEADS[site],
-      (line) =>
-        `${line}  if (FAULT.${site} > 0) { FAULT.${site}--; FAULT.thrown++; throw new RangeError("simulated"); }\n`,
-    );
-  }
-  code += "\nexport const FAULT = { changed: 0, run: 0, update: 0, climb: 0, thrown: 0 };\n";
-  return loadCopy<Faulty>(code);
-})();
+  return `${code}\nexport const FAULT = { changed: 0, run: 0, update: 0, climb: 0, thrown: 0 };\n`;
+});
 
 // LIMIT-04: run the probes before the inverted assertions so fixture failures stay visible.
 type StampCore = Pick<
   typeof Core,
   "signal" | "computed" | "effect" | "dispose" | "get" | "set" | "batch"
 >;
-const reducedCopy = (source: string, sites: number) => {
+const reduceMask = (source: string, sites: number) => {
   const mask = "0x3fffffff";
   if (source.split(mask).length !== sites + 1) throw new Error("Unexpected LIMIT-04 mask sites");
-  return loadCopy<StampCore>(source.replaceAll(mask, "0xf"));
+  return source.replaceAll(mask, "0xf");
 };
-const semiSource = await Bun.file(`${import.meta.dir}/../../src/semilite/signal.ts`).text();
-const fullReduced = await reducedCopy(faultSource, 1);
-const semiReduced = await reducedCopy(semiSource.replaceAll('from "../', 'from "./'), 2);
+const fullReduced = await loadVariant<StampCore>(fullEntry, (source) => reduceMask(source, 1));
+const semiReduced = await loadVariant<StampCore>(semiEntry, (source) => reduceMask(source, 2));
 describe.each([
   ["full", fullReduced],
   ["semilite", semiReduced],

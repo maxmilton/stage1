@@ -18,25 +18,9 @@ import {
 } from "reactive-framework-test-suite";
 import * as source from "../../src/signal.ts";
 import { captureReports } from "../fixtures/reports.ts";
+import { loadProduction } from "../fixtures/signal-module.ts";
 
 // TODO: Reuse or share code with test/unit/semilite-conformance.test.ts to reduce duplication.
-
-/** Bundle the source with development checks disabled for a second run in the same process. */
-const buildProduction = async (): Promise<typeof source> => {
-  const out = await Bun.build({
-    entrypoints: [`${import.meta.dir}/../../src/signal.ts`],
-    target: "browser",
-    define: { "process.env.NODE_ENV": '"production"' },
-    minify: true,
-  });
-  const code = await out.outputs[0].text();
-  const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-  try {
-    return (await import(url)) as typeof source;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-};
 
 const adapter = (api: typeof source): ReactiveFramework => ({
   name: "stage1",
@@ -72,7 +56,11 @@ const adapter = (api: typeof source): ReactiveFramework => ({
 
 const frameworks: [string, ReactiveFramework, boolean][] = [
   ["source", adapter(source), process.env.NODE_ENV !== "production"],
-  ["production build", adapter(await buildProduction()), false],
+  [
+    "production build",
+    adapter(await loadProduction<typeof source>(new URL("../../src/signal.ts", import.meta.url))),
+    false,
+  ],
 ];
 
 // Writing inside a computed's getter, which dev builds refuse with a throw ("set inside a
