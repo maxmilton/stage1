@@ -706,6 +706,24 @@ describe("cleanups", () => {
     expect(seen).toEqual([1]);
   });
 
+  test("[CTX-01] a child's cleanup sees the replacement value when the effect reruns", () => {
+    expect.assertions(1);
+    const key = context<number>();
+    const active = signal(true);
+    let seen: number | undefined;
+    const handle = effect(() => {
+      if (!get(active)) return;
+      provide(key, 1);
+      scope(() => () => {
+        seen = inject(key);
+      });
+      provide(key, 2);
+    });
+    set(active, false);
+    dispose(handle);
+    expect(seen).toBe(2);
+  });
+
   test("a child's cleanup in an effect's re-run misses a value provided after the child", () => {
     expect.assertions(1);
     const key = context<number>();

@@ -2068,13 +2068,10 @@ describe("Implementation: mechanisms", () => {
   });
 });
 
-// ── Characterization: what the core chose where its header leaves the answer open ──
-
-describe("characterization", () => {
-  // One subscriber: the write runs the effect alone; two: another effect ran before it in the same
-  // flush, so a stale owner would adopt what the cleanup made
+describe("[LIFE-01] replacement ownership", () => {
+  // Exercise direct delivery and a drain shared with another runner.
   test.each([1, 2])(
-    "Characterization: what a cleanup creates during its effect's re-run is disposed with that effect (%i subscribers)",
+    "the rerunning effect owns the resources its cleanup creates (%i subscribers)",
     (count) => {
       expect.assertions(1);
       const s = signal(0);
@@ -2104,7 +2101,9 @@ describe("characterization", () => {
       expect(inner).toBe(2);
     },
   );
+});
 
+describe("characterization", () => {
   // A subscription's run validates its marked computed source at its end and stays marked, so it is called
   // again with the value its own write made
   test("Characterization: a subscription on a computed whose fn writes the computed's source is called with each new value", () => {

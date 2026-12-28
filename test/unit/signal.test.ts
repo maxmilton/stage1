@@ -697,29 +697,31 @@ describe("ownership", () => {
     expect(calls).toBe(0);
   });
 
-  test("an effect made by a cleanup in the flush after effect()'s first run outlives the new effect", () => {
-    expect.assertions(1);
+  test("[LIFE-01] replacement cleanup creates a child of the host even in another effect's initial drain", () => {
+    expect.assertions(3);
     const source = signal(0);
     const other = signal(0);
+    let child: Effect | undefined;
     let runs = 0;
     const host = effect(() => {
       const value = get<number>(source);
       return () => {
         if (value === 0)
-          effect(() => {
+          child = effect(() => {
             get(other);
             runs++;
           });
       };
     });
-    // Its first run's write re-runs host after the run: no effect body runs then, so the effect
-    // host's cleanup makes is owner-less
     const writer = effect(() => {
       set(source, 1);
     });
+    expect(child && ownerOf(child)).toBe(host);
     dispose(writer);
     set(other, 1);
+    expect(runs).toBe(2);
     dispose(host);
+    set(other, 2);
     expect(runs).toBe(2);
   });
 });
