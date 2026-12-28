@@ -8,7 +8,9 @@
 
 ![Status](https://badgen.net/badge/status/alpha/blue)
 
-# stage1
+# Stage1
+
+Tiny, fast, composable primitives. Build your own web framework.
 
 Stage1 is a browser library for updating the DOM from JavaScript or TypeScript.
 Keep state in signals and update just the nodes that depend on it. Stage1 includes
@@ -1229,14 +1231,6 @@ Keep the surrounding `catch` blocks so teardown and compensation still continue.
 See [signal semantics](docs/internals/signal-semantics.md) for guarantees
 and [signal design](docs/internals/signal-design.md) for implementation limits.
 Contributors can also refer to the [glossary](docs/internals/GLOSSARY.md) and [code conventions](docs/internals/conventions.md).
-
-### TODO
-
-- Decide which template runtimes to keep
-- Document the DOM utilities
-- Add more tests
-- Compare Stage1 with `stage0` and other JS frameworks
-- Submit to <https://github.com/krausest/js-framework-benchmark>
 
 ### Bugs
 
