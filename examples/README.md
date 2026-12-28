@@ -98,7 +98,7 @@ test that example. With the library built and Playwright's Chromium and Firefox 
 
 - [Storefront](storefront/) — This tea shop has separate pages for products and the cart. Scripts on each page share a cart signal, and `localStorage` keeps tabs in sync. Read [`storefront.ts`](storefront/storefront.ts) first.
 - [Market](market/) — This dashboard shows live prices in a watchlist, a portfolio and a chart. Leases let all three share one connection to the price feed. Read [`market.ts`](market/market.ts) first.
-- [Logs](logs/) — This log viewer streams messages from a checkout service. A scheduled subscription limits redraws to one per frame. Read [`logs.ts`](logs/logs.ts) first.
+- [Logs](logs/) — This log viewer streams messages from a checkout service. A scheduled subscription uses `requestAnimationFrame` to show several batches in one paint. Read [`logs.ts`](logs/logs.ts) first.
 
 <a id="documents"></a>
 

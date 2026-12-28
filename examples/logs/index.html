@@ -126,8 +126,8 @@
     </main>
     <aside aria-label="Notes">
       <p>
-        This log viewer streams messages from a checkout service. A scheduled subscription limits
-        redraws to one per frame.
+        This log viewer streams messages from a checkout service. A scheduled subscription uses
+        <code>requestAnimationFrame</code> to show several batches in one paint.
       </p>
       <h2>Try this</h2>
       <p>
@@ -138,9 +138,9 @@
       <h2>How it works</h2>
       <p>
         In <code>tail.ts</code>, each batch changes the stored lines in place and increments a
-        signal. In <code>logs.ts</code>, <code>scheduledSub</code> waits for the next animation
-        frame before drawing the latest lines. Scrolling reuses the same rows for a different part
-        of the log.
+        signal. In <code>logs.ts</code>, <code>scheduledSub</code> paints immediately on mount.
+        Later batches share a pending frame, so the viewer draws the latest lines together.
+        Scrolling reuses the same rows for a different part of the log.
       </p>
       <section aria-labelledby="fake">
         <h2 id="fake">Fake service</h2>
