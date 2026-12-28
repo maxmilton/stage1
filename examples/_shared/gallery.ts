@@ -246,7 +246,7 @@ const picture = async (): Promise<boolean> => {
   return true;
 };
 
-/** Each card shows one example, its lesson and the JavaScript it sends. */
+/** Each card shows one example, its lesson, and the JavaScript it sends. */
 const index = async (all: readonly Sizes[], pictured: boolean): Promise<string> => {
   const image = ({ name }: Item): string =>
     pictured

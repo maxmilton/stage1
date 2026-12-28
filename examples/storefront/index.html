@@ -80,7 +80,7 @@
       </p>
       <h2>How it works</h2>
       <p>
-        The header, shelf and cart rows all import the cart from <code>storefront.ts</code>. In
+        The header, shelf, and cart rows all import the cart from <code>storefront.ts</code>. In
         <code>cart.ts</code>, <code>follow</code> uses <code>lease</code> to share the browser event
         listeners. The first caller loads the saved cart and starts listening for changes from other
         tabs. The last caller to leave stops the listeners.

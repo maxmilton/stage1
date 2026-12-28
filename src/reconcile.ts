@@ -9,7 +9,7 @@
 //   removal unless the caller disposes it. See README "Selecting a row" for lookup.
 // - The list retains the rendered array for the next diff. Pass a new array and replace
 //   changed items. Mutating an item in place leaves its row unchanged.
-// - Callbacks must neither throw nor re-enter reconciliation. Full, semilite and lite
+// - Callbacks must neither throw nor re-enter reconciliation. Full, semilite, and lite
 //   subscriptions defer delivery of writes until the callback returns. Ultralite or a
 //   direct call outside a delivery hold can re-enter immediately.
 // - Development builds guard against reentry and array mutation (./dev.ts) and restore
@@ -57,7 +57,7 @@ const markLIS = /*@__NOINLINE__*/ (positions: Int32Array): void => {
  * `drop` runs before removal, including on clear and replacement. Use only its first
  * argument, the row. Any extra arguments are unspecified.
  *
- * For row-owned resources, create a scope in `create`, store its handle on the row and
+ * For row-owned resources, create a scope in `create`, store its handle on the row, and
  * dispose it in `drop`.
  */
 export const list = <T, K extends keyof T, N extends ChildNode>(

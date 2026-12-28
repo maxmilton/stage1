@@ -22,7 +22,7 @@ const SCOPE = set(
   "applet caption html table td th marquee object template ^mi ^mo ^mn ^ms ^mtext ^annotation-xml ^foreignobject ^desc ^title",
 );
 
-/** Special elements, which stop the search for an open <li>, <dd> or <dt>. */
+/** Special elements, which stop the search for an open <li>, <dd>, or <dt>. */
 const SPECIAL = set(
   "address applet article aside blockquote body button caption center colgroup dd details dir div dl dt fieldset figcaption figure footer form frameset h1 h2 h3 h4 h5 h6 head header hgroup html iframe li listing main marquee menu nav noembed noframes noscript object ol p plaintext pre script search section select style summary table tbody td template textarea tfoot th thead title tr ul xmp ^mi ^mo ^mn ^ms ^mtext ^annotation-xml ^foreignobject ^desc ^title",
 );

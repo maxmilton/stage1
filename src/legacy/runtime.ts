@@ -18,7 +18,7 @@ export const h = <T extends Node = Element>(html: string): ChildNode & T => {
  * Collects node refs from a compiled template.
  *
  * Refs after a `<select>` with rich content (anything but option, optgroup,
- * hr, script and style) are unsupported: parsers build that content
+ * hr, script, and style) are unsupported: parsers build that content
  * differently, so the distances miss. The default runtime is not affected.
  *
  * @param root - Root node.

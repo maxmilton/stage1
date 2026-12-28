@@ -105,7 +105,7 @@ export function compile<R extends Refs<R> = object, Template extends string = st
   const refPaths: number[][] = [];
   let select: { rich: boolean; refs: boolean } | undefined;
   let closedP = 0;
-  // </p and </br in text, comments and attribute values, which are not end tags
+  // </p and </br in text, comments, and attribute values, which are not end tags
   let inertP = 0;
   let inertBr = 0;
   const totalP = template.match(P_END_RE)?.length ?? 0;

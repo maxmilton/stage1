@@ -1,5 +1,5 @@
 // `transact` adds compensation to the staging rules in ./transaction.ts. Register undo
-// actions explicitly for resources, in-place edits and other work outside staged writes.
+// actions explicitly for resources, in-place edits, and other work outside staged writes.
 // Use `defer` for cleanup on disposal or effect rerun and `tx.errdefer` for compensation
 // when a transaction or savepoint fails.
 //
@@ -80,7 +80,7 @@ const unwind = (c: Compensation[] | undefined, mark: number, error: unknown): vo
 
 /**
  * Stages writes like `transaction`. If `fn` throws, discard the writes, run the remaining
- * compensation callbacks newest first and rethrow the original error.
+ * compensation callbacks newest first, and rethrow the original error.
  */
 export const transact = <R>(fn: (tx: Transactable) => Sync<R>): R => {
   let k: ReadonlySignal<unknown>[] | undefined = [];

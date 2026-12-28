@@ -7,7 +7,7 @@
 //   });
 //
 // - `tx.get` reads the last staged value, including undefined, or the current committed
-//   value. It is untracked and takes no snapshot. Ordinary `get`, `.v` and computeds see
+//   value. It is untracked and takes no snapshot. Ordinary `get`, `.v`, and computeds see
 //   committed values only. Pass a reader into shared calculations to choose the view.
 // - `tx.transaction(fn)` opens a savepoint on the same handle. A throw restores the previous
 //   staged values, even for writes through another reference to that handle. A return
@@ -15,7 +15,7 @@
 // - The handle closes when the outer callback returns or throws. Calling any method
 //   after that throws, even if detached earlier.
 // - A throw discards staged writes and propagates. Ordinary writes, in-place mutations,
-//   external work and owned resources survive. Use `transact` to register compensation.
+//   external work, and owned resources survive. Use `transact` to register compensation.
 // - On success, publish the final value of each signal with one `set` in a shared `batch`.
 //   Subscriber errors propagate at the enclosing delivery boundary, which can be after
 //   `transaction` returns. They leave the writes committed. A failure during publication

@@ -23,7 +23,7 @@
 //
 // Lifetime
 // - Call before awaiting, while there is an owner. Wrap a sequence in one `abortable`,
-//   pass its signal to each step and check `abort.aborted` between steps. If you await
+//   pass its signal to each step, and check `abort.aborted` between steps. If you await
 //   an inner `abortable` and teardown leaves its promise pending, the outer function
 //   never resumes, even to run its `finally`.
 // - A subscription keeps its resources across callbacks. For latest-only delivery, dispose
@@ -37,9 +37,9 @@
 // - Register teardown before constructing the controller or calling `fn`. The constructor
 //   can fail and the load can dispose its own owner.
 // - V8 can share closure captures across a call. Keep handlers and controllers in clearable
-//   slots. Capturing `fn`, a handler or the promise directly can retain the whole run.
+//   slots. Capturing `fn`, a handler, or the promise directly can retain the whole run.
 // - Use the intrinsic `then` so a patched method cannot deliver synchronously or twice.
-//   See ./_internal.ts, test/unit/abortable.test.ts and test/e2e/retention.spec.ts.
+//   See ./_internal.ts, test/unit/abortable.test.ts, and test/e2e/retention.spec.ts.
 
 // oxlint-disable node/no-process-env no-use-before-define promise/avoid-new
 

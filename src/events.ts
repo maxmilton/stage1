@@ -91,7 +91,7 @@ interface Handler<T, Ev> {
  *   every caller. Pass each caller's own closure, or share one listener with `lease`.
  * - A cleanup removes what matches when it is called, a later registration included. Call it once.
  * - Do not change `options.capture` after the call: the cleanup reads it again.
- * - `listen` adds no batch, owner or tracker. Synchronous dispatch inherits the caller's context.
+ * - `listen` adds no batch, owner, or tracker. Synchronous dispatch inherits the caller's context.
  *
  * To type a custom event, declare it on the handler's parameter, or for every handler:
  *

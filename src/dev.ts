@@ -39,7 +39,7 @@ export const valueName = (value: unknown): string => {
 // ── Checkers ─────────────────────────────────────────────────────────────────
 
 /**
- * Full core (`init`, `run`): throws if `effect`, `scheduledEffect` or `scope` received an fn
+ * Full core (`init`, `run`): throws if `effect`, `scheduledEffect`, or `scope` received an fn
  * that returned neither a cleanup function nor undefined; clears that value first.
  */
 export const checkReturn = (runner: { v: unknown }): void => {
@@ -51,7 +51,7 @@ export const checkReturn = (runner: { v: unknown }): void => {
 
 /**
  * Development safeguard against runaway delivery. Full counts runner attempts, semilite
- * counts pending candidates before validation and lite counts callback attempts.
+ * counts pending candidates before validation, and lite counts callback attempts.
  * A large finite drain can also hit this limit. Ultralite delivers recursively.
  */
 export const checkCycle = (count: number, message: string): void => {
@@ -215,7 +215,7 @@ export const unwatched = <R>(fn: () => R): R => {
 
 /**
  * Full core (`create`): for a node made under `owner` while a list call runs, warns once per list
- * when its `create` calls `effect`, `sub` (or their scheduled variants), `computed` or `defer`
+ * when its `create` calls `effect`, `sub` (or their scheduled variants), `computed`, or `defer`
  * straight under a re-running wiring, not in a scope of the row's own (`unscoped`), and once per
  * list when its `update` makes anything straight under whatever runs it (never the row's).
  */

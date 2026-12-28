@@ -177,12 +177,12 @@
       <p>
         Enter Buy tea and press Enter. Add Buy milk the same way. Tick Buy tea and switch between
         Active and Completed. Under Completed, double-click Buy tea or press Edit, rename it Buy
-        coffee and press Enter. Reload and choose All.
+        coffee, and press Enter. Reload and choose All.
       </p>
       <h2>How it works</h2>
       <p>
         In <code>todomvc.ts</code>, <code>sub</code> connects the <code>todos</code> signal to the
-        rows, the count and the copy in <code>localStorage</code>. Renaming a todo replaces the
+        rows, the count, and the copy in <code>localStorage</code>. Renaming a todo replaces the
         array and updates all three. Choosing Active or Completed changes the URL. The subscription
         to <code>hash</code> calls <code>paintRows</code> to show the matching todos.
       </p>

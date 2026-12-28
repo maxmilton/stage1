@@ -96,7 +96,7 @@ export interface Effect {
   readonly [brand]: "effect";
 }
 
-/** Blocks nested delivery during a pass, initial callback or batch. */
+/** Blocks nested delivery during a pass, initial callback, or batch. */
 let held = false;
 /** Pending sources (LIFO, distinct); also the private trigger and error sentinel. */
 const queue: Source[] = [];

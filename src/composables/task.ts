@@ -1,5 +1,5 @@
 // A task runs a load in an effect and publishes each state as one record. Readers always
-// see the status, value and error from the same write. See README "Async data" for recipes.
+// see the status, value, and error from the same write. See README "Async data" for recipes.
 //
 //   const user = task(() => {
 //     const key = get(id);
@@ -75,8 +75,8 @@
 // - Direct writes to the task do not cancel the load. A later landing can overwrite local edits.
 //   Guard progress writes against stale runs and keep optimistic edits in a separate signal.
 //
-// Repository examples include examples/inbox (optimistic sends, abort and refresh),
-// examples/hacker-news (dependent tasks) and examples/inventory (debounced lookup).
+// Repository examples include examples/inbox (optimistic sends, abort, and refresh),
+// examples/hacker-news (dependent tasks), and examples/inventory (debounced lookup).
 //
 // Implementation
 // - Each run has its own landing slots. A key can recur and a record can be restored by
@@ -87,8 +87,8 @@
 //   data visible if a gate closes and reopens in one turn. A separate object identifies
 //   IDLE because undefined is a valid result and a unique symbol's type can widen.
 // - Development checks below diagnose feedback between landings, repeated supersession,
-//   overwritten local edits and stale input reads. They cannot trace writes across jobs.
-//   See test/unit/task.test.ts, test/unit/async-*.test.ts and test/e2e/retention.spec.ts.
+//   overwritten local edits, and stale input reads. They cannot trace writes across jobs.
+//   See test/unit/task.test.ts, test/unit/async-*.test.ts, and test/e2e/retention.spec.ts.
 
 // oxlint-disable node/no-process-env no-negated-condition no-use-before-define
 

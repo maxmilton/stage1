@@ -50,7 +50,7 @@
 //     starting a live pass.
 
 // oxlint-disable no-bitwise no-param-reassign no-use-before-define
-// Short fields, explicit undefined checks and chained assignments help size and speed.
+// Short fields, explicit undefined checks, and chained assignments help size and speed.
 // oxlint-disable id-length no-continue no-multi-assign no-negated-condition no-shadow
 // oxlint-disable node/no-process-env unicorn/no-negated-condition unicorn/no-useless-undefined
 // oxlint-disable typescript/explicit-member-accessibility
@@ -77,7 +77,7 @@ const enum F {
   Signal = 0, // No kind bits. Test the kind separately from state flags.
   Computed = 1 << 0,
   Runner = 1 << 1, // Effect or subscription.
-  Persistent = 1 << 2, // Scope, cleanup, subscription or scheduled effect between live runs.
+  Persistent = 1 << 2, // Scope, cleanup, subscription, or scheduled effect between live runs.
   Marked = 1 << 3, // New computed or possible dependency change.
   Disposed = 1 << 4,
   Thrown = 1 << 5, // The computed's `v` holds a box containing the thrown payload.
@@ -107,8 +107,8 @@ interface Link {
 
 class Node {
   declare f: F; // Node kind and state.
-  declare v: unknown; // Source outcome, cleanup or dependency cursor during tracking (I5).
-  declare g: (() => unknown) | undefined; // Computed getter, runner body or one-shot scope body.
+  declare v: unknown; // Source outcome, cleanup, or dependency cursor during tracking (I5).
+  declare g: (() => unknown) | undefined; // Computed getter, runner body, or one-shot scope body.
   declare d: Link | undefined; // Dependencies in read order.
   declare s: Link | Node | undefined; // Subscriber links on sources, children on owners.
   declare o: Node | number | undefined; // Source stamp (I4) or nearest ancestor runner (I3).
@@ -175,7 +175,7 @@ let tracker: Node | undefined;
 let runId = 0;
 /** Nested runs restore `runId` but never roll back this counter. */
 let lastRunId = 0;
-/** Batches, flushes, initial runner calls and disposals block nested flushes (I7). */
+/** Batches, flushes, initial runner calls, and disposals block nested flushes (I7). */
 let depth = 0;
 /** Candidate stack. The array itself doubles as the private force and no-error sentinel. */
 const queue: (Node | undefined)[] = [];
@@ -223,8 +223,8 @@ const create = (f: F, g: (() => unknown) | undefined, v: unknown): Node => {
 /**
  * Caches the result or thrown value of `fn` on demand. Tracked reads determine when the
  * cache needs validation. A valid cache preserves object identity and untracked samples.
- * Getters must not write or trigger signals, create runners, computeds or scopes, dispose
- * resources, register cleanups or access ownership or context.
+ * Getters must not write or trigger signals, create runners, computeds, or scopes, dispose
+ * resources, register cleanups, or access ownership or context.
  */
 export const computed = <T>(fn: () => T): Computed<T> =>
   create(F.Computed | F.Marked, fn, undefined) as unknown as Computed<T>;
@@ -507,7 +507,7 @@ const mark = (l: Link): void => {
 
 /**
  * Skips writes equal under `===`. Otherwise updates storage immediately. Delivery waits for
- * runner callbacks, batches and disposal. At rest, `set` drains synchronous work before
+ * runner callbacks, batches, and disposal. At rest, `set` drains synchronous work before
  * returning or propagating a delivery error.
  */
 export const set = <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>): void => {
@@ -550,7 +550,7 @@ const leave = (): void => {
 /**
  * The optional direct runner has already passed validation. Drain queued candidates even
  * after a failure, then rethrow one error. Entries can outlive their marks after disposal,
- * self-write repair or an ancestor taking its turn early.
+ * self-write repair, or an ancestor taking its turn early.
  */
 const flush = (runner?: Node): void => {
   // Save the caller's owner for late teardown (I8) and flush exit. A scope or `within`
@@ -821,7 +821,7 @@ export const trigger = <T>(signal: AnySignal<T>): void => {
 };
 
 /**
- * Invoke `run` at most once per request, later, outside batches, reactive callbacks and
+ * Invoke `run` at most once per request, later, outside batches, reactive callbacks, and
  * computed getters. Submission must not throw or perform reactive work. Callback identity
  * can be reused, so never replay an old request. Disposed jobs may be abandoned. Return
  * values and callback arguments are ignored.

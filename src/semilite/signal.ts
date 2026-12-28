@@ -74,13 +74,13 @@ const enum Id {
 interface Node {
   /** Source outcome or effect cleanup. During tracking, the last link collected so far. */
   v: unknown;
-  /** Runner kind, invalidation and cached failure flags. */
+  /** Runner kind, invalidation, and cached failure flags. */
   f: F;
   /** Newest subscriber link. */
   n: Link | undefined;
   /**
    * Source stamp or runner mode. A held write replaces the read stamp with Id.Propagated
-   * until a tracked read, matching comparison or self-write repair reopens the path.
+   * until a tracked read, matching comparison, or self-write repair reopens the path.
    */
   o: number;
   /** Getter or runner body. Absent on signals and cleared on disposal. */
@@ -464,7 +464,7 @@ const runPending = (e: Node): void => {
 
 /**
  * Skips writes equal under `===`. Otherwise updates storage immediately. Delivery waits for
- * runner callbacks, batches and disposal. At rest, `set` drains synchronous work before
+ * runner callbacks, batches, and disposal. At rest, `set` drains synchronous work before
  * returning or propagating a delivery error.
  */
 export const set: <T>(signal: AnySignal<unknown, T>, value: NoInfer<T>) => void = ((

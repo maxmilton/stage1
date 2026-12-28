@@ -45,7 +45,7 @@ Standalone serves its files directly.
    find the effect that reads `count` and writes the number into the page.
 3. Open `index.html` to see the page and find its entry script. Most examples use `main.ts` to
    connect the application to the page. A fake server or feed runs locally so you can try delays,
-   failures and retries without an account.
+   failures, and retries without an account.
 
 The four counters and two carts let you compare [signal tiers](../README.md#signals-and-lists).
 Each tier has its own import path and set of operations. See [disposable.ts](disposable/disposable.ts)
@@ -53,7 +53,7 @@ for how to use a `using` declaration to dispose of a handle when you leave a blo
 
 ### Copy or test an example
 
-The [shared folder](_shared/) holds the gallery code, shared tests and styles. If you move an
+The [shared folder](_shared/) holds the gallery code, shared tests, and styles. If you move an
 example, keep [theme.css](_shared/theme.css) in a sibling folder called `_shared/`, or remove its
 stylesheet link. This checkout resolves stage1 from the library source. Outside it, install
 `stage1` in your project and use your project's TypeScript configuration. [Seats](seats/) also
@@ -68,7 +68,7 @@ test that example. With the library built and Playwright's Chromium and Firefox 
 
 ## Update a counter
 
-- [Counter, ultralite](counter-ultralite/) — The ultralite counter moves up or down by 1, 5 or 10. Each signal has one subscription that updates the page immediately. Read [`counter.ts`](counter-ultralite/counter.ts) first.
+- [Counter, ultralite](counter-ultralite/) — The ultralite counter moves up or down by 1, 5, or 10. Each signal has one subscription that updates the page immediately. Read [`counter.ts`](counter-ultralite/counter.ts) first.
 - [Counter, lite](counter-lite/) — The lite counter lets you choose how much to add or subtract. Reset uses `batch` so both subscriptions see the new count and step together. Read [`counter.ts`](counter-lite/counter.ts) first.
 - [Counter, semilite](counter-semilite/) — The semilite counter prevents negative counts. A computed value decides when to enable the subtraction button. Read [`counter.ts`](counter-semilite/counter.ts) first.
 - [Counter, full](counter-full/) — The full counter has an adjustable step and a reset button. One scope groups the effects that update the display and controls. Read [`counter.ts`](counter-full/counter.ts) first.
@@ -90,14 +90,14 @@ test that example. With the library built and Playwright's Chromium and Firefox 
 - [Typeahead](typeahead/) — This shopping list suggests products as you type. An effect cancels the previous search when you change the query. Read [`searches.ts`](typeahead/searches.ts) first.
 - [Inventory](inventory/) — A stockroom app checks incoming deliveries. A transaction lets you accept the lines that fit on the shelves and reject the rest. Read [`stock.ts`](inventory/stock.ts) first.
 - [Inbox](inbox/) — This email inbox gives you five seconds to undo a send. A computed value merges pending messages with mail from the server. Read [`mail.ts`](inbox/mail.ts) first.
-- [Hacker News reader](hacker-news/) — The Hacker News reader shows stories, comments and user profiles. Each page has a scope that cancels unfinished requests when you leave. Read [`hacker-news.ts`](hacker-news/hacker-news.ts) first.
+- [Hacker News reader](hacker-news/) — The Hacker News reader shows stories, comments, and user profiles. Each page has a scope that cancels unfinished requests when you leave. Read [`hacker-news.ts`](hacker-news/hacker-news.ts) first.
 
 <a id="live-and-shared"></a>
 
 ## Share state and connections
 
 - [Storefront](storefront/) — This tea shop has separate pages for products and the cart. Scripts on each page share a cart signal, and `localStorage` keeps tabs in sync. Read [`storefront.ts`](storefront/storefront.ts) first.
-- [Market](market/) — This dashboard shows live prices in a watchlist, a portfolio and a chart. Leases let all three share one connection to the price feed. Read [`market.ts`](market/market.ts) first.
+- [Market](market/) — This dashboard shows live prices in a watchlist, a portfolio, and a chart. Leases let all three share one connection to the price feed. Read [`market.ts`](market/market.ts) first.
 - [Logs](logs/) — This log viewer streams messages from a checkout service. A scheduled subscription uses `requestAnimationFrame` to show several batches in one paint. Read [`logs.ts`](logs/logs.ts) first.
 
 <a id="documents"></a>
