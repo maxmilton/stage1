@@ -113,10 +113,10 @@ An operation that produces an **Outcome** synchronously or asynchronously.
 Acceptance of a **Load**'s **Outcome** by a task or its handlers.
 
 **Lease**:
-A mechanism for sharing a resource until its last consumer releases it.
+A function that counts outstanding acquisitions of a shared resource. Release each exactly once, even after provider disposal.
 
 **Generation**:
-One lifetime of a shared resource, from the first acquisition of its **Lease** to the last release.
+A shared resource's lifetime from startup on first **Lease** acquisition to last release. With `leaseScope`, disposing the provider **Scope** ends any active generation and prevents new ones.
 
 ## DOM lists and templates
 

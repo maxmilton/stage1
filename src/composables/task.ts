@@ -72,7 +72,7 @@
 // - Close resources even if their load never lands. Register cleanup before awaiting and
 //   close late arrivals if the run already ended. A retained value may refer to a resource
 //   the previous run closed.
-// - Direct writes to the task do not cancel the load. Its result can overwrite local edits.
+// - Direct writes to the task do not cancel the load. A later landing can overwrite local edits.
 //   Guard progress writes against stale runs and keep optimistic edits in a separate signal.
 //
 // Repository examples include examples/inbox (optimistic sends, abort and refresh),
