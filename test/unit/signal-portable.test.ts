@@ -11,6 +11,7 @@ import {
   fullCases,
   type SharedAPI,
   sharedCases,
+  ultraliteCases,
 } from "../fixtures/signal-contract.ts";
 import { loadProduction } from "../fixtures/signal-module.ts";
 
@@ -130,6 +131,19 @@ describe.each([
   ["ultralite production build", builtUltralite],
 ] as const)("portable basic: %s", (_name, api) => {
   for (const scenario of basicCases) {
+    test(scenario.id, () => {
+      expect.assertions(1);
+      scenario.check(scenario.run(api as unknown as BasicAPI));
+    });
+  }
+});
+
+// No adapter grants ultralite capabilities it does not implement.
+describe.each([
+  ["ultralite source", ultralite],
+  ["ultralite production build", builtUltralite],
+] as const)("portable recursive: %s", (_name, api) => {
+  for (const scenario of ultraliteCases) {
     test(scenario.id, () => {
       expect.assertions(1);
       scenario.check(scenario.run(api as unknown as BasicAPI));

@@ -4,13 +4,16 @@
 import { describe, expect, test } from "bun:test";
 import * as lite from "../../src/lite/signal.ts";
 import * as full from "../../src/signal.ts";
+import * as ultralite from "../../src/ultralite/signal.ts";
 import {
   type BasicAPI,
   basicCases,
   type ContractCase,
   type FullAPI,
   fullCases,
+  heldCases,
   sharedCases,
+  ultraliteCases,
 } from "../fixtures/signal-contract.ts";
 import { loadFullVariant, replaceOnce } from "../fixtures/signal-module.ts";
 
@@ -314,5 +317,24 @@ test("FREEDOM-01: full and lite both deliver current values once in their siblin
     } finally {
       for (const handle of handles) api.dispose(handle);
     }
+  }
+});
+
+// A real implementation of the other delivery model is a negative control, not a
+// faulty implementation of its own contract. All these programs use only BasicAPI.
+describe.each([
+  ["held", heldCases, lite, ultralite],
+  ["recursive", ultraliteCases, ultralite, lite],
+] as const)("distinct subscription contract: %s", (_name, cases, correct, opposite) => {
+  for (const scenario of cases) {
+    test(scenario.id, () => {
+      expect.assertions(3);
+      const valid = scenario.run(correct as unknown as BasicAPI);
+      const invalid = scenario.run(opposite as unknown as BasicAPI);
+      scenario.check(valid);
+      expect(() => {
+        scenario.check(invalid);
+      }).toThrow();
+    });
   }
 });

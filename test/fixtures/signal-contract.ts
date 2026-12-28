@@ -21,6 +21,12 @@ export interface BasicAPI {
 
 export interface SharedAPI extends BasicAPI {
   batch: <T>(fn: () => T) => T;
+  trigger: <T>(source: Source<T>) => void;
+  scheduledSub: <T>(
+    source: Source<T>,
+    fn: (value: T) => void,
+    schedule: (run: () => void) => unknown,
+  ) => unknown;
 }
 
 export interface ContractCase<in API> {
@@ -71,6 +77,115 @@ const withOwner = <T>(api: FullAPI, run: (root: ReturnType<FullAPI["scope"]>) =>
     api.dispose(root);
   }
 };
+
+// These programs use only the basic API. The held and recursive contracts deliberately
+// interpret the same observations differently, rather than adapting one into the other.
+const callbackWrites = (api: BasicAPI, initial: boolean) =>
+  withHandles(api, (keep) => {
+    const source = api.signal(initial ? 1 : 0);
+    const other = api.signal(0);
+    const trace: string[] = [];
+    const reads: number[] = [];
+    keep(
+      api.sub(other, (value) => {
+        trace.push(`other:${value}`);
+      }),
+    );
+    keep(
+      api.sub(source, (value) => {
+        trace.push(`enter:${value}`);
+        if (value === 1) {
+          api.set(other, 1);
+          reads.push(api.get(other));
+          api.set(other, 0);
+          api.set(source, 2);
+          reads.push(api.get(source));
+          api.set(source, 3);
+        }
+        trace.push(`exit:${value}`);
+      }),
+    );
+    trace.push("sub returned");
+    if (!initial) api.set(source, 1);
+    trace.push("boundary returned");
+    return { trace, reads, current: [api.get(source), api.get(other)] };
+  });
+
+const nestedFailure = (api: BasicAPI) =>
+  withHandles(api, (keep) => {
+    const source = api.signal(0);
+    const failing = api.signal(0);
+    const downstream = api.signal(0);
+    const seen: number[] = [];
+    const error = new Error("nested write");
+    keep(
+      api.sub(failing, (value) => {
+        if (value === 1) {
+          // Work created by the failure itself must survive a held delivery boundary.
+          api.set(downstream, 1);
+          throw error;
+        }
+      }),
+    );
+    keep(
+      api.sub(downstream, (value) => {
+        seen.push(value);
+      }),
+    );
+    let inner: Outcome<void> | undefined;
+    keep(
+      api.sub(source, (value) => {
+        if (value === 1) {
+          inner = attempt(() => {
+            api.set(failing, 1);
+          });
+        }
+      }),
+    );
+    const outer = attempt(() => {
+      api.set(source, 1);
+    });
+    const afterError = [...seen];
+    const stored = api.get(failing);
+    api.set(failing, 2);
+    api.set(downstream, 2);
+    return {
+      innerThrew: inner?.threw,
+      innerError: inner?.threw && inner.error === error,
+      outerThrew: outer.threw,
+      outerError: outer.threw && outer.error === error,
+      afterError,
+      stored,
+      seen,
+      current: [api.get(source), api.get(failing), api.get(downstream)],
+    };
+  });
+
+const handleReplacement = (api: BasicAPI) =>
+  withHandles(api, (keep) => {
+    const source = api.signal(0);
+    const first: number[] = [];
+    const second: number[] = [];
+    const original = api.sub(source, (value) => {
+      first.push(value);
+    });
+    keep(original);
+    api.dispose(original);
+    const replacement = api.sub(source, (value) => {
+      second.push(value);
+    });
+    keep(replacement);
+    api.set(source, 1);
+    api.dispose(original);
+    api.set(source, 2);
+    return {
+      first,
+      second,
+      current: api.get(source),
+      sameHandle: original === replacement,
+      sourceHandle: replacement === source,
+    };
+  });
 
 export const basicCases: readonly ContractCase<BasicAPI>[] = [
   witness(
@@ -135,9 +250,212 @@ export const basicCases: readonly ContractCase<BasicAPI>[] = [
       expect(value).toEqual({ seen: [0, 1], current: 2 });
     },
   ),
+  witness(
+    "ERR-initial-and-live",
+    (api: BasicAPI) =>
+      withHandles(api, (keep) => {
+        const source = api.signal(0);
+        let failedCalls = 0;
+        const failed = attempt(() =>
+          api.sub(source, () => {
+            failedCalls++;
+            // oxlint-disable-next-line no-throw-literal typescript/only-throw-error
+            throw undefined;
+          }),
+        );
+        if (!failed.threw) keep(failed.value);
+        api.set(source, 1);
+        const seen: number[] = [];
+        const error = new RangeError("application error");
+        keep(
+          api.sub(source, (value) => {
+            seen.push(value);
+            if (value === 2) throw error;
+          }),
+        );
+        const live = attempt(() => {
+          api.set(source, 2);
+        });
+        const stored = api.get(source);
+        api.set(source, 2);
+        api.set(source, 3);
+        return {
+          initialPayload: failed.threw && failed.error === undefined,
+          failedCalls,
+          livePayload: live.threw && live.error === error,
+          stored,
+          seen,
+        };
+      }),
+    (value) => {
+      expect(value).toEqual({
+        initialPayload: true,
+        failedCalls: 1,
+        livePayload: true,
+        stored: 2,
+        seen: [1, 2, 3],
+      });
+    },
+  ),
+];
+
+export const heldCases: readonly ContractCase<BasicAPI>[] = [
+  witness(
+    "RUN-held-callback-writes",
+    (api: BasicAPI) => [callbackWrites(api, true), callbackWrites(api, false)],
+    (observations) => {
+      const delivered = ["enter:1", "exit:1", "enter:3", "exit:3"];
+      expect(observations).toEqual([
+        {
+          trace: ["other:0", ...delivered, "sub returned", "boundary returned"],
+          reads: [1, 2],
+          current: [3, 0],
+        },
+        {
+          trace: [
+            "other:0",
+            "enter:0",
+            "exit:0",
+            "sub returned",
+            ...delivered,
+            "boundary returned",
+          ],
+          reads: [1, 2],
+          current: [3, 0],
+        },
+      ]);
+    },
+  ),
+  witness("ERR-held-nested-write", nestedFailure, (value) => {
+    expect(value).toEqual({
+      innerThrew: false,
+      innerError: false,
+      outerThrew: true,
+      outerError: true,
+      afterError: [0, 1],
+      stored: 1,
+      seen: [0, 1, 2],
+      current: [1, 2, 2],
+    });
+  }),
+  witness("LIFE-independent-handles", handleReplacement, (value) => {
+    // Only ultralite specifies whether the handle is the signal itself.
+    expect(value).toMatchObject({
+      first: [0],
+      second: [0, 1, 2],
+      current: 2,
+      sameHandle: false,
+    });
+  }),
 ];
 
 export const sharedCases: readonly ContractCase<SharedAPI>[] = [
+  ...heldCases,
+  witness(
+    "VAL-force-isolated-observations",
+    (api: SharedAPI) =>
+      withHandles(api, (keep) => {
+        const original = { value: 0 };
+        const source = api.signal(original);
+        const first: number[] = [];
+        const second: number[] = [];
+        keep(
+          api.sub(source, (value) => {
+            first.push(value.value);
+          }),
+        );
+        const inside = api.batch(() => {
+          original.value = 1;
+          api.trigger(source);
+          keep(
+            api.sub(source, (value) => {
+              second.push(value.value);
+            }),
+          );
+          api.set(source, { value: 2 });
+          api.set(source, original);
+          return [first.length, second.length, api.get(source) === original];
+        });
+        const forced = [[...first], [...second]];
+        api.set(source, original);
+        const equal = [[...first], [...second]];
+        api.set(source, { value: 1 });
+        return { inside, forced, equal, later: [first, second] };
+      }),
+    (value) => {
+      expect(value).toEqual({
+        inside: [1, 1, true],
+        forced: [[0, 1], [1]],
+        equal: [[0, 1], [1]],
+        later: [
+          [0, 1, 1],
+          [1, 1],
+        ],
+      });
+    },
+  ),
+  witness(
+    "SCHED-sub-renew-force-cancel",
+    (api: SharedAPI) =>
+      withHandles(api, (keep) => {
+        const source = api.signal(0);
+        const jobs: (() => void)[] = [];
+        const seen: number[] = [];
+        const handle = api.scheduledSub(
+          source,
+          (value) => {
+            seen.push(value);
+          },
+          (run) => jobs.push(run),
+        );
+        keep(handle);
+        const states: number[][] = [];
+        const record = (): void => {
+          states.push([jobs.length, seen.length, api.get(source)]);
+        };
+        const commit = (): void => {
+          jobs.shift()?.();
+          record();
+        };
+        record();
+        api.set(source, 1);
+        api.set(source, 0);
+        record();
+        commit(); // restoration suppresses delivery but consumes the request
+        api.set(source, 1);
+        api.trigger(source); // outstanding force must survive restoration while pending
+        api.set(source, 0);
+        record();
+        commit();
+        api.set(source, 2);
+        record();
+        commit();
+        api.set(source, 3);
+        api.dispose(handle);
+        record();
+        commit(); // disposed host job is inert
+        api.set(source, 4);
+        record();
+        return { states, seen };
+      }),
+    (value) => {
+      expect(value).toEqual({
+        states: [
+          [0, 1, 0],
+          [1, 1, 0],
+          [0, 1, 0],
+          [1, 1, 0],
+          [0, 2, 0],
+          [1, 2, 2],
+          [0, 3, 2],
+          [1, 3, 3],
+          [0, 3, 3],
+          [0, 3, 4],
+        ],
+        seen: [0, 0, 2],
+      });
+    },
+  ),
   witness(
     "OBS-history",
     (api: SharedAPI) =>
@@ -305,6 +623,67 @@ export const sharedCases: readonly ContractCase<SharedAPI>[] = [
       });
     },
   ),
+];
+
+// Ultralite's public delivery and lifetime rules are intentionally not the held-tier rules.
+// No batch, force, scheduler, independent handle or extra subscriber is emulated here.
+export const ultraliteCases: readonly ContractCase<BasicAPI>[] = [
+  witness(
+    "RUN-recursive-callback-writes",
+    (api: BasicAPI) => [callbackWrites(api, true), callbackWrites(api, false)],
+    (observations) => {
+      const delivered = [
+        "enter:1",
+        "other:1",
+        "other:0",
+        "enter:2",
+        "exit:2",
+        "enter:3",
+        "exit:3",
+        "exit:1",
+      ];
+      expect(observations).toEqual([
+        {
+          trace: ["other:0", ...delivered, "sub returned", "boundary returned"],
+          reads: [1, 2],
+          current: [3, 0],
+        },
+        {
+          trace: [
+            "other:0",
+            "enter:0",
+            "exit:0",
+            "sub returned",
+            ...delivered,
+            "boundary returned",
+          ],
+          reads: [1, 2],
+          current: [3, 0],
+        },
+      ]);
+    },
+  ),
+  witness("ERR-recursive-nested-write", nestedFailure, (value) => {
+    expect(value).toEqual({
+      innerThrew: true,
+      innerError: true,
+      outerThrew: false,
+      outerError: false,
+      afterError: [0, 1],
+      stored: 1,
+      seen: [0, 1, 2],
+      current: [1, 2, 2],
+    });
+  }),
+  witness("LIFE-source-handle", handleReplacement, (value) => {
+    expect(value).toEqual({
+      first: [0],
+      second: [0, 1],
+      current: 2,
+      sameHandle: true,
+      sourceHandle: true,
+    });
+  }),
 ];
 
 export const fullCases: readonly ContractCase<FullAPI>[] = [

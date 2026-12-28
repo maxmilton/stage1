@@ -326,6 +326,16 @@ source and minified production modules. The fixtures collect results before asse
 A mutant must transform, import and finish the scenario before its wrong result counts as
 a detection. Positive controls vary permitted choices such as validation order.
 
+The subscription witnesses separate the common value/initialisation contract from held
+delivery (full, semilite, lite) and recursive delivery (ultralite). The same finite
+callback-write, nested-error and handle-replacement programs have different required
+observations in those two models. Cross-tier negative controls reject the other model's
+observations without treating its otherwise conforming implementation as defective.
+Only the held tiers run batch, force and scheduled-subscription witnesses. The
+[ultralite history model](../test/unit/ultralite-history.test.ts) uses a single-slot oracle
+with recursive writes, throwing callbacks and stale-handle disposal, rather than the
+held-tier model's histories and outer delivery boundaries.
+
 The history tests model direct subscriptions under nested batches and disposal separately
 from scheduled effects behind a computed. Check eligibility and reachability independently.
 For instance, a stale runner must ignore an unrelated write, react on a relevant path and
