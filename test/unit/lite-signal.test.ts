@@ -1709,7 +1709,7 @@ describe("lite signals", () => {
       expect(subscription.seen).toEqual([0, Number.NaN]);
     });
 
-    test("Characterization: a subscription prepended during NaN delivery gets only its initial call", () => {
+    test("[RUN-01] a subscription created during NaN delivery gets only its initial call", () => {
       expect.assertions(2);
       const source = signal(0);
       let made: number[] = [];

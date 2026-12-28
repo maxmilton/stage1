@@ -1078,6 +1078,68 @@ const TIERS: readonly (readonly [name: string, tier: Tier, foreign: Tier])[] = [
 ];
 
 describe.each(TIERS)("scheduledSub on %s", (_name, t, foreign) => {
+  test.each(["unobserved", "retired"])(
+    "[RUN-01, SCHED-01] no retroactive NaN delivery or submission (%s)",
+    (kind) => {
+      expect.assertions(3);
+      const s = t.signal(0);
+      if (kind === "retired") t.dispose(t.sub(s, () => {}));
+      const m = manual();
+      const direct: number[] = [];
+      const scheduled: number[] = [];
+      t.batch(() => {
+        t.set(s, Number.NaN);
+        t.sub(s, (v) => {
+          direct.push(v);
+        });
+        t.scheduledSub(
+          s,
+          (v) => {
+            scheduled.push(v);
+          },
+          m.schedule,
+        );
+      });
+      expect([direct, scheduled, m.pending]).toEqual([[Number.NaN], [Number.NaN], 0]);
+      t.set(s, 1);
+      expect(m.pending).toBe(1);
+      m.flush();
+      expect([direct, scheduled]).toEqual([
+        [Number.NaN, 1],
+        [Number.NaN, 1],
+      ]);
+    },
+  );
+
+  test.each(["force", "write"])(
+    "[VAL-01] a later %s reaches earlier NaN observers in the same batch",
+    (kind) => {
+      expect.assertions(2);
+      const s = t.signal(0);
+      const m = manual();
+      t.sub(s, () => {});
+      const seen: number[] = [];
+      t.batch(() => {
+        t.set(s, Number.NaN);
+        t.scheduledSub(
+          s,
+          (value) => {
+            seen.push(value);
+          },
+          m.schedule,
+        );
+        if (kind === "force") t.trigger(s);
+        else {
+          t.set(s, 1);
+          t.set(s, Number.NaN);
+        }
+      });
+      expect(m.pending).toBe(1);
+      m.flush();
+      expect(seen).toEqual([Number.NaN, Number.NaN]);
+    },
+  );
+
   test("Quality: a pending host callback releases the disposed subscription body", async () => {
     expect.assertions(3);
     let calls = 0;
