@@ -15,7 +15,8 @@
 // I3 Compare each target's record with the source's current value. Subscribers created
 //    mid-batch may have seen different values. Record before calling the subscriber so
 //    a throw still counts as an observation. `trigger` invalidates existing records by
-//    replacing them with the private queue object.
+//    replacing them with the private queue object. Comparison alone can redeliver a
+//    pending NaN to a later subscriber without a new invalidation (LIMIT-07).
 // I4 Each target is an independent subscription handle. Its `p` points to a newer target
 //    or the source. Both expose `s`, so unlinking needs no special head case. Disposal
 //    clears the target's references. A disposed handle cannot affect a later subscription.
