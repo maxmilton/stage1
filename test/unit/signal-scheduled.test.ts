@@ -926,6 +926,34 @@ describe("scheduledEffect on stage1 only", () => {
   });
 });
 
+test.each(["effect", "subscription"])(
+  "[LIFE-01] scheduled %s disposed during commit finishes cleanup without a detached owner",
+  (kind) => {
+    expect.assertions(1);
+    const m = manual();
+    const s = stage1.signal(0);
+    const seen: unknown[] = [];
+    const run = (value: number): void => {
+      if (!value) return;
+      stage1.dispose(stage1.owner() as stage1.Effect);
+      stage1.defer(() => {
+        seen.push(stage1.owner());
+      });
+    };
+    const parent = stage1.scope(() => {
+      if (kind === "effect")
+        stage1.scheduledEffect(() => {
+          run(stage1.get(s));
+        }, m.schedule);
+      else stage1.scheduledSub(s, run, m.schedule);
+    });
+    stage1.set(s, 1);
+    m.flush();
+    stage1.dispose(parent);
+    expect(seen).toEqual([undefined]);
+  },
+);
+
 describe.each(GRAPHS)("scheduled cleanup on %s", (_name, api) => {
   // LIFE-01 applies at the live callback, including after a previous cleanup failure.
   test.serial(

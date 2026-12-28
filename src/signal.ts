@@ -38,8 +38,9 @@
 //     read can set a tracker even at depth zero.
 // I8  Teardown drains children and deferred cleanups together, newest first, then calls
 //     the owner's returned cleanup. A child stays linked through teardown so reentrant
-//     disposal can finish the remaining work. Each live `within` restores its caller
-//     before draining any children left on a target that died during the call.
+//     disposal can finish the remaining work. On exit from a disposed body or a live-entry
+//     `within`, drain late resources under the restored caller. For a rerun the caller
+//     is the owner saved at flush entry, even after another runner has taken a turn.
 // I9  Cleanup failures cannot interrupt teardown. Delivery caused by cleanup writes can
 //     still throw when the outermost hold ends.
 // I10 Scheduled checks preserve the last live observations, cleanup, and children. A
@@ -552,8 +553,8 @@ const leave = (): void => {
  * self-write repair or an ancestor taking its turn early.
  */
 const flush = (runner?: Node): void => {
-  // Restore the caller's owner once per flush. A scope or `within` may be active,
-  // but no supported write starts a flush with tracking active (I7).
+  // Save the caller's owner for late teardown (I8) and flush exit. A scope or `within`
+  // may be active, but no supported write starts a flush with tracking active (I7).
   const po = owner;
   // Using a private sentinel lets us rethrow even `undefined`.
   let error: unknown = queue;
@@ -561,14 +562,14 @@ const flush = (runner?: Node): void => {
   if (process.env.NODE_ENV !== "production") attempts = 0;
   for (;;) {
     try {
-      if (runner !== undefined) run(runner);
+      if (runner !== undefined) run(runner, po);
       while (tail !== 0) {
         const queued = queue[--tail] as Node;
         queue[tail] = undefined;
         // Clear before the call so even a stack overflow on entry leaves this runner unmarked.
         if (queued.f & F.Marked) {
           queued.f &= ~F.Marked;
-          update(queued);
+          update(queued, po);
         }
       }
       break;
@@ -590,7 +591,7 @@ const flush = (runner?: Node): void => {
  * displaced runner before user code can throw. A subscription keeps its children, and an
  * effect may validate as current.
  */
-const update = (runner: Node): void => {
+const update = (runner: Node, po: Node | undefined): void => {
   for (
     let ancestor = runner.o as Node | undefined;
     ancestor !== undefined;
@@ -603,14 +604,14 @@ const update = (runner: Node): void => {
       runner.f &= ~F.Marked;
     }
   }
-  if (changed(runner)) run(runner);
+  if (changed(runner)) run(runner, po);
 };
 
 /**
  * Only a live effect tears down resources and trims dependencies. Subscriptions keep their
  * children and fixed source link. A scheduled effect's check preserves its last live state (I10).
  */
-const run = (runner: Node): void => {
+const run = (runner: Node, po: Node | undefined): void => {
   // Bound development flushes by attempts. The guard can also stop a large finite cascade.
   if (process.env.NODE_ENV !== "production") {
     checkCycle(++attempts, "cycle: a flush made a million runner calls");
@@ -629,8 +630,10 @@ const run = (runner: Node): void => {
     const last = runner.v as Link | undefined;
     runner.v = cleanup;
     // Finish disposal even if the body threw after collecting new links.
-    if (runner.f & F.Disposed) destroy(runner);
-    else {
+    if (runner.f & F.Disposed) {
+      owner = po;
+      destroy(runner);
+    } else {
       if (!(runner.f & F.Persistent)) trim(runner, last);
       if (runner.f & F.Marked) repair(runner);
     }
@@ -661,7 +664,7 @@ const teardown = (n: Node): void => {
   if (typeof cleanup === "function") {
     const pt = tracker;
     tracker = undefined;
-    // Cleanup inherits the rerunning effect or the explicit disposer's current owner.
+    // Keep the owner selected by replacement, explicit disposal, or body completion (I8).
     try {
       cleanup();
     } catch (error) {
@@ -699,9 +702,11 @@ const destroy = (n: Node): void => {
 
 /**
  * Stops future delivery and disposes owned resources newest first, then runs the returned
- * cleanup. Repeated disposal is harmless. An active body may finish. Cleanups run untracked
- * under the caller's current owner. Cleanup failures do not interrupt teardown, but delivery
- * caused by cleanup writes can throw when disposal releases the hold.
+ * cleanup. An active body may finish. Repeated disposal can finish pending teardown or drain
+ * late registrations. Once no work remains it has no further effect. Cleanup runs untracked
+ * under the caller's current owner during disposal and the restored owner on body exit.
+ * Cleanup failures do not interrupt teardown, but delivery caused by cleanup writes can
+ * throw when disposal releases the hold.
  */
 export const dispose = (handle: Effect | Scope | Computed<unknown>): void => {
   const n = handle as unknown as Node;

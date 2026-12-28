@@ -14,12 +14,16 @@ import {
   batch,
   type Computed,
   computed,
+  context,
   defer,
   dispose,
   type Effect,
   effect,
   get,
+  inject,
   owner,
+  ownerOf,
+  provide,
   scheduledEffect,
   type Scope,
   scope,
@@ -3106,6 +3110,103 @@ describe("disposal", () => {
     set(source, 1);
     set(source, 2);
     expect(runs).toBe(1);
+  });
+
+  test.each(["initial", "direct", "queued"] as const)(
+    "[LIFE-01] late effect cleanup sees the %s caller and owns work there",
+    (pass) => {
+      expect.assertions(4);
+      const key = context<string>();
+      const source = signal(0);
+      const caller = scope(() => {
+        provide(key, "caller");
+      });
+      const seen: unknown[] = [];
+      let child: Scope | undefined;
+      let stopped = false;
+      const finish = () => {
+        const self = owner() as Effect;
+        defer(() => {
+          seen.push(owner() === self);
+        });
+        dispose(self);
+        defer(() => {
+          seen.push(owner() === caller, inject(key));
+        });
+        return () => {
+          seen.push(owner() === caller);
+          child = scope(() => () => {
+            stopped = true;
+          });
+        };
+      };
+      const parent = scope(() => {
+        provide(key, "parent");
+        if (pass !== "initial") effect(() => (get(source) ? finish() : undefined));
+      });
+      within(caller, () => {
+        if (pass === "initial") effect(finish);
+        else if (pass === "direct") set(source, 1);
+        else {
+          const other = signal(0);
+          sub(other, () => {});
+          batch(() => {
+            set(source, 1);
+            set(other, 1);
+          });
+        }
+      });
+      expect(seen).toEqual([true, true, "caller", true]);
+      expect(child && ownerOf(child)).toBe(caller);
+      dispose(parent);
+      expect(stopped).toBe(false);
+      dispose(caller);
+      expect(stopped).toBe(true);
+    },
+  );
+
+  test("[LIFE-01] a throwing subscription finishes late cleanup under the root delivery hold", () => {
+    expect.assertions(2);
+    const s = signal(0);
+    const out = signal(0);
+    const log: unknown[] = [];
+    const error = new Error("body");
+    sub(out, (value) => {
+      if (value) log.push("delivery");
+    });
+    const handle = sub(s, (value) => {
+      if (!value) return;
+      dispose(handle);
+      defer(() => {
+        set(out, 1);
+        log.push(owner());
+      });
+      throw error;
+    });
+    expect(() => {
+      set(s, 1);
+    }).toThrow(error);
+    expect(log).toEqual([undefined, "delivery"]);
+  });
+
+  test("[LIFE-01] repeated disposal drains a replacement owned by the still running subscription", () => {
+    expect.assertions(1);
+    const s = signal(0);
+    const other = signal(0);
+    const seen: string[] = [];
+    const handle = sub(s, (value) => {
+      if (!value) return;
+      dispose(handle);
+      sub(other, () => {
+        defer(() => {
+          seen.push("child");
+        });
+      });
+      dispose(handle);
+      seen.push("body");
+    });
+    set(s, 1);
+    expect(seen).toEqual(["child", "body"]);
   });
 
   test("a self-disposed scope holds delivery through its late cleanups at rest", () => {

@@ -53,10 +53,10 @@ const mutations: readonly Mutation[] = [
     transform: (source) =>
       replaceOnce(
         source,
-        "  if (changed(runner)) run(runner);",
+        "  if (changed(runner)) run(runner, po);",
         `  const first = runner.d?.S;
   const previous = first?.v;
-  if (changed(runner) && !(first?.f & F.Computed && previous === first.v)) run(runner);`,
+  if (changed(runner) && !(first?.f & F.Computed && previous === first.v)) run(runner, po);`,
       ),
   },
   {
@@ -79,7 +79,8 @@ const mutations: readonly Mutation[] = [
   {
     name: "run every invalidation candidate without checking observations",
     witness: "OBS-history",
-    transform: (source) => replaceOnce(source, "if (changed(runner)) run(runner);", "run(runner);"),
+    transform: (source) =>
+      replaceOnce(source, "if (changed(runner)) run(runner, po);", "run(runner, po);"),
   },
   {
     name: "suppress a sole reader using only the restored source observation",

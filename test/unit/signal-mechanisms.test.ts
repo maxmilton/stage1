@@ -2130,8 +2130,8 @@ const SITES = ["changed", "run", "update", "climb"] as const;
 type Site = (typeof SITES)[number];
 const HEADS: Record<Site, RegExp> = {
   changed: /^const changed = \(target: Node\): boolean => \{\n/mu,
-  run: /^const run = \(runner: Node\): void => \{\n/mu,
-  update: /^const update = \(runner: Node\): void => \{\n/mu,
+  run: /^const run = \(runner: Node, po: Node \| undefined\): void => \{\n/mu,
+  update: /^const update = \(runner: Node, po: Node \| undefined\): void => \{\n/mu,
   climb: /^ {4}ancestor = ancestor\.o as Node \| undefined\n {2}\) \{\n/mu,
 };
 const faultSource = await Bun.file(`${import.meta.dir}/../../src/signal.ts`).text();
