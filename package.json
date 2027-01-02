@@ -72,7 +72,7 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@maxmilton/eslint-config": "0.3.7",
-    "@maxmilton/oxlint-config": "0.0.24",
+    "@maxmilton/oxlint-config": "0.0.26",
     "@maxmilton/test-utils": "0.0.18",
     "@playwright/test": "1.66.1",
     "@types/bun": "1.4.5",

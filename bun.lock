@@ -7,7 +7,7 @@
       "devDependencies": {
         "@eslint/js": "10.0.1",
         "@maxmilton/eslint-config": "0.3.7",
-        "@maxmilton/oxlint-config": "0.0.24",
+        "@maxmilton/oxlint-config": "0.0.26",
         "@maxmilton/test-utils": "0.0.18",
         "@playwright/test": "1.66.1",
         "@types/bun": "1.4.5",
@@ -74,7 +74,7 @@
 
     "@maxmilton/html-parser": ["@maxmilton/html-parser@0.0.13", "", {}, "sha512-YngrbqbZF7/vyU5dyjzsrrBn6+LMwp6jN2bkNt2ZrQICkyjdZTqIh7fRbjKKKJYjZbiRX+JvKlwGRek437TtVQ=="],
 
-    "@maxmilton/oxlint-config": ["@maxmilton/oxlint-config@0.0.24", "", { "peerDependencies": { "oxlint": "^1.88.0" }, "optionalPeers": ["oxlint"] }, "sha512-qu6urzOpAuTGW5pwwnYte9an3JIJT4cBLn5seR0Xj7/fy9X1F5le0QgOnMTF8FHV5Xz+8DiHgciDYqBsSmW7xw=="],
+    "@maxmilton/oxlint-config": ["@maxmilton/oxlint-config@0.0.26", "", { "peerDependencies": { "oxlint": "^1.97.0" }, "optionalPeers": ["oxlint"] }, "sha512-7ITwLNEXCeCa+nThrZB+L20++fRnovRGlsEYuxaWxV7Rinqnf/TGq/NktddCdbubxqsBGA3LAwkER58zOXNyoA=="],
 
     "@maxmilton/test-utils": ["@maxmilton/test-utils@0.0.18", "", { "dependencies": { "@maxmilton/html-parser": "^0.0.13", "@types/stylis": "^4.2.7", "stylis": "^4.3.6" }, "peerDependencies": { "happy-dom": ">=14.0.0 <21.0.0" }, "optionalPeers": ["happy-dom"] }, "sha512-ou2ooZXHjF0buX89cqcsMe1lcuVIJrAfLr9TbQHVhFW5GzpWZxKUbEew4KNkUCHG+n0pOP6ctJSpBzDyMM5P0Q=="],
 
